@@ -21,14 +21,14 @@ public static class ExampleProject
         var routine = new Routine("MainRoutine");
         (string Text, string Comment)[] rungs =
         [
-            ("[XIC(Local:1:I.Data.0),XIC(Motor)]XIO(Local:1:I.Data.1)OTE(Motor);",
-                "Start/stop: input 0 starts the motor, input 1 stops it. The Motor branch seals the circuit in."),
-            ("XIC(Motor)OTE(Local:2:O.Data.0);", "Output 0 shows the motor running."),
+            ("[XIC(Local:1:I.Data.2),XIC(Motor)]XIO(Local:1:I.Data.3)OTE(Motor);",
+                "Start/stop: DI 2 (input 2) starts the motor, DI 3 (input 3) stops it. The Motor branch seals the circuit in."),
+            ("XIC(Motor)OTE(Local:2:O.Data.0);", "DO 0 (output 0) shows the motor running."),
             ("XIC(Motor)TON(RunTimer,3000,0);", "Time the motor's run."),
-            ("XIC(RunTimer.DN)OTE(Local:2:O.Data.1);", "Output 1 turns on after the motor has run 3 seconds."),
-            ("XIC(Local:1:I.Data.2)ONS(PartOneShot)CTU(Parts,5,0);", "Each time input 2 turns on, count a part."),
-            ("XIC(Parts.DN)OTE(Local:2:O.Data.2);", "Output 2 turns on after 5 parts."),
-            ("XIC(Local:1:I.Data.3)RES(Parts);", "Input 3 resets the part count."),
+            ("XIC(RunTimer.DN)OTE(Local:2:O.Data.1);", "DO 1 (output 1) turns on after the motor has run 3 seconds."),
+            ("XIC(Local:1:I.Data.4)ONS(PartOneShot)CTU(Parts,5,0);", "Each press of DI 4 (input 4) counts a part."),
+            ("XIC(Parts.DN)OTE(Local:2:O.Data.5);", "DO 5 (output 5) turns on after 5 parts."),
+            ("XIC(Local:1:I.Data.5)RES(Parts);", "DI 5 (input 5) resets the part count."),
         ];
         foreach (var (text, comment) in rungs)
         {

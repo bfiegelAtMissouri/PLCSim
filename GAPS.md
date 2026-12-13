@@ -4,15 +4,28 @@ What PLCSim does not yet simulate, or simulates without having been checked on a
 would close it. "Measure" means running a test program on a lab 1769-L16ER-BB1B; "export" means a project exported
 from Studio 5000 as L5X.
 
-## Lab setup (waiting on photos and an exported project)
+## Lab setup (waiting on the station's wiring list and an exported project)
 
-- The trainer: the window shows a generic switch per input and light per output. The lab's trainer (its switches,
-  pushbuttons, lights, sensors, and any motors or other devices, and how they are wired to which points) is not
-  modeled yet.
+The station view draws the lab station from photos. These parts of it are placeholders until the wiring is known:
+
+- The desk box: DI 0 to DI 5 are wired from +24 V to inputs 0 to 5, and DO 0 to DO 8 from outputs 0 to 8 to 0 V.
+- The LabVolt 3205-00: its red jack is +24 V, its black jack 0 V, jacks 1 to 4 go to inputs 8 to 11, and jacks 5 to 8
+  to outputs 12 to 15. Its blue jack, three other yellow jacks, and green jack are not connected.
+- The pushbutton on the stand is taken to be normally open.
+- The three relays in the controller bay are drawn but not connected.
+- Controller inputs are taken to be on at +24 V with their common at 0 V; outputs put +24 V on their terminal when
+  on. The input and output commons and the supply terminals of the controller are not modeled.
+- The circuit is modeled as 24 V DC logic: each net is at +24 V, at 0 V, floating, or shorted. Currents, voltage
+  drops, relay pickup and dropout times, and contact bounce are not modeled.
+- The operator panel (PanelView 800 2711R-T4T) is drawn but not simulated; its screens are designed in Connected
+  Components Workbench, not Studio 5000.
+- The motor panel's switch and speed knob turn the disc on the screen; the motor's wiring to the controller, if any,
+  is not known, and the PWM speed controller is not modeled.
+- The analog panel's meter and knob, and the 1734-IE2V and 1734-OE2V analog modules, are drawn but not simulated.
 - Embedded I/O tags: the slot numbers (Local:1 for inputs, Local:2 for outputs) and the tag layout (a Fault DINT and a
   Data DINT whose bits are the points) are placeholders. An export of a lab project gives the real module names,
-  slots, tag structure, and RPI.
-- POINT I/O (1734) modules on the controller, if the lab uses any.
+  slots, tag structure, and RPI, including the POINT I/O modules.
+- Patch leads are not saved with the project.
 - The Studio 5000 version the lab uses (the L5X SoftwareRevision), and the controller firmware revision.
 
 ## Controller behavior
@@ -72,8 +85,6 @@ Each instruction follows the Logix 5000 instruction help (Studio 5000 Logix Desi
 - Undo covers rung edits only, not tags created or deleted.
 - The tag list cannot yet edit or delete tags, set descriptions, or create arrays and program-scoped tags.
 - Only the main routine of the first program is shown and edited.
-- The trainer panel is a generic switch for each input and light for each output. The lab station (its panels,
-  desk modules, and patch-lead wiring) is not drawn yet.
 - The browser version builds but has not been run.
 
 ## Programming languages

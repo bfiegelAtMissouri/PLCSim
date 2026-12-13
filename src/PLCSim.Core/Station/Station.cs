@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+namespace PLCSim.Core.Station;
+
+/// <summary>The state of a net in the 24 V DC control circuit.</summary>
+public enum Potential
+{
+    /// <summary>Connected to nothing that sets a voltage.</summary>
+    Floating,
+
+    /// <summary>At +24 V.</summary>
+    Plus24,
+
+    /// <summary>At 0 V (the supply's negative, the common).</summary>
+    Zero,
+
+    /// <summary>Connected to both +24 V and 0 V: a short circuit.</summary>
+    Short,
+}
+
+/// <summary>The color of a banana jack, as on the lab's panels and modules.</summary>
+public enum JackColor
+{
+    None,
+    Red,
+    Black,
+    Yellow,
+    Blue,
+    White,
+    Green,
+}
+
+/// <summary>A connection point on a part: a banana jack students patch, or a terminal wired at the station.</summary>
+public sealed class Terminal(Part part, string name, JackColor jack = JackColor.None)
+{
+    public Part Part { get; } = part;
+
+    public string Name { get; } = name;
+
+    /// <summary>The jack's color, or None for a terminal that is wired, not patched.</summary>
+    public JackColor Jack { get; } = jack;
+
+    public bool IsJack => JackColor.None != Jack;
+
+    public override string ToString() => $"{Part.Id}.{Name}";
+}
+
+/// <summary>A wire between two terminals: a patch lead a student adds, or wiring that is part of the station.</summary>
+public sealed record Wire(Terminal From, Terminal To, bool IsPatchLead);
+
+/// <summary>
+/// A part of the station: a supply, a switch, a light, a relay, or the controller's I/O terminals. A part may connect
+/// its terminals to each other (a closed contact), set a terminal's potential (a supply, a controller output that
+/// is on), and change its state from the potentials it sees (a light, a relay coil, a controller input).
+/// </summary>
+public abstract class Part
+{
+    private readonly List<Terminal> terminals = [];
+
+    protected Part(string id, string label)
+    {
+        Id = id;
+        Label = label;
+    }
+
+    /// <summary>A name unique in the station ("PB1", "K1").</summary>
+    public string Id { get; }
+
+    /// <summary>The name printed on the panel ("DI 2", "L1").</summary>
+    public string Label { get; }
+
+    public IReadOnlyList<Terminal> Terminals => terminals;
+
+    public Terminal Terminal(string name) =>
+        terminals.FirstOrDefault(t => t.Name == name) ?? throw new ArgumentException($"{Id} has no terminal {name}.");
+
+    protected Terminal AddTerminal(string name, JackColor jack = JackColor.None)
+    {
+        var terminal = new Terminal(this, name, jack);
+        terminals.Add(terminal);
+        return terminal;
+    }
+
+    /// <summary>The terminal pairs the part connects inside itself now (closed contacts).</summary>
+    public virtual IEnumerable<(Terminal, Terminal)> Connections() => [];
+
+    /// <summary>The potentials the part sets now.</summary>
+    public virtual IEnumerable<(Terminal, Potential)> Sources() => [];
+
+    /// <summary>Updates the part from the potentials just solved. Returns true when the change alters the part's
+    /// connections or sources, so the circuit must be solved again (a relay that picks up).</summary>
+    public virtual bool Update(Station station) => false;
+}
+
+/// <summary>
+/// A station: its parts and the wires between them. <see cref="Solve"/> finds the nets (terminals joined by wires
+/// and closed contacts), gives each net its potential, and updates the parts, repeating while relays change state.
+/// The model is of 24 V DC control logic: a net is at +24 V, at 0 V, floating, or shorted; currents and voltage drops
+/// are not modeled.
+/// </summary>
+public sealed class Station
+{
+    private readonly Dictionary<Terminal, Potential> potentials = [];
+
+    public List<Part> Parts { get; } = [];
+
+    public List<Wire> Wires { get; } = [];
+
+    /// <summary>True when the last solve found a net shorted between +24 V and 0 V.</summary>
+    public bool HasShort { get; private set; }
+
+    /// <summary>True when the last solve stopped because relays kept changing (a circuit that oscillates).</summary>
+    public bool Unstable { get; private set; }
+
+    public T Add<T>(T part) where T : Part
+    {
+        if (Parts.Any(p => p.Id == part.Id))
+        {
+            throw new ArgumentException($"The station already has a part {part.Id}.");
+        }
+        Parts.Add(part);
+        return part;
+    }
+
+    public Part Part(string id) => Parts.FirstOrDefault(p => p.Id == id) ?? throw new ArgumentException($"No part {id}.");
+
+    /// <summary>Wires two terminals as part of the station (not a patch lead).</summary>
+    public void Wire(Terminal from, Terminal to) => Wires.Add(new Wire(from, to, false));
+
+    /// <summary>Adds a patch lead between two jacks.</summary>
+    public Wire Patch(Terminal from, Terminal to)
+    {
+        if (!from.IsJack || !to.IsJack || ReferenceEquals(from, to))
+        {
+            throw new ArgumentException("A patch lead goes between two different jacks.");
+        }
+        var wire = new Wire(from, to, true);
+        Wires.Add(wire);
+        return wire;
+    }
+
+    public Potential PotentialOf(Terminal terminal) => potentials.GetValueOrDefault(terminal);
+
+    /// <summary>Solves the circuit and updates the parts.</summary>
+    public void Solve()
+    {
+        Unstable = true;
+        for (int pass = 0; pass < 20; ++pass)
+        {
+            SolveNets();
+            bool changed = false;
+            foreach (var part in Parts)
+            {
+                changed |= part.Update(this);
+            }
+            if (!changed)
+            {
+                Unstable = false;
+                return;
+            }
+        }
+    }
+
+    private void SolveNets()
+    {
+        var parent = new Dictionary<Terminal, Terminal>();
+        Terminal Find(Terminal t)
+        {
+            while (parent.TryGetValue(t, out var p) && !ReferenceEquals(p, t))
+            {
+                t = p;
+            }
+            return t;
+        }
+        void Union(Terminal a, Terminal b)
+        {
+            var ra = Find(a);
+            var rb = Find(b);
+            if (!ReferenceEquals(ra, rb))
+            {
+                parent[ra] = rb;
+            }
+        }
+        foreach (var terminal in Parts.SelectMany(p => p.Terminals))
+        {
+            parent[terminal] = terminal;
+        }
+        foreach (var wire in Wires)
+        {
+            Union(wire.From, wire.To);
+        }
+        foreach (var (a, b) in Parts.SelectMany(p => p.Connections()))
+        {
+            Union(a, b);
+        }
+        var netPotential = new Dictionary<Terminal, Potential>();
+        foreach (var (terminal, potential) in Parts.SelectMany(p => p.Sources()))
+        {
+            var root = Find(terminal);
+            var now = netPotential.GetValueOrDefault(root);
+            netPotential[root] = Potential.Floating == now || now == potential ? potential : Potential.Short;
+        }
+        potentials.Clear();
+        HasShort = netPotential.Values.Any(p => Potential.Short == p);
+        foreach (var terminal in parent.Keys)
+        {
+            potentials[terminal] = netPotential.GetValueOrDefault(Find(terminal));
+        }
+    }
+}

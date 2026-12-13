@@ -15,13 +15,14 @@ using PLCSim.Core.Data;
 using PLCSim.Core.Instructions;
 using PLCSim.Core.L5X;
 using PLCSim.Core.Ladder;
+using PLCSim.Core.Station;
 
 namespace PLCSim.App;
 
 /// <summary>
-/// The main view: a toolbar with the controller's mode, the tags at the left, the ladder editor in the middle (an
-/// instruction toolbar above the routine and a rung text box below it), and the trainer's inputs and outputs at
-/// the right. The simulated controller runs in real time on the user interface thread.
+/// The main view: a toolbar with the controller's mode, the tags at the left, the ladder editor (an instruction
+/// toolbar above the routine), the lab station below it, and the selected rung as text at the bottom. The simulated
+/// controller and station run in real time on the user interface thread.
 /// </summary>
 public sealed class MainView : UserControl
 {
@@ -39,7 +40,8 @@ public sealed class MainView : UserControl
 
     private readonly LadderView ladder = new();
     private readonly OperandEditor operandEditor;
-    private readonly TrainerPanel trainer = new();
+    private readonly StationView stationView = new();
+    private Station station = null!;
     private readonly TextBlock modeText = new() { FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0) };
     private readonly TextBlock statusText = new() { Foreground = Brushes.DimGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
     private readonly TextBlock messageText = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Firebrick, Margin = new Thickness(0, 4, 0, 0) };
@@ -143,17 +145,29 @@ public sealed class MainView : UserControl
         };
         var ladderPanel = new Panel { Children = { ladderScroll, operandEditor.Popup } };
 
-        var center = new DockPanel();
-        DockPanel.SetDock(tabs, Dock.Top);
-        DockPanel.SetDock(editor, Dock.Bottom);
-        center.Children.AddRange([tabs, editor, ladderPanel]);
+        stationView.Changed += () => station.Solve();
+        stationView.Message += text =>
+        {
+            messageText.Foreground = Brushes.DimGray;
+            messageText.Text = text;
+        };
+        var center = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*,6,Auto,Auto"),
+        };
+        var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, Background = Brushes.LightGray };
+        var stationBorder = new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(0, 0, 0, 1), Child = stationView };
+        Grid.SetRow(tabs, 0);
+        Grid.SetRow(ladderPanel, 1);
+        Grid.SetRow(splitter, 2);
+        Grid.SetRow(stationBorder, 3);
+        Grid.SetRow(editor, 4);
+        center.Children.AddRange([tabs, ladderPanel, splitter, stationBorder, editor]);
 
-        trainer.Width = 290;
         var root = new DockPanel();
         DockPanel.SetDock(toolbar, Dock.Top);
         DockPanel.SetDock(tagsPanel, Dock.Left);
-        DockPanel.SetDock(trainer, Dock.Right);
-        root.Children.AddRange([toolbar, tagsPanel, trainer, center]);
+        root.Children.AddRange([toolbar, tagsPanel, center]);
         Content = root;
 
         Show(controller, fileName);
@@ -186,7 +200,9 @@ public sealed class MainView : UserControl
         operandEditor.Program = Program;
         undo.Clear();
         redo.Clear();
-        trainer.Show(controller);
+        station = LabStation.Create(controller);
+        stationView.Station = station;
+        stationView.Controller = controller;
         AfterEdit();
         RefreshAll();
     }
@@ -198,7 +214,11 @@ public sealed class MainView : UserControl
         long now = clock.ElapsedTicks;
         long micro = (now - lastTicks) * 1_000_000 / Stopwatch.Frequency;
         lastTicks = now;
+        // The station's inputs go to the controller, the controller runs, and its outputs go back to the station.
+        station.Solve();
         controller.Advance(Math.Min(micro, 100_000));
+        station.Solve();
+        stationView.Animate(micro / 1_000_000.0);
         RefreshAll();
         return true;
     }
@@ -221,7 +241,7 @@ public sealed class MainView : UserControl
             ? $"Major fault type {major.Type} code {major.Code}: {major.Message} ({major.Where})"
             : controller.MinorFaults.Count > 0 ? $"Minor faults: {controller.MinorFaults.Count}; last: {controller.MinorFaults[^1].Message}" : "";
         statusText.Text = $"{fileName}   scans: {controller.ScanCount}   time: {controller.Now / 1_000_000.0:F1} s   {fault}";
-        trainer.Refresh();
+        stationView.InvalidateVisual();
         ladder.InvalidateVisual();
         RefreshTags();
     }

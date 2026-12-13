@@ -34,8 +34,13 @@ is not yet simulated or not yet checked.
 - Ladder logic is stored as Studio 5000's rung text (`[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);`), the same text
   Studio 5000's ASCII rung editor and L5X files use, and a selected rung can be edited as text too.
 - Projects open and save as L5X files (Studio 5000's XML export).
-- The window shows the ladder routine with live power flow, a rung editor, the tags, and a stand-in trainer: a
-  switch for each input and a light for each output.
+- The lab station, drawn below the ladder: the frame's panels (a DC relay with jacks, a pushbutton stand, the
+  operator panel, the motor, the analog panel, and the controller bay with the controller's status and I/O LEDs) and
+  the desk modules (a box of selector switches, pushbuttons, and lights, two LabVolt 3201-00 Push Buttons and Lights
+  modules, and a LabVolt 3205-00). Press pushbuttons with the mouse, click selector and toggle switches, and turn
+  knobs with the scroll wheel. Patch a lead by clicking one jack and then another; right-click a lead to remove it.
+  The 24 V circuit is solved continuously: switches, lights, relay coils and contacts, and the controller's inputs
+  and outputs, with a warning for a short circuit. Some of the station's wiring is a placeholder (GAPS.md).
 
 ## Layout
 
