@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using PLCSim.Core.Data;
+using PLCSim.Core.Ladder;
+
+namespace PLCSim.Core.Instructions;
+
+/// <summary>What an operand must be, so a rung can be checked before it runs, as Studio 5000 verifies a routine.</summary>
+public enum OperandKind
+{
+    /// <summary>A BOOL tag, BOOL member, or one bit of an integer.</summary>
+    Bit,
+
+    /// <summary>A tag of the named structure type (the type is in <see cref="Instruction.StructureType"/>).</summary>
+    Structure,
+
+    /// <summary>A number: an immediate value or a numeric tag.</summary>
+    Source,
+
+    /// <summary>A numeric tag that receives a result.</summary>
+    Destination,
+
+    /// <summary>An immediate value only (a timer's preset and accumulated values in the rung).</summary>
+    Immediate,
+}
+
+/// <summary>
+/// One ladder instruction's behavior. Each instruction receives the rung-condition-in and returns the
+/// rung-condition-out, and has its own prescan behavior, as the Logix 5000 instruction help describes them.
+/// </summary>
+public abstract class Instruction
+{
+    public abstract string Mnemonic { get; }
+
+    /// <summary>A short name, as the instruction help titles it ("Examine If Closed").</summary>
+    public abstract string Title { get; }
+
+    public abstract OperandKind[] Operands { get; }
+
+    /// <summary>For structure operands: the type they must be.</summary>
+    public virtual StructType? StructureType => null;
+
+    /// <summary>True for instructions drawn at the right of a rung (outputs); false for conditions on the left.</summary>
+    public virtual bool IsOutput => false;
+
+    /// <summary>Executes the instruction in a normal scan.</summary>
+    public abstract bool Execute(ScanContext context, InstructionElement element, bool rungIn);
+
+    /// <summary>The instruction's prescan behavior, done when the controller goes to Run.</summary>
+    public virtual void Prescan(ScanContext context, InstructionElement element)
+    {
+    }
+}

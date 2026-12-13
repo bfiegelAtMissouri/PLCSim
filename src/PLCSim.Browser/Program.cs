@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Runtime.Versioning;
+using Avalonia;
+using Avalonia.Browser;
+using Avalonia.Media;
+
+[assembly: SupportedOSPlatform("browser")]
+
+namespace PLCSim.Browser;
+
+/// <summary>The browser version: the main view alone, filling the page.</summary>
+internal static class Program
+{
+    private static Task Main(string[] args) =>
+        AppBuilder.Configure<PLCSim.App.App>()
+            .WithInterFont()
+            .With(new FontManagerOptions { DefaultFamilyName = "avares://Avalonia.Fonts.Inter/Assets#Inter" })
+            .StartBrowserAppAsync("out");
+}

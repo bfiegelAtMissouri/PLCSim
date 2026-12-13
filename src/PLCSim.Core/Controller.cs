@@ -1,0 +1,394 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Runtime.CompilerServices;
+using PLCSim.Core.Data;
+using PLCSim.Core.Instructions;
+using PLCSim.Core.IO;
+using PLCSim.Core.Ladder;
+
+namespace PLCSim.Core;
+
+/// <summary>A ladder routine: a name and its rungs.</summary>
+public sealed class Routine(string name)
+{
+    public string Name { get; set; } = name;
+
+    public List<Rung> Rungs { get; } = [];
+}
+
+/// <summary>A program: its own tags, its routines, and the routine the task runs (the main routine).</summary>
+public sealed class Program(string name)
+{
+    public string Name { get; set; } = name;
+
+    public TagScope Tags { get; } = new();
+
+    public List<Routine> Routines { get; } = [];
+
+    public string MainRoutineName { get; set; } = "MainRoutine";
+
+    public Routine? MainRoutine =>
+        Routines.FirstOrDefault(routine => string.Equals(routine.Name, MainRoutineName, StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>The controller's operating mode, as its RUN/REM/PROG keyswitch and Studio 5000 set it.</summary>
+public enum ControllerMode
+{
+    Program,
+    Run,
+    Faulted,
+}
+
+/// <summary>The arithmetic status flags (S:N, S:Z, S:V, S:C), the minor fault flag (S:MINOR), and the first scan flag (S:FS).</summary>
+public sealed class StatusFlags
+{
+    internal StatusFlags(TagScope tags)
+    {
+        n = tags.AddModuleTag(new Tag("S_N", AtomicType.Bool).Renamed("S:N"));
+        z = tags.AddModuleTag(new Tag("S_Z", AtomicType.Bool).Renamed("S:Z"));
+        v = tags.AddModuleTag(new Tag("S_V", AtomicType.Bool).Renamed("S:V"));
+        c = tags.AddModuleTag(new Tag("S_C", AtomicType.Bool).Renamed("S:C"));
+        fs = tags.AddModuleTag(new Tag("S_FS", AtomicType.Bool).Renamed("S:FS"));
+        minor = tags.AddModuleTag(new Tag("S_MINOR", AtomicType.Bool).Renamed("S:MINOR"));
+    }
+
+    private readonly Tag n, z, v, c, fs, minor;
+
+    public bool N { get => n.Ref.GetBool(); set => n.Ref.SetBool(value); }
+    public bool Z { get => z.Ref.GetBool(); set => z.Ref.SetBool(value); }
+    public bool V { get => v.Ref.GetBool(); set => v.Ref.SetBool(value); }
+    public bool C { get => c.Ref.GetBool(); set => c.Ref.SetBool(value); }
+    public bool FirstScan { get => fs.Ref.GetBool(); set => fs.Ref.SetBool(value); }
+    public bool MinorFault { get => minor.Ref.GetBool(); set => minor.Ref.SetBool(value); }
+}
+
+/// <summary>
+/// A Logix controller: controller-scoped tags, programs run by the continuous task, I/O modules, the operating mode,
+/// and a clock. Time is simulated: <see cref="Advance"/> moves the clock forward, running scans and updating I/O at
+/// the times they fall due, so the same inputs always give the same result.
+/// </summary>
+public sealed class Controller
+{
+    private readonly ConditionalWeakTable<InstructionElement, object> instructionStates = new();
+    private readonly List<Fault> minorFaults = [];
+    private long nextScan;
+
+    public Controller(ControllerModel model)
+    {
+        Model = model;
+        Status = new StatusFlags(Tags);
+        Context = new ScanContext(this);
+        foreach (var module in model.CreateModules())
+        {
+            AddModule(module);
+        }
+    }
+
+    public ControllerModel Model { get; }
+
+    public string Name { get; set; } = "Controller";
+
+    public TagScope Tags { get; } = new();
+
+    public StatusFlags Status { get; }
+
+    public List<Program> Programs { get; } = [];
+
+    public List<IoModule> Modules { get; } = [];
+
+    public ControllerMode Mode { get; private set; } = ControllerMode.Program;
+
+    /// <summary>The major fault that stopped the controller, if any.</summary>
+    public Fault? MajorFault { get; private set; }
+
+    public IReadOnlyList<Fault> MinorFaults => minorFaults;
+
+    /// <summary>The clock, in microseconds since power-up.</summary>
+    public long Now { get; private set; }
+
+    /// <summary>The time one scan of the continuous task takes (see GAPS.md: not yet measured on a controller).</summary>
+    public long ScanMicroseconds { get; set; } = 1000;
+
+    /// <summary>The number of scans since the controller went to Run.</summary>
+    public long ScanCount { get; private set; }
+
+    internal ScanContext Context { get; }
+
+    /// <summary>Raised after each scan, and after each mode change, so a display can update.</summary>
+    public event Action? Changed;
+
+    public void AddModule(IoModule module)
+    {
+        Modules.Add(module);
+        Tags.AddModuleTag(module.InputTag);
+        if (null != module.OutputTag)
+        {
+            Tags.AddModuleTag(module.OutputTag);
+        }
+    }
+
+    internal void AddMinorFault(Fault fault)
+    {
+        minorFaults.Add(fault);
+        if (minorFaults.Count > 100)
+        {
+            minorFaults.RemoveAt(0);
+        }
+    }
+
+    internal object? InstructionState(InstructionElement element) =>
+        instructionStates.TryGetValue(element, out var state) ? state : null;
+
+    internal object SetInstructionState(InstructionElement element, object state)
+    {
+        instructionStates.AddOrUpdate(element, state);
+        return state;
+    }
+
+    /// <summary>
+    /// Checks every rung as Studio 5000 verifies a routine before download: each instruction exists, has the right
+    /// number of operands, and each operand names a tag of the right kind. Returns the errors (empty when the
+    /// project verifies).
+    /// </summary>
+    public List<string> Verify()
+    {
+        var errors = new List<string>();
+        foreach (var program in Programs)
+        {
+            foreach (var routine in program.Routines)
+            {
+                for (int i = 0; i < routine.Rungs.Count; ++i)
+                {
+                    foreach (var element in routine.Rungs[i].Instructions)
+                    {
+                        string where = $"{program.Name}/{routine.Name} rung {i}";
+                        string? error = Verifier.Check(element, program.Tags, Tags);
+                        if (null != error)
+                        {
+                            errors.Add($"{where}: {error}");
+                        }
+                    }
+                }
+            }
+        }
+        return errors;
+    }
+
+    /// <summary>
+    /// Copies the preset and accumulated values written in a rung's timer and counter instructions into their tags,
+    /// as Studio 5000 does when those values are entered in the rung. Call it after entering or editing a rung, once
+    /// the project verifies; the instructions themselves use the tag's .PRE and .ACC.
+    /// </summary>
+    public void ApplyRungValues(Program program, Rung rung) => Verifier.ApplyPseudoOperands(this, program, rung);
+
+    /// <summary>Goes to Run: verifies, prescans every routine, and starts scanning with S:FS set for the first scan.
+    /// Returns the verification errors (the mode does not change when there are any).</summary>
+    public List<string> GoToRun()
+    {
+        if (ControllerMode.Run == Mode)
+        {
+            return [];
+        }
+        var errors = Verify();
+        if (errors.Count > 0)
+        {
+            return errors;
+        }
+        if (ControllerMode.Faulted == Mode)
+        {
+            return ["The controller is faulted: clear the major fault first."];
+        }
+        try
+        {
+            Prescan();
+        }
+        catch (MajorFaultException exception)
+        {
+            Fault(exception.Fault);
+            return [];
+        }
+        Mode = ControllerMode.Run;
+        Status.FirstScan = true;
+        ScanCount = 0;
+        nextScan = Now;
+        Changed?.Invoke();
+        return [];
+    }
+
+    public void GoToProgram()
+    {
+        if (ControllerMode.Run == Mode)
+        {
+            Mode = ControllerMode.Program;
+            SetOutputsForMode();
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Clears the major fault and returns to Program mode, as clearing faults in Studio 5000 does.</summary>
+    public void ClearFaults()
+    {
+        MajorFault = null;
+        minorFaults.Clear();
+        Status.MinorFault = false;
+        if (ControllerMode.Faulted == Mode)
+        {
+            Mode = ControllerMode.Program;
+        }
+        Changed?.Invoke();
+    }
+
+    private void Fault(Fault fault)
+    {
+        MajorFault = fault;
+        Mode = ControllerMode.Faulted;
+        SetOutputsForMode();
+        Changed?.Invoke();
+    }
+
+    private void SetOutputsForMode()
+    {
+        foreach (var module in Modules)
+        {
+            module.UpdateOutputs(this, ControllerMode.Run == Mode);
+        }
+    }
+
+    private void Prescan()
+    {
+        foreach (var program in Programs)
+        {
+            Context.Program = program;
+            foreach (var routine in program.Routines)
+            {
+                for (int i = 0; i < routine.Rungs.Count; ++i)
+                {
+                    Context.Where = $"{program.Name}/{routine.Name} rung {i}";
+                    foreach (var element in routine.Rungs[i].Instructions)
+                    {
+                        element.Definition!.Prescan(Context, element);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>Moves the clock forward, updating I/O and running scans as they fall due.</summary>
+    public void Advance(long microseconds)
+    {
+        long end = Now + microseconds;
+        while (true)
+        {
+            long next = end;
+            foreach (var module in Modules)
+            {
+                next = Math.Min(next, module.NextUpdate);
+            }
+            if (ControllerMode.Run == Mode)
+            {
+                next = Math.Min(next, nextScan);
+            }
+            Now = next;
+            foreach (var module in Modules)
+            {
+                if (module.NextUpdate <= Now)
+                {
+                    module.Update(this, ControllerMode.Run == Mode);
+                }
+            }
+            if (ControllerMode.Run == Mode && nextScan <= Now)
+            {
+                Scan();
+                nextScan = Now + Math.Max(1, ScanMicroseconds);
+            }
+            if (Now >= end)
+            {
+                break;
+            }
+        }
+    }
+
+    /// <summary>Runs one scan of the continuous task now: each program's main routine, in order.</summary>
+    public void Scan()
+    {
+        if (ControllerMode.Run != Mode)
+        {
+            return;
+        }
+        try
+        {
+            foreach (var program in Programs)
+            {
+                Context.Program = program;
+                if (program.MainRoutine is { } routine)
+                {
+                    RunRoutine(program, routine);
+                }
+            }
+        }
+        catch (MajorFaultException exception)
+        {
+            Fault(exception.Fault);
+            return;
+        }
+        ++ScanCount;
+        Status.FirstScan = false;
+        Changed?.Invoke();
+    }
+
+    private void RunRoutine(Program program, Routine routine)
+    {
+        for (int i = 0; i < routine.Rungs.Count; ++i)
+        {
+            Context.Where = $"{program.Name}/{routine.Name} rung {i}";
+            RunSeries(routine.Rungs[i].Elements, true);
+        }
+    }
+
+    /// <summary>
+    /// Runs elements in series. Every instruction executes, even after the rung condition goes false, so outputs
+    /// on a false rung are written false and timers on a false rung reset. A branch gives each leg the condition
+    /// at the branch's start, runs the legs top to bottom, and passes on the OR of their outputs.
+    /// </summary>
+    private bool RunSeries(IReadOnlyList<RungElement> elements, bool condition)
+    {
+        foreach (var element in elements)
+        {
+            element.LastIn = condition;
+            switch (element)
+            {
+                case InstructionElement instruction:
+                    condition = instruction.Definition!.Execute(Context, instruction, condition);
+                    break;
+                case BranchElement branch:
+                    bool any = false;
+                    foreach (var leg in branch.Legs)
+                    {
+                        any |= RunSeries(leg, condition);
+                    }
+                    condition = any;
+                    break;
+            }
+            element.LastOut = condition;
+        }
+        return condition;
+    }
+
+    /// <summary>Turns the power off and on: a power-up in Program mode with tag values kept, as a Logix
+    /// controller keeps its tag values through a power cycle.</summary>
+    public void PowerCycle()
+    {
+        Mode = ControllerMode.Program;
+        MajorFault = null;
+        minorFaults.Clear();
+        SetOutputsForMode();
+        Changed?.Invoke();
+    }
+}
+
+internal static class TagExtensions
+{
+    /// <summary>Makes a tag with a name that is not a valid user tag name (S:FS, Local:1:I).</summary>
+    public static Tag Renamed(this Tag tag, string name) => new(tag.Type, tag.Length, name);
+}

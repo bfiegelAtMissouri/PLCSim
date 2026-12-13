@@ -1,1 +1,60 @@
 # PLCSim
+
+A simulator of an Allen-Bradley CompactLogix programmable logic controller (PLC) and the lab trainer wired to it, for
+teaching. Students can write, run, and test ladder logic between lab sessions without the controller or Rockwell's
+emulation software. Written in C# (.NET 10) with Avalonia, for the desktop and the browser.
+
+PLCSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic).
+
+## Goal
+
+A program that runs in PLCSim behaves as it would on the real controller. Rockwell does not publish the controller's
+firmware or its compiled program format, so PLCSim models the controller as Rockwell documents it: the scan, the
+I/O updates, the data types and their overflow, faults, and each instruction's behavior, including prescan. Where
+the documentation leaves a question open, the behavior is measured on a lab controller. [GAPS.md](GAPS.md) lists what
+is not yet simulated or not yet checked.
+
+## Status
+
+- Controller: the 1769-L16ER-BB1B (CompactLogix 5370 L1) with its 16 embedded inputs and 16 embedded outputs.
+- Modes: Program, Run, and Faulted. Going to Run verifies the project, prescans every routine, and sets S:FS for the
+  first scan. A major fault stops the controller; minor faults (such as arithmetic overflow) are recorded.
+- Time is simulated: the clock advances in microseconds, the continuous task scans at a set interval, and each I/O
+  module exchanges data at its requested packet interval (RPI), apart from the scan, as Logix I/O does. The same
+  inputs always give the same results, so tests can check exact timing.
+- Tags: BOOL, SINT, INT, DINT, LINT, REAL, TIMER, and COUNTER, one-dimensional arrays (with tag indexes), bits of
+  integers (`Word.3`), and members (`Timer1.DN`). Controller and program scope.
+- Instructions: XIC, XIO, OTE, OTL, OTU, ONS, OSR, OSF, NOP, AFI, TON, TOF, RTO, CTU, CTD, RES, EQU, NEQ, LES, LEQ,
+  GRT, GEQ, LIM, MOV, CLR, ADD, SUB, MUL, and DIV.
+- Ladder logic is entered and stored as Studio 5000's rung text (`[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);`), the
+  same text Studio 5000's ASCII rung editor and L5X files use.
+- Projects open and save as L5X files (Studio 5000's XML export).
+- The window shows the ladder routine with live power flow, a rung editor, the tags, and a stand-in trainer: a
+  switch for each input and a light for each output.
+
+## Layout
+
+| Folder | Contents |
+| --- | --- |
+| src/PLCSim.Core | The controller: tags, rung text, the scan, instructions, faults, I/O, and L5X files. No user interface. |
+| src/PLCSim.App | The user interface (Avalonia), shared by the desktop and browser versions. |
+| src/PLCSim.Desktop | The desktop app (Windows, macOS, Linux). |
+| src/PLCSim.Browser | The browser version (WebAssembly). |
+| tests/PLCSim.Tests | The test suite (xUnit v3). |
+
+## Building
+
+Open PLCSim.sln in Visual Studio 2022 or later (with the .NET 10 SDK) and run PLCSim.Desktop, or from the repository
+folder:
+
+```
+dotnet run --project src/PLCSim.Desktop
+dotnet test --project tests/PLCSim.Tests
+```
+
+The build's version is the date and time of the build (YYYY.MMDD.HHMM).
+
+## License
+
+MIT; see [LICENSE](LICENSE). Allen-Bradley, CompactLogix, Logix, and Studio 5000 are trademarks of Rockwell
+Automation, Inc. PLCSim is not affiliated with or endorsed by Rockwell Automation.

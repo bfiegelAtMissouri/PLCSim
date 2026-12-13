@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Globalization;
+using System.Xml.Linq;
+using PLCSim.Core.Data;
+using PLCSim.Core.Ladder;
+
+namespace PLCSim.Core.L5X;
+
+/// <summary>
+/// Reads and writes Studio 5000 L5X project files (Rockwell's XML export format): the controller, its tags, its
+/// programs and ladder routines, and the continuous task. PLCSim saves its projects as L5X, so a project can move
+/// between PLCSim and Studio 5000. What is read and written so far is listed in GAPS.md.
+/// </summary>
+public static class L5xFile
+{
+    public static Controller Load(string xml)
+    {
+        var document = XDocument.Parse(xml);
+        var content = document.Root ?? throw new FormatException("The file is empty.");
+        var controllerElement = content.Element("Controller") ?? throw new FormatException("The file has no Controller.");
+        string processor = (string?)controllerElement.Attribute("ProcessorType") ?? "";
+        var model = ControllerModel.All.FirstOrDefault(m => string.Equals(m.Catalog, processor, StringComparison.OrdinalIgnoreCase))
+            ?? ControllerModel.L16ER;
+        var controller = new Controller(model) { Name = (string?)controllerElement.Attribute("Name") ?? "Controller" };
+        ReadTags(controllerElement.Element("Tags"), controller.Tags);
+        foreach (var programElement in controllerElement.Element("Programs")?.Elements("Program") ?? [])
+        {
+            var program = new Program((string?)programElement.Attribute("Name") ?? "MainProgram")
+            {
+                MainRoutineName = (string?)programElement.Attribute("MainRoutineName") ?? "MainRoutine",
+            };
+            ReadTags(programElement.Element("Tags"), program.Tags);
+            foreach (var routineElement in programElement.Element("Routines")?.Elements("Routine") ?? [])
+            {
+                if ("RLL" != (string?)routineElement.Attribute("Type"))
+                {
+                    throw new FormatException($"Routine {(string?)routineElement.Attribute("Name")} is not ladder logic; PLCSim runs ladder routines only so far.");
+                }
+                var routine = new Routine((string?)routineElement.Attribute("Name") ?? "Routine");
+                foreach (var rungElement in routineElement.Element("RLLContent")?.Elements("Rung") ?? [])
+                {
+                    string text = ((string?)rungElement.Element("Text") ?? "").Trim();
+                    string comment = ((string?)rungElement.Element("Comment") ?? "").Trim();
+                    routine.Rungs.Add(Rung.Parse(text, comment));
+                }
+                program.Routines.Add(routine);
+            }
+            controller.Programs.Add(program);
+        }
+        return controller;
+    }
+
+    private static void ReadTags(XElement? tags, TagScope scope)
+    {
+        foreach (var element in tags?.Elements("Tag") ?? [])
+        {
+            if ("Base" != ((string?)element.Attribute("TagType") ?? "Base"))
+            {
+                continue; // Alias, produced, and consumed tags are not supported yet.
+            }
+            string name = (string?)element.Attribute("Name") ?? throw new FormatException("A tag has no name.");
+            string typeName = (string?)element.Attribute("DataType") ?? "";
+            var type = StructType.Predefined(typeName)
+                ?? throw new FormatException($"Tag {name}: the data type {typeName} is not supported yet.");
+            int length = int.TryParse((string?)element.Attribute("Dimensions"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int d) ? d : 0;
+            var tag = scope.Add(new Tag(name, type, length));
+            tag.Description = ((string?)element.Element("Description") ?? "").Trim();
+            string? l5k = element.Elements("Data").FirstOrDefault(data => "L5K" == (string?)data.Attribute("Format"))?.Value;
+            if (null != l5k)
+            {
+                ReadL5k(tag, l5k);
+            }
+        }
+    }
+
+    /// <summary>Reads a value in L5K form: a number for an atomic tag, [a,b,c] for a structure or an array.</summary>
+    private static void ReadL5k(Tag tag, string text)
+    {
+        var values = text.Replace("[", "", StringComparison.Ordinal).Replace("]", "", StringComparison.Ordinal)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var places = Places(tag).ToList();
+        for (int i = 0; i < Math.Min(values.Length, places.Count); ++i)
+        {
+            if (!Operand.TryParseNumber(values[i], out double value, out _))
+            {
+                continue;
+            }
+            if (places[i].IsReal)
+            {
+                places[i].SetReal((float)value);
+            }
+            else
+            {
+                places[i].SetInteger((long)value);
+            }
+        }
+    }
+
+    /// <summary>The stored values of a tag in L5K order: each element, and in a structure each visible member that
+    /// is not a bit, with the hidden status word first.</summary>
+    private static IEnumerable<DataRef> Places(Tag tag)
+    {
+        for (int i = 0; i < Math.Max(1, tag.Length); ++i)
+        {
+            var element = new DataRef(tag.Data, i * tag.Type.Size, tag.Type);
+            if (tag.Type is StructType structure)
+            {
+                foreach (var member in structure.Members.Where(member => member.Bit < 0))
+                {
+                    yield return element.Member(member);
+                }
+            }
+            else
+            {
+                yield return element;
+            }
+        }
+    }
+
+    private static string WriteL5k(Tag tag)
+    {
+        var values = Places(tag).Select(place => place.IsReal
+            ? place.GetReal().ToString("R", CultureInfo.InvariantCulture)
+            : place.GetInteger().ToString(CultureInfo.InvariantCulture)).ToList();
+        return tag.IsArray || tag.Type is StructType ? $"[{string.Join(',', values)}]" : values[0];
+    }
+
+    public static string Save(Controller controller)
+    {
+        var controllerElement = new XElement("Controller",
+            new XAttribute("Use", "Target"),
+            new XAttribute("Name", controller.Name),
+            new XAttribute("ProcessorType", controller.Model.Catalog),
+            new XElement("Tags", WriteTags(controller.Tags)),
+            new XElement("Programs", controller.Programs.Select(WriteProgram)),
+            new XElement("Tasks", new XElement("Task",
+                new XAttribute("Name", "MainTask"),
+                new XAttribute("Type", "CONTINUOUS"),
+                new XElement("ScheduledPrograms", controller.Programs.Select(program =>
+                    new XElement("ScheduledProgram", new XAttribute("Name", program.Name)))))));
+        var root = new XElement("RSLogix5000Content",
+            new XAttribute("SchemaRevision", "1.0"),
+            new XAttribute("TargetName", controller.Name),
+            new XAttribute("TargetType", "Controller"),
+            new XAttribute("ContainsContext", "false"),
+            controllerElement);
+        return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root).ToString();
+    }
+
+    private static XElement WriteProgram(Program program) => new("Program",
+        new XAttribute("Name", program.Name),
+        new XAttribute("MainRoutineName", program.MainRoutineName),
+        new XElement("Tags", WriteTags(program.Tags)),
+        new XElement("Routines", program.Routines.Select(WriteRoutine)));
+
+    private static XElement WriteRoutine(Routine routine) => new("Routine",
+        new XAttribute("Name", routine.Name),
+        new XAttribute("Type", "RLL"),
+        new XElement("RLLContent", routine.Rungs.Select((rung, i) => new XElement("Rung",
+            new XAttribute("Number", i),
+            new XAttribute("Type", "N"),
+            string.IsNullOrEmpty(rung.Comment) ? null : new XElement("Comment", new XCData(rung.Comment)),
+            new XElement("Text", new XCData(rung.Text))))));
+
+    private static IEnumerable<XElement> WriteTags(TagScope scope) => scope.Tags
+        .Where(tag => Tag.IsValidName(tag.Name))
+        .Select(tag => new XElement("Tag",
+            new XAttribute("Name", tag.Name),
+            new XAttribute("TagType", "Base"),
+            new XAttribute("DataType", tag.Type.Name),
+            tag.IsArray ? new XAttribute("Dimensions", tag.Length) : null,
+            string.IsNullOrEmpty(tag.Description) ? null : new XElement("Description", new XCData(tag.Description)),
+            new XElement("Data", new XAttribute("Format", "L5K"), new XCData(WriteL5k(tag)))));
+}
