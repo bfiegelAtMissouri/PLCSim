@@ -16,17 +16,20 @@ namespace PLCSim.App;
 /// Draws a ladder routine in the style of Studio 5000's ladder editor: numbered rungs between power rails,
 /// contacts and coils with their tag names above, and boxes for other instructions with their operands and live
 /// values. In Run, wires that carry power and instructions whose condition is true are drawn green, as Studio 5000
-/// shows them online.
+/// shows them online. Clicking selects a rung, an instruction, a branch, or a place on a wire to insert at; clicking
+/// an operand asks to edit it.
 /// </summary>
 public sealed class LadderView : Control
 {
     private const double Gutter = 48;
     private const double Rail = 3;
+    private const double Lead = 16;
     private const double CellWidth = 112;
     private const double CellHeight = 58;
     private const double BoxWidth = 190;
     private const double WireY = 32;
-    private const double BranchInset = 14;
+    private const double BranchInset = 16;
+    private const double EmptyLeg = 40;
     private const double RungGap = 18;
     private const double CommentLine = 16;
 
@@ -36,13 +39,29 @@ public sealed class LadderView : Control
     private static readonly IBrush Faint = new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x70));
     private static readonly IBrush Live = new SolidColorBrush(Color.FromRgb(0x10, 0xA0, 0x10));
     private static readonly IBrush LiveFill = new SolidColorBrush(Color.FromArgb(0x40, 0x30, 0xD0, 0x30));
-    private static readonly IBrush SelectedFill = new SolidColorBrush(Color.FromArgb(0x30, 0x30, 0x70, 0xE0));
+    private static readonly IBrush SelectedRungFill = new SolidColorBrush(Color.FromArgb(0x18, 0x30, 0x70, 0xE0));
+    private static readonly IBrush Selection = new SolidColorBrush(Color.FromRgb(0x20, 0x60, 0xE0));
+    private static readonly IBrush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xD0, 0x20, 0x20));
     private static readonly IBrush CommentFill = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xE8));
     private static readonly IPen InkPen = new Pen(Ink, 1.5);
     private static readonly IPen LivePen = new Pen(Live, 3);
     private static readonly IPen RailPen = new Pen(Ink, Rail);
+    private static readonly IPen SelectionPen = new Pen(Selection, 2);
 
-    private readonly List<(double Top, double Bottom)> rungBounds = [];
+    /// <summary>A place on the drawing that a click can select, with what it selects.</summary>
+    private abstract record Hit(Rect Area);
+    private sealed record OperandHit(Rect Area, int Rung, InstructionElement Element, int Index) : Hit(Area);
+    private sealed record ElementHit(Rect Area, int Rung, RungElement Element) : Hit(Area);
+    private sealed record InsertHit(Rect Area, int Rung, List<RungElement> Series, int Index) : Hit(Area);
+    private sealed record RungHit(Rect Area, int Rung) : Hit(Area);
+
+    private readonly List<Hit> hits = [];
+    private int drawingRung;
+
+    public LadderView()
+    {
+        Focusable = true;
+    }
 
     public Controller? Controller { get; set; }
 
@@ -53,7 +72,17 @@ public sealed class LadderView : Control
     /// <summary>The selected rung, or -1.</summary>
     public int SelectedRung { get; set; } = -1;
 
-    public event Action<int>? RungClicked;
+    /// <summary>The selected element or insertion point on the selected rung, or null when the whole rung is selected.</summary>
+    public LadderCursor? EditCursor { get; set; }
+
+    /// <summary>Verification errors by rung, for the error marks in the margin.</summary>
+    public Dictionary<Rung, List<string>> RungErrors { get; } = [];
+
+    /// <summary>Raised when a click selects a rung (index), with the element or insertion point, if any.</summary>
+    public event Action<int, LadderCursor?>? SelectionChanged;
+
+    /// <summary>Raised when an operand is clicked: the instruction, the operand's index, and where it is drawn.</summary>
+    public event Action<InstructionElement, int, Rect>? OperandClicked;
 
     private bool Online => ControllerMode.Run == Controller?.Mode;
 
@@ -65,7 +94,7 @@ public sealed class LadderView : Control
         {
             var (w, h) = MeasureSeries(rung.Elements);
             height += CommentHeight(rung) + Math.Max(h, CellHeight) + RungGap;
-            width = Math.Max(width, Gutter + w + 80);
+            width = Math.Max(width, Gutter + Lead + w + 80);
         }
         return new Size(width, height + 60);
     }
@@ -73,15 +102,46 @@ public sealed class LadderView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        double y = e.GetPosition(this).Y;
-        int index = rungBounds.FindIndex(bounds => y >= bounds.Top && y < bounds.Bottom);
-        RungClicked?.Invoke(index);
+        Focus();
+        var point = e.GetPosition(this);
+        // The smallest area that holds the point wins, so an operand beats its instruction, and an instruction beats
+        // the rung around it.
+        var hit = hits.Where(h => h.Area.Contains(point)).OrderBy(h => h.Area.Width * h.Area.Height).FirstOrDefault();
+        var rungs = Routine?.Rungs;
+        switch (hit)
+        {
+            case OperandHit operand when null != rungs:
+                Select(operand.Rung, LadderCursor.Select(rungs[operand.Rung], operand.Element));
+                OperandClicked?.Invoke(operand.Element, operand.Index, operand.Area);
+                break;
+            case ElementHit element when null != rungs:
+                Select(element.Rung, LadderCursor.Select(rungs[element.Rung], element.Element));
+                break;
+            case InsertHit insert when null != rungs:
+                Select(insert.Rung, new LadderCursor(rungs[insert.Rung], insert.Series, insert.Index));
+                break;
+            case RungHit rung:
+                Select(rung.Rung, null);
+                break;
+            default:
+                Select(-1, null);
+                break;
+        }
+    }
+
+    private void Select(int rung, LadderCursor? cursor)
+    {
+        SelectedRung = rung;
+        EditCursor = cursor;
+        InvalidateVisual();
+        SelectionChanged?.Invoke(rung, cursor);
     }
 
     public override void Render(DrawingContext context)
     {
+        this.context = context;
         context.FillRectangle(Brushes.White, new Rect(Bounds.Size));
-        rungBounds.Clear();
+        hits.Clear();
         if (null == Routine)
         {
             return;
@@ -90,43 +150,47 @@ public sealed class LadderView : Control
         double y = 14;
         for (int i = 0; i < Routine.Rungs.Count; ++i)
         {
+            drawingRung = i;
             var rung = Routine.Rungs[i];
             var (_, h) = MeasureSeries(rung.Elements);
             double commentHeight = CommentHeight(rung);
             double height = commentHeight + Math.Max(h, CellHeight);
+            var rungArea = new Rect(0, y - RungGap / 2, Bounds.Width, height + RungGap);
+            hits.Add(new RungHit(rungArea, i));
             if (i == SelectedRung)
             {
-                context.FillRectangle(SelectedFill, new Rect(0, y - 6, Bounds.Width, height + 12));
+                context.FillRectangle(SelectedRungFill, rungArea);
             }
-            rungBounds.Add((y - RungGap / 2, y + height + RungGap / 2));
             if (commentHeight > 0)
             {
-                var commentText = Text(rung.Comment, 12, Faint, Font, right - Gutter - 20);
+                var commentText = Text(rung.Comment, 12, Faint, Font, right - Gutter - 20, 4);
                 context.FillRectangle(CommentFill, new Rect(Gutter + 6, y, right - Gutter - 10, commentHeight - 6));
                 context.DrawText(commentText, new Point(Gutter + 10, y + 2));
                 y += commentHeight;
             }
             context.DrawText(Text(i.ToString(CultureInfo.InvariantCulture), 13, Ink, Font), new Point(10, y + WireY - 9));
-            double railTop = y;
+            if (RungErrors.TryGetValue(rung, out var errors) && errors.Count > 0)
+            {
+                context.DrawText(Text("e", 15, ErrorBrush, Font), new Point(30, y + WireY - 11));
+            }
             double railBottom = y + Math.Max(h, CellHeight);
-            context.DrawLine(Online ? new Pen(Live, Rail) : RailPen, new Point(Gutter, railTop), new Point(Gutter, railBottom));
-            context.DrawLine(RailPen, new Point(right, railTop), new Point(right, railBottom));
-            double end = DrawSeries(context, rung.Elements, Gutter, y, true);
-            bool power = Online && (0 == rung.Elements.Count || rung.Elements[^1].LastOut);
-            context.DrawLine(power ? LivePen : InkPen, new Point(end, y + WireY), new Point(right, y + WireY));
+            context.DrawLine(Online ? new Pen(Live, Rail) : RailPen, new Point(Gutter, y), new Point(Gutter, railBottom));
+            context.DrawLine(RailPen, new Point(right, y), new Point(right, railBottom));
+            DrawSeries(context, rung.Elements, Gutter, right, y, Online);
             y += Math.Max(h, CellHeight) + RungGap;
         }
         context.DrawText(Text("(End)", 12, Faint, Font), new Point(Gutter + 10, y));
     }
 
     private static double CommentHeight(Rung rung) =>
-        string.IsNullOrWhiteSpace(rung.Comment) ? 0 : CommentLine * (1 + rung.Comment.Length / 110) + 10;
+        string.IsNullOrWhiteSpace(rung.Comment) ? 0 : CommentLine * Math.Min(4, 1 + rung.Comment.Length / 110) + 10;
 
     // Layout ------------------------------------------------------------------------------------------------------
 
+    /// <summary>The size of a series, including its lead-in wire and (for an empty series) room to click.</summary>
     private static (double Width, double Height) MeasureSeries(IReadOnlyList<RungElement> elements)
     {
-        double width = 0;
+        double width = Lead;
         double height = CellHeight;
         foreach (var element in elements)
         {
@@ -134,7 +198,7 @@ public sealed class LadderView : Control
             width += w;
             height = Math.Max(height, h);
         }
-        return (width, height);
+        return (0 == elements.Count ? Math.Max(width, EmptyLeg) : width, height);
     }
 
     private static (double Width, double Height) Measure(RungElement element)
@@ -161,12 +225,21 @@ public sealed class LadderView : Control
 
     // Drawing -----------------------------------------------------------------------------------------------------
 
-    /// <summary>Draws elements in series from x; returns the x where the series ends.</summary>
-    private double DrawSeries(DrawingContext context, IReadOnlyList<RungElement> elements, double x, double y, bool powerIn)
+    /// <summary>
+    /// Draws a series from x and its wire on to end (the right rail, or the end of a branch). Power is whether the
+    /// series' start carries power. The lead-in wire at the start and the wire after the last element are places to
+    /// click to insert there.
+    /// </summary>
+    private void DrawSeries(DrawingContext context, List<RungElement> elements, double x, double end, double y, bool power)
     {
+        double mid = y + WireY;
+        bool leadPower = power && (0 == elements.Count || elements[0].LastIn);
+        context.DrawLine(leadPower ? LivePen : InkPen, new Point(x, mid), new Point(x + Lead, mid));
+        AddInsert(elements, 0, x + 2, mid, Lead - 2);
+        x += Lead;
         foreach (var element in elements)
         {
-            var (w, _) = Measure(element);
+            var (w, h) = Measure(element);
             if (element is BranchElement branch)
             {
                 DrawBranch(context, branch, x, y, w);
@@ -175,10 +248,31 @@ public sealed class LadderView : Control
             {
                 DrawInstruction(context, (InstructionElement)element, x, y, w);
             }
+            hits.Add(new ElementHit(new Rect(x, y, w, h), drawingRung, element));
+            if (IsSelected(element))
+            {
+                context.DrawRectangle(null, SelectionPen, new Rect(x + 2, y + 1, w - 4, (element is BranchElement ? h : Math.Max(CellHeight, h)) - 4), 4, 4);
+            }
             x += w;
         }
-        return x;
+        bool tailPower = Online && (0 == elements.Count ? power : elements[^1].LastOut);
+        context.DrawLine(tailPower ? LivePen : InkPen, new Point(x, mid), new Point(end, mid));
+        AddInsert(elements, elements.Count, x, mid, Math.Max(12, Math.Min(end - x, 60)));
     }
+
+    private void AddInsert(List<RungElement> series, int index, double x, double mid, double width)
+    {
+        var area = new Rect(x, mid - 9, width, 18);
+        hits.Add(new InsertHit(area, drawingRung, series, index));
+        if (null != EditCursor && null == EditCursor.Element && ReferenceEquals(EditCursor.Series, series) && EditCursor.Index == index)
+        {
+            context!.FillRectangle(Selection, new Rect(x + 1, mid - 8, 5, 16));
+        }
+    }
+
+    private DrawingContext? context;
+
+    private bool IsSelected(RungElement element) => ReferenceEquals(EditCursor?.Element, element);
 
     private void DrawBranch(DrawingContext context, BranchElement branch, double x, double y, double width)
     {
@@ -189,11 +283,9 @@ public sealed class LadderView : Control
         foreach (var leg in branch.Legs)
         {
             var (_, h) = MeasureSeries(leg);
-            bool legIn = Online && (leg.Count > 0 ? leg[0].LastIn : branch.LastIn);
-            bool legOut = Online && (leg.Count > 0 ? leg[^1].LastOut : branch.LastIn);
+            bool legIn = Online && branch.LastIn;
             context.DrawLine(legIn ? LivePen : InkPen, new Point(x, legY + WireY), new Point(x + BranchInset, legY + WireY));
-            double end = DrawSeries(context, leg, x + BranchInset, legY, legIn);
-            context.DrawLine(legOut ? LivePen : InkPen, new Point(end, legY + WireY), new Point(x + width, legY + WireY));
+            DrawSeries(context, leg, x + BranchInset, x + width, legY, legIn);
             lastLegY = legY;
             legY += h;
         }
@@ -213,8 +305,10 @@ public sealed class LadderView : Control
             context.DrawLine(inPower ? LivePen : InkPen, new Point(x, mid), new Point(cx - 14, mid));
             context.DrawLine(outPower ? LivePen : InkPen, new Point(cx + 14, mid), new Point(x + width, mid));
             string operand = element.OperandTexts.Count > 0 ? element.OperandTexts[0] : "?";
-            var label = Text(operand, 11, Ink, Font, width - 4);
+            var label = Text(operand, 11, RungErrors.ContainsKey(Routine!.Rungs[drawingRung]) && "?" == operand ? ErrorBrush : Ink, Font, width - 4);
+            var labelArea = new Rect(x + 2, y, width - 4, 18);
             context.DrawText(label, new Point(cx - label.Width / 2, y + 2));
+            hits.Add(new OperandHit(labelArea, drawingRung, element, 0));
             var pen = on ? LivePen : InkPen;
             if (on)
             {
@@ -240,11 +334,10 @@ public sealed class LadderView : Control
                     }
                     break;
                 default:
-                    var arcPen = pen;
                     context.DrawLine(InkPen, new Point(cx - 14, mid), new Point(cx - 10, mid));
                     context.DrawLine(InkPen, new Point(cx + 10, mid), new Point(cx + 14, mid));
-                    context.DrawGeometry(null, arcPen, Arc(cx - 6, mid, 11, left: true));
-                    context.DrawGeometry(null, arcPen, Arc(cx + 6, mid, 11, left: false));
+                    context.DrawGeometry(null, pen, Arc(cx - 6, mid, 11, left: true));
+                    context.DrawGeometry(null, pen, Arc(cx + 6, mid, 11, left: false));
                     string letter = element.Mnemonic switch { "OTL" => "L", "OTU" => "U", _ => "" };
                     if (letter.Length > 0)
                     {
@@ -271,19 +364,21 @@ public sealed class LadderView : Control
             double rowY = top + 22 + 18 * i;
             context.DrawText(Text(labels[i], 10, Faint, Font), new Point(left + 4, rowY));
             string value = DisplayValue(element, i);
-            context.DrawText(Text(value, 11, Ink, Mono, boxWidth - 70), new Point(left + 66, rowY - 1));
+            context.DrawText(Text(value, 11, "?" == element.OperandTexts[i] ? ErrorBrush : Ink, Mono, boxWidth - 70), new Point(left + 66, rowY - 1));
+            hits.Add(new OperandHit(new Rect(left + 62, rowY - 2, boxWidth - 64, 18), drawingRung, element, i));
         }
         var bits = StatusBits(element.Mnemonic);
         for (int i = 0; i < bits.Length; ++i)
         {
-            double by = top + 4 + 15 * i;
+            // The first status bit sits above the rung wire and the second below it, so neither covers the wire.
+            double by = 0 == i ? mid - 15 : mid + 3;
             bool set = BitValue(element, bits[i]);
-            var t = Text($"-({bits[i]})", 10, set && Online ? Live : Ink, Font);
+            var t = Text($"({bits[i]})", 10, set && Online ? Live : Ink, Font);
             if (set && Online)
             {
-                context.FillRectangle(LiveFill, new Rect(left + boxWidth + 2, by, t.Width + 2, t.Height));
+                context.FillRectangle(LiveFill, new Rect(left + boxWidth + 4, by, t.Width + 2, t.Height));
             }
-            context.DrawText(t, new Point(left + boxWidth + 3, by));
+            context.DrawText(t, new Point(left + boxWidth + 5, by));
         }
     }
 
@@ -291,8 +386,7 @@ public sealed class LadderView : Control
     {
         var geometry = new StreamGeometry();
         using var g = geometry.Open();
-        double dx = left ? -1 : 1;
-        g.BeginFigure(new Point(cx + dx * 0, cy - r), false);
+        g.BeginFigure(new Point(cx, cy - r), false);
         g.ArcTo(new Point(cx, cy + r), new Size(r * 0.7, r), 0, false, left ? SweepDirection.CounterClockwise : SweepDirection.Clockwise);
         g.EndFigure(false);
         return geometry;
@@ -389,14 +483,14 @@ public sealed class LadderView : Control
         _ => [],
     };
 
-    private static FormattedText Text(string text, double size, IBrush brush, Typeface typeface, double maxWidth = 0)
+    private static FormattedText Text(string text, double size, IBrush brush, Typeface typeface, double maxWidth = 0, int maxLines = 1)
     {
         var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, size, brush);
         if (maxWidth > 0)
         {
             formatted.MaxTextWidth = maxWidth;
             formatted.Trimming = TextTrimming.CharacterEllipsis;
-            formatted.MaxLineCount = text.Length > 110 ? 3 : 1;
+            formatted.MaxLineCount = maxLines;
         }
         return formatted;
     }

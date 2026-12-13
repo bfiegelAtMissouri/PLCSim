@@ -175,12 +175,31 @@ public sealed class Controller
         return errors;
     }
 
+    /// <summary>The verification errors of one rung (empty when it verifies), as Studio 5000 marks rungs with errors.</summary>
+    public List<string> VerifyRung(Program program, Rung rung)
+    {
+        var errors = new List<string>();
+        foreach (var element in rung.Instructions)
+        {
+            string? error = Verifier.Check(element, program.Tags, Tags);
+            if (null != error)
+            {
+                errors.Add(error);
+            }
+        }
+        return errors;
+    }
+
     /// <summary>
     /// Copies the preset and accumulated values written in a rung's timer and counter instructions into their tags,
     /// as Studio 5000 does when those values are entered in the rung. Call it after entering or editing a rung, once
     /// the project verifies; the instructions themselves use the tag's .PRE and .ACC.
     /// </summary>
-    public void ApplyRungValues(Program program, Rung rung) => Verifier.ApplyPseudoOperands(this, program, rung);
+    public void ApplyRungValues(Program program, Rung rung) => Verifier.ApplyPseudoOperands(this, program, rung.Instructions);
+
+    /// <summary>The same for one instruction, after its preset or accumulated value is entered in the rung.</summary>
+    public void ApplyInstructionValues(Program program, InstructionElement element) =>
+        Verifier.ApplyPseudoOperands(this, program, [element]);
 
     /// <summary>Goes to Run: verifies, prescans every routine, and starts scanning with S:FS set for the first scan.
     /// Returns the verification errors (the mode does not change when there are any).</summary>

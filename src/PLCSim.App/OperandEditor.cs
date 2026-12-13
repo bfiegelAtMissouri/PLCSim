@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using PLCSim.Core;
+using PLCSim.Core.Data;
+using PLCSim.Core.Instructions;
+using PLCSim.Core.Ladder;
+
+namespace PLCSim.App;
+
+/// <summary>
+/// The box that opens over an operand when it is clicked: type a tag name or a number, or pick from the tags of
+/// the kind the operand needs. A name that is not yet a tag is created with the data type chosen (the operand's
+/// usual type to start), as Studio 5000's New Tag does.
+/// </summary>
+public sealed class OperandEditor
+{
+    private readonly Popup popup;
+    private readonly TextBlock title = new() { FontWeight = FontWeight.SemiBold };
+    private readonly AutoCompleteBox entry = new() { MinWidth = 260, FilterMode = AutoCompleteFilterMode.ContainsOrdinal, MinimumPrefixLength = 0 };
+    private readonly TextBlock createText = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly ComboBox createType = new() { ItemsSource = new[] { "BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER" }, MinWidth = 100 };
+    private readonly StackPanel createRow;
+    private InstructionElement? element;
+    private int index;
+    private Func<IEnumerable<string>>? candidates;
+
+    public OperandEditor(Control target)
+    {
+        var ok = new Button { Content = "OK", IsDefault = true };
+        var cancel = new Button { Content = "Cancel" };
+        ok.Click += (_, _) => Accept();
+        cancel.Click += (_, _) => popup!.IsOpen = false;
+        createRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { createText, createType } };
+        entry.TextChanged += (_, _) => UpdateCreateRow();
+        entry.KeyDown += (_, e) =>
+        {
+            if (Key.Enter == e.Key)
+            {
+                Accept();
+                e.Handled = true;
+            }
+            else if (Key.Escape == e.Key)
+            {
+                popup!.IsOpen = false;
+                e.Handled = true;
+            }
+        };
+        popup = new Popup
+        {
+            PlacementTarget = target,
+            Placement = PlacementMode.Bottom,
+            IsLightDismissEnabled = true,
+            Child = new Border
+            {
+                Background = Brushes.White,
+                BorderBrush = Brushes.Gray,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(10),
+                BoxShadow = BoxShadows.Parse("0 2 8 0 #40000000"),
+                Child = new StackPanel
+                {
+                    Spacing = 6,
+                    Children = { title, entry, createRow, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, ok } } },
+                },
+            },
+        };
+    }
+
+    /// <summary>The popup, to be placed in the visual tree.</summary>
+    public Popup Popup => popup;
+
+    public Controller? Controller { get; set; }
+
+    public Core.Program? Program { get; set; }
+
+    /// <summary>Raised when an operand is entered: the instruction, the operand's index, the text, and the data type
+    /// of a tag to create first (or null).</summary>
+    public event Action<InstructionElement, int, string, DataType?>? Entered;
+
+    public void Open(InstructionElement instruction, int operandIndex, Rect area)
+    {
+        element = instruction;
+        index = operandIndex;
+        var definition = InstructionSet.Find(instruction.Mnemonic);
+        var kind = definition?.Operands.ElementAtOrDefault(operandIndex) ?? OperandKind.Source;
+        title.Text = $"{instruction.Mnemonic} operand {operandIndex + 1}: {Describe(kind, definition)}";
+        createType.SelectedItem = DefaultType(kind, definition);
+        candidates = () => Candidates(kind, definition);
+        entry.ItemsSource = candidates().ToList();
+        entry.Text = "?" == instruction.OperandTexts[operandIndex] ? "" : instruction.OperandTexts[operandIndex];
+        UpdateCreateRow();
+        popup.PlacementRect = area;
+        popup.IsOpen = true;
+        entry.Focus();
+    }
+
+    private void UpdateCreateRow()
+    {
+        string name = (entry.Text ?? "").Trim();
+        bool create = IsNewTag(name);
+        createRow.IsVisible = create;
+        createText.Text = create ? $"Create tag {name} as" : "";
+    }
+
+    private bool IsNewTag(string name) =>
+        null != Controller && Tag.IsValidName(name) && !Operand.TryParseNumber(name, out _, out _)
+        && null == Controller.Tags.Find(name) && null == Program?.Tags.Find(name);
+
+    private void Accept()
+    {
+        if (null == element)
+        {
+            return;
+        }
+        string text = (entry.Text ?? "").Trim();
+        DataType? create = IsNewTag(text) ? StructType.Predefined((string)createType.SelectedItem!) : null;
+        popup.IsOpen = false;
+        Entered?.Invoke(element, index, text, create);
+    }
+
+    private static string Describe(OperandKind kind, Instruction? definition) => kind switch
+    {
+        OperandKind.Bit => "a BOOL tag or a bit",
+        OperandKind.Structure => "RES" == definition?.Mnemonic ? "a TIMER or COUNTER tag" : $"a {definition?.StructureType?.Name} tag",
+        OperandKind.Source => "a number or a numeric tag",
+        OperandKind.Destination => "a numeric tag",
+        _ => "a number",
+    };
+
+    private static string DefaultType(OperandKind kind, Instruction? definition) => kind switch
+    {
+        OperandKind.Bit => "BOOL",
+        OperandKind.Structure => definition?.StructureType?.Name ?? "TIMER",
+        _ => "DINT",
+    };
+
+    /// <summary>The tags (and members and bits worth listing) that fit an operand of this kind.</summary>
+    private IEnumerable<string> Candidates(OperandKind kind, Instruction? definition)
+    {
+        if (null == Controller || OperandKind.Immediate == kind)
+        {
+            yield break;
+        }
+        var tags = (Program?.Tags.Tags ?? []).Concat(Controller.Tags.Tags);
+        foreach (var tag in tags)
+        {
+            if (tag.IsArray)
+            {
+                continue;
+            }
+            var place = tag.Ref;
+            switch (kind)
+            {
+                case OperandKind.Bit:
+                    if (place.IsBoolean)
+                    {
+                        yield return tag.Name;
+                    }
+                    else if (tag.Type is StructType structure)
+                    {
+                        foreach (var member in structure.Members.Where(m => !m.Hidden))
+                        {
+                            if (ReferenceEquals(member.Type, AtomicType.Bool))
+                            {
+                                yield return $"{tag.Name}.{member.Name}";
+                            }
+                            else if (member.Type is AtomicType { Bits: > 0 } bits && tag.Name.Contains(':', StringComparison.Ordinal))
+                            {
+                                // Module data words: list each point (Local:1:I.Data.0).
+                                for (int bit = 0; bit < Math.Min(bits.Bits, 16); ++bit)
+                                {
+                                    yield return $"{tag.Name}.{member.Name}.{bit}";
+                                }
+                            }
+                        }
+                    }
+                    break;
+                case OperandKind.Structure:
+                    if (tag.Type == definition?.StructureType
+                        || ("RES" == definition?.Mnemonic && (tag.Type == StructType.Timer || tag.Type == StructType.Counter)))
+                    {
+                        yield return tag.Name;
+                    }
+                    break;
+                default:
+                    if (tag.Type is AtomicType && !place.IsBoolean)
+                    {
+                        yield return tag.Name;
+                    }
+                    else if (tag.Type is StructType s && (s == StructType.Timer || s == StructType.Counter))
+                    {
+                        yield return $"{tag.Name}.PRE";
+                        yield return $"{tag.Name}.ACC";
+                    }
+                    break;
+            }
+        }
+    }
+}

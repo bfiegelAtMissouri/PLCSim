@@ -66,5 +66,17 @@ Each instruction follows the Logix 5000 instruction help (Studio 5000 Logix Desi
 ## User interface
 
 - The ladder view draws instructions in order along the rung; Studio 5000 places outputs at the right rail.
-- Rungs are edited as text. A graphical editor (drag instructions onto a rung, as in Studio 5000) is planned.
+- Ladder editor: instructions cannot yet be dragged to move or copy them (delete and insert again instead), and
+  there is no cut, copy, and paste of instructions or rungs. Branches are added around one instruction or as an
+  empty branch; extending a branch over more instructions, as Studio 5000's branch handles do, is not supported.
+- Undo covers rung edits only, not tags created or deleted.
+- The tag list cannot yet edit or delete tags, set descriptions, or create arrays and program-scoped tags.
+- Only the main routine of the first program is shown and edited.
+- The trainer panel is a generic switch for each input and light for each output. The lab station (its panels,
+  desk modules, and patch-lead wiring) is not drawn yet.
 - The browser version builds but has not been run.
+
+## Programming languages
+
+- Only ladder logic (RLL) is supported. Function Block Diagram (FBD), Structured Text (ST), and Sequential Function
+  Chart (SFC) routines are not, and an L5X file with them does not open.

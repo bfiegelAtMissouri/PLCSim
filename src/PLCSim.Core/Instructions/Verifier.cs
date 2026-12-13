@@ -94,9 +94,9 @@ internal static class Verifier
     /// Copies the preset and accumulated values written in timer and counter instructions into their tags, as
     /// Studio 5000 does when the values in the rung are entered (the instruction itself uses the tag's .PRE and .ACC).
     /// </summary>
-    public static void ApplyPseudoOperands(Controller controller, Program program, Rung rung)
+    public static void ApplyPseudoOperands(Controller controller, Program program, IEnumerable<InstructionElement> elements)
     {
-        foreach (var element in rung.Instructions)
+        foreach (var element in elements)
         {
             if (element.Definition is TimerInstruction or CounterInstruction && 3 == element.Operands.Length)
             {

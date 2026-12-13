@@ -26,8 +26,13 @@ is not yet simulated or not yet checked.
   integers (`Word.3`), and members (`Timer1.DN`). Controller and program scope.
 - Instructions: XIC, XIO, OTE, OTL, OTU, ONS, OSR, OSF, NOP, AFI, TON, TOF, RTO, CTU, CTD, RES, EQU, NEQ, LES, LEQ,
   GRT, GEQ, LIM, MOV, CLR, ADD, SUB, MUL, and DIV.
-- Ladder logic is entered and stored as Studio 5000's rung text (`[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);`), the
-  same text Studio 5000's ASCII rung editor and L5X files use.
+- A graphical ladder editor modeled on Studio 5000's: an instruction toolbar with Studio 5000's tabs (Favorites, Bit,
+  Timer/Counter, Compare, Compute/Math, Move/Logical, Program Control); click an instruction, a branch, or a place on
+  a wire to select it, then click a toolbar button to insert there. Click an operand to type a tag name or number,
+  or pick from the tags that fit; a new name creates the tag. Rungs with errors are marked "e", as in Studio 5000.
+  Delete (or Backspace) deletes the selection, Ctrl+R adds a rung, Ctrl+Z undoes, Ctrl+Y redoes (Cmd on a Mac).
+- Ladder logic is stored as Studio 5000's rung text (`[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);`), the same text
+  Studio 5000's ASCII rung editor and L5X files use, and a selected rung can be edited as text too.
 - Projects open and save as L5X files (Studio 5000's XML export).
 - The window shows the ladder routine with live power flow, a rung editor, the tags, and a stand-in trainer: a
   switch for each input and a light for each output.

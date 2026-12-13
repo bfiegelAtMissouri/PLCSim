@@ -5,25 +5,40 @@ using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using PLCSim.Core;
 using PLCSim.Core.Data;
+using PLCSim.Core.Instructions;
 using PLCSim.Core.L5X;
 using PLCSim.Core.Ladder;
 
 namespace PLCSim.App;
 
 /// <summary>
-/// The main view: a toolbar with the controller's mode, the tags at the left, the ladder routine in the middle with
-/// a rung editor below it, and the trainer's inputs and outputs at the right. The simulated controller runs in real
-/// time on the user interface thread.
+/// The main view: a toolbar with the controller's mode, the tags at the left, the ladder editor in the middle (an
+/// instruction toolbar above the routine and a rung text box below it), and the trainer's inputs and outputs at
+/// the right. The simulated controller runs in real time on the user interface thread.
 /// </summary>
 public sealed class MainView : UserControl
 {
+    /// <summary>The instruction toolbar's tabs, named as in Studio 5000's language element toolbar.</summary>
+    private static readonly (string Tab, string[] Items)[] Palette =
+    [
+        ("Favorites", ["Rung", "Branch", "Leg", "XIC", "XIO", "OTE", "OTL", "OTU", "ONS", "TON", "CTU", "RES"]),
+        ("Bit", ["XIC", "XIO", "OTE", "OTL", "OTU", "ONS", "OSR", "OSF"]),
+        ("Timer/Counter", ["TON", "TOF", "RTO", "CTU", "CTD", "RES"]),
+        ("Compare", ["EQU", "NEQ", "LES", "LEQ", "GRT", "GEQ", "LIM"]),
+        ("Compute/Math", ["ADD", "SUB", "MUL", "DIV"]),
+        ("Move/Logical", ["MOV", "CLR"]),
+        ("Program Control", ["NOP", "AFI"]),
+    ];
+
     private readonly LadderView ladder = new();
+    private readonly OperandEditor operandEditor;
     private readonly TrainerPanel trainer = new();
     private readonly TextBlock modeText = new() { FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0) };
     private readonly TextBlock statusText = new() { Foreground = Brushes.DimGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
@@ -33,8 +48,8 @@ public sealed class MainView : UserControl
     private readonly ListBox tagList = new() { FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 12 };
     private readonly TextBox newTagName = new() { Watermark = "New tag name" };
     private readonly ComboBox newTagType = new() { ItemsSource = new[] { "BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER" }, SelectedIndex = 0, MinWidth = 100 };
-    private readonly Button runButton = new() { Content = "Run" };
-    private readonly Button programButton = new() { Content = "Program" };
+    private readonly Stack<List<(string Text, string Comment)>> undo = new();
+    private readonly Stack<List<(string Text, string Comment)>> redo = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private long lastTicks;
     private Controller controller = ExampleProject.Create();
@@ -46,6 +61,8 @@ public sealed class MainView : UserControl
         var open = new Button { Content = "Open L5X..." };
         var save = new Button { Content = "Save L5X..." };
         var newProject = new Button { Content = "New" };
+        var runButton = new Button { Content = "Run" };
+        var programButton = new Button { Content = "Program" };
         runButton.Click += (_, _) => Report(controller.GoToRun());
         programButton.Click += (_, _) => controller.GoToProgram();
         clearFaults.Click += (_, _) => controller.ClearFaults();
@@ -67,31 +84,69 @@ public sealed class MainView : UserControl
         DockPanel.SetDock(tagAdder, Dock.Bottom);
         tagsPanel.Children.AddRange([tagHeader, tagAdder, tagList]);
 
-        // Rung editor.
-        var accept = new Button { Content = "Accept rung" };
-        var insert = new Button { Content = "Insert rung below" };
+        // The instruction toolbar.
+        var tabs = new TabControl { Margin = new Thickness(4, 0), Padding = new Thickness(0) };
+        foreach (var (tab, items) in Palette)
+        {
+            var row = new WrapPanel { Margin = new Thickness(0, 2) };
+            foreach (string item in items)
+            {
+                string tip = item switch
+                {
+                    "Rung" => "Add a rung below the selected one (Ctrl+R)",
+                    "Branch" => "Add a branch around the selected instruction, or at the selected place",
+                    "Leg" => "Add a leg to the selected branch",
+                    _ => $"{item}: {InstructionSet.Find(item)?.Title}",
+                };
+                var button = new Button { Content = item, Margin = new Thickness(1), MinWidth = 46, FontSize = 12, Padding = new Thickness(6, 3) };
+                ToolTip.SetTip(button, tip);
+                button.Click += (_, _) => PaletteClicked(item);
+                row.Children.Add(button);
+            }
+            tabs.Items.Add(new TabItem { Header = tab, Content = row, FontSize = 13 });
+        }
+
+        // Rung text editor.
+        var accept = new Button { Content = "Accept rung text" };
+        var insert = new Button { Content = "Insert as new rung" };
         var delete = new Button { Content = "Delete rung" };
-        accept.Click += (_, _) => EditRung(replace: true);
-        insert.Click += (_, _) => EditRung(replace: false);
+        var undoButton = new Button { Content = "Undo" };
+        var redoButton = new Button { Content = "Redo" };
+        accept.Click += (_, _) => EditRungText(replace: true);
+        insert.Click += (_, _) => EditRungText(replace: false);
         delete.Click += (_, _) => DeleteRung();
+        undoButton.Click += (_, _) => Undo();
+        redoButton.Click += (_, _) => Redo();
         var editor = new StackPanel { Spacing = 4, Margin = new Thickness(6) };
         editor.Children.AddRange([
-            new TextBlock { Text = "Rung editor (Studio 5000 rung text; edit in Program mode)", FontWeight = FontWeight.SemiBold },
+            new TextBlock { Text = "Selected rung as text (Studio 5000's ASCII rung text)", FontWeight = FontWeight.SemiBold },
             rungTextBox, commentBox,
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { accept, insert, delete } },
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { accept, insert, delete, new Separator { Width = 12 }, undoButton, redoButton } },
             messageText,
         ]);
 
-        ladder.RungClicked += SelectRung;
+        ladder.SelectionChanged += (_, _) => ShowSelectedRung();
+        ladder.OperandClicked += (element, index, area) =>
+        {
+            if (CheckProgramMode())
+            {
+                operandEditor!.Open(element, index, area);
+            }
+        };
+        ladder.KeyDown += LadderKeyDown;
+        operandEditor = new OperandEditor(ladder);
+        operandEditor.Entered += OperandEntered;
         var ladderScroll = new ScrollViewer
         {
             Content = ladder,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
         };
+        var ladderPanel = new Panel { Children = { ladderScroll, operandEditor.Popup } };
 
         var center = new DockPanel();
+        DockPanel.SetDock(tabs, Dock.Top);
         DockPanel.SetDock(editor, Dock.Bottom);
-        center.Children.AddRange([editor, ladderScroll]);
+        center.Children.AddRange([tabs, editor, ladderPanel]);
 
         trainer.Width = 290;
         var root = new DockPanel();
@@ -109,7 +164,7 @@ public sealed class MainView : UserControl
     {
         var controller = new Controller(ControllerModel.L16ER) { Name = "Untitled" };
         var program = new Core.Program("MainProgram");
-        program.Routines.Add(new Routine("MainRoutine") { Rungs = { Rung.Parse("NOP();") } });
+        program.Routines.Add(new Routine("MainRoutine") { Rungs = { new Rung([]) } });
         controller.Programs.Add(program);
         return controller;
     }
@@ -126,8 +181,13 @@ public sealed class MainView : UserControl
         ladder.Program = Program;
         ladder.Routine = Routine;
         ladder.SelectedRung = -1;
+        ladder.EditCursor = null;
+        operandEditor.Controller = controller;
+        operandEditor.Program = Program;
+        undo.Clear();
+        redo.Clear();
         trainer.Show(controller);
-        Report(controller.Verify());
+        AfterEdit();
         RefreshAll();
     }
 
@@ -168,11 +228,7 @@ public sealed class MainView : UserControl
 
     private void RefreshTags()
     {
-        var lines = new List<string>();
-        foreach (var tag in controller.Tags.Tags.Where(tag => Core.Data.Tag.IsValidName(tag.Name)).Concat(Program.Tags.Tags))
-        {
-            lines.Add(Describe(tag));
-        }
+        var lines = controller.Tags.Tags.Where(tag => Core.Data.Tag.IsValidName(tag.Name)).Concat(Program.Tags.Tags).Select(Describe).ToList();
         if (tagList.ItemsSource is not List<string> old || !old.SequenceEqual(lines))
         {
             object? selected = tagList.SelectedItem;
@@ -201,28 +257,254 @@ public sealed class MainView : UserControl
     private static string Bits(DataRef place, params string[] names) =>
         string.Concat(names.Where(name => place.Member(name)!.Value.GetBool()).Select(name => " ." + name));
 
-    private void SelectRung(int index)
-    {
-        ladder.SelectedRung = index;
-        if (index >= 0 && index < Routine.Rungs.Count)
-        {
-            rungTextBox.Text = Routine.Rungs[index].Text;
-            commentBox.Text = Routine.Rungs[index].Comment;
-        }
-        ladder.InvalidateVisual();
-    }
+    // Editing -----------------------------------------------------------------------------------------------------
 
     private bool CheckProgramMode()
     {
         if (ControllerMode.Run == controller.Mode)
         {
-            messageText.Text = "Go to Program mode to edit (online editing is not supported yet).";
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = "Go to Program mode to edit (editing while running is not supported yet).";
             return false;
         }
         return true;
     }
 
-    private void EditRung(bool replace)
+    private List<(string Text, string Comment)> Snapshot() => Routine.Rungs.Select(rung => (rung.Text, rung.Comment)).ToList();
+
+    private void Restore(List<(string Text, string Comment)> snapshot)
+    {
+        Routine.Rungs.Clear();
+        Routine.Rungs.AddRange(snapshot.Select(entry => Rung.Parse(entry.Text, entry.Comment)));
+        ladder.EditCursor = null;
+        ladder.SelectedRung = Math.Min(ladder.SelectedRung, Routine.Rungs.Count - 1);
+        AfterEdit();
+    }
+
+    /// <summary>Records the routine as it is before an edit, so Undo can return to it.</summary>
+    private void BeginEdit()
+    {
+        undo.Push(Snapshot());
+        redo.Clear();
+    }
+
+    private void Undo()
+    {
+        if (CheckProgramMode() && undo.Count > 0)
+        {
+            redo.Push(Snapshot());
+            Restore(undo.Pop());
+        }
+    }
+
+    private void Redo()
+    {
+        if (CheckProgramMode() && redo.Count > 0)
+        {
+            undo.Push(Snapshot());
+            Restore(redo.Pop());
+        }
+    }
+
+    /// <summary>Verifies the routine after an edit, marks rungs with errors, and redraws.</summary>
+    private void AfterEdit()
+    {
+        ladder.RungErrors.Clear();
+        foreach (var rung in Routine.Rungs)
+        {
+            var errors = controller.VerifyRung(Program, rung);
+            if (errors.Count > 0)
+            {
+                ladder.RungErrors[rung] = errors;
+            }
+        }
+        ladder.InvalidateMeasure();
+        ladder.InvalidateVisual();
+        ShowSelectedRung();
+    }
+
+    private void ShowSelectedRung()
+    {
+        int index = ladder.SelectedRung;
+        if (index >= 0 && index < Routine.Rungs.Count)
+        {
+            var rung = Routine.Rungs[index];
+            rungTextBox.Text = rung.Text;
+            commentBox.Text = rung.Comment;
+            if (ladder.RungErrors.TryGetValue(rung, out var errors))
+            {
+                messageText.Foreground = Brushes.Firebrick;
+                messageText.Text = $"Rung {index}: " + string.Join("\n", errors);
+            }
+            else
+            {
+                messageText.Foreground = Brushes.DimGray;
+                messageText.Text = $"Rung {index} verifies with no errors.";
+            }
+        }
+        else
+        {
+            int errorRungs = ladder.RungErrors.Count;
+            messageText.Foreground = errorRungs > 0 ? Brushes.Firebrick : Brushes.DimGray;
+            messageText.Text = errorRungs > 0
+                ? $"{errorRungs} rung{(1 == errorRungs ? " has" : "s have")} errors (marked e). Select a rung to see them."
+                : "The routine verifies with no errors.";
+        }
+    }
+
+    /// <summary>The place an inserted instruction goes: the cursor, or the end of the selected rung.</summary>
+    private LadderCursor? InsertionPoint()
+    {
+        if (null != ladder.EditCursor)
+        {
+            return ladder.EditCursor;
+        }
+        if (ladder.SelectedRung >= 0 && ladder.SelectedRung < Routine.Rungs.Count)
+        {
+            var rung = Routine.Rungs[ladder.SelectedRung];
+            return new LadderCursor(rung, rung.Elements, rung.Elements.Count);
+        }
+        return null;
+    }
+
+    private void PaletteClicked(string item)
+    {
+        if (!CheckProgramMode())
+        {
+            return;
+        }
+        if ("Rung" == item)
+        {
+            AddRung();
+            return;
+        }
+        var at = InsertionPoint();
+        if (null == at)
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = "Select a rung, an instruction, or a place on a wire first.";
+            return;
+        }
+        LadderCursor? next;
+        if ("Branch" == item)
+        {
+            BeginEdit();
+            next = LadderEdit.AddBranch(at);
+        }
+        else if ("Leg" == item)
+        {
+            if (at.Element is not BranchElement branch)
+            {
+                messageText.Foreground = Brushes.Firebrick;
+                messageText.Text = "Select a branch first (click its left or right side).";
+                return;
+            }
+            BeginEdit();
+            next = LadderEdit.AddLeg(at.Rung, branch);
+        }
+        else
+        {
+            BeginEdit();
+            var element = LadderEdit.NewInstruction(item);
+            next = LadderEdit.Insert(at, element);
+        }
+        ladder.EditCursor = next;
+        AfterEdit();
+        ladder.Focus();
+    }
+
+    private void AddRung()
+    {
+        BeginEdit();
+        int index = ladder.SelectedRung >= 0 ? ladder.SelectedRung + 1 : Routine.Rungs.Count;
+        var rung = new Rung([]);
+        Routine.Rungs.Insert(index, rung);
+        ladder.SelectedRung = index;
+        ladder.EditCursor = new LadderCursor(rung, rung.Elements, 0);
+        AfterEdit();
+        ladder.Focus();
+    }
+
+    private void DeleteSelection()
+    {
+        if (!CheckProgramMode())
+        {
+            return;
+        }
+        if (null != ladder.EditCursor)
+        {
+            BeginEdit();
+            var next = LadderEdit.Delete(ladder.EditCursor);
+            if (null == next)
+            {
+                undo.Pop();
+                return;
+            }
+            ladder.EditCursor = next;
+            AfterEdit();
+        }
+        else
+        {
+            DeleteRung();
+        }
+    }
+
+    private void OperandEntered(InstructionElement element, int index, string text, DataType? create)
+    {
+        if (!CheckProgramMode())
+        {
+            return;
+        }
+        BeginEdit();
+        if (null != create)
+        {
+            controller.Tags.Add(new Core.Data.Tag(text, create));
+        }
+        LadderEdit.SetOperand(element, index, text);
+        // A timer's or counter's preset or accumulated value entered in the rung goes into its tag.
+        var definition = InstructionSet.Find(element.Mnemonic);
+        if (definition is TimerInstruction or CounterInstruction && index > 0
+            && ladder.EditCursor?.Rung is { } rung && 0 == controller.VerifyRung(Program, rung).Count)
+        {
+            controller.ApplyInstructionValues(Program, element);
+        }
+        AfterEdit();
+        ladder.Focus();
+    }
+
+    private void LadderKeyDown(object? sender, KeyEventArgs e)
+    {
+        bool command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        switch (e.Key)
+        {
+            case Key.Delete:
+            case Key.Back:
+                DeleteSelection();
+                break;
+            case Key.Z when command && e.KeyModifiers.HasFlag(KeyModifiers.Shift):
+            case Key.Y when command:
+                Redo();
+                break;
+            case Key.Z when command:
+                Undo();
+                break;
+            case Key.R when command:
+                if (CheckProgramMode())
+                {
+                    AddRung();
+                }
+                break;
+            case Key.Escape:
+                ladder.EditCursor = null;
+                ladder.InvalidateVisual();
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    private void EditRungText(bool replace)
     {
         if (!CheckProgramMode())
         {
@@ -235,9 +517,11 @@ public sealed class MainView : UserControl
         }
         catch (FormatException exception)
         {
+            messageText.Foreground = Brushes.Firebrick;
             messageText.Text = exception.Message;
             return;
         }
+        BeginEdit();
         int index = ladder.SelectedRung;
         var rungs = Routine.Rungs;
         if (replace && index >= 0 && index < rungs.Count)
@@ -250,13 +534,12 @@ public sealed class MainView : UserControl
             rungs.Insert(index, rung);
         }
         ladder.SelectedRung = index;
-        var errors = controller.Verify();
-        if (0 == errors.Count)
+        ladder.EditCursor = null;
+        if (0 == controller.VerifyRung(Program, rung).Count)
         {
             controller.ApplyRungValues(Program, rung);
         }
-        Report(errors);
-        ladder.InvalidateMeasure();
+        AfterEdit();
     }
 
     private void DeleteRung()
@@ -265,10 +548,11 @@ public sealed class MainView : UserControl
         {
             return;
         }
+        BeginEdit();
         Routine.Rungs.RemoveAt(ladder.SelectedRung);
-        ladder.SelectedRung = -1;
-        Report(controller.Verify());
-        ladder.InvalidateMeasure();
+        ladder.SelectedRung = Math.Min(ladder.SelectedRung, Routine.Rungs.Count - 1);
+        ladder.EditCursor = null;
+        AfterEdit();
     }
 
     private void AddTag()
@@ -279,18 +563,22 @@ public sealed class MainView : UserControl
         {
             controller.Tags.Add(new Core.Data.Tag(name, type));
             newTagName.Text = "";
-            Report(controller.Verify());
+            AfterEdit();
         }
         catch (ArgumentException exception)
         {
+            messageText.Foreground = Brushes.Firebrick;
             messageText.Text = exception.Message;
         }
     }
 
     private void Report(List<string> errors)
     {
-        messageText.Foreground = errors.Count > 0 ? Brushes.Firebrick : Brushes.DimGray;
-        messageText.Text = errors.Count > 0 ? string.Join("\n", errors.Take(8)) : "The project verifies with no errors.";
+        if (errors.Count > 0)
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = string.Join("\n", errors.Take(8));
+        }
     }
 
     private static readonly FilePickerFileType L5xType = new("Studio 5000 project export (L5X)") { Patterns = ["*.L5X", "*.l5x"] };

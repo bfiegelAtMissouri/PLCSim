@@ -19,16 +19,16 @@ public abstract class RungElement
 /// <summary>An instruction with its operands, such as XIC(Start) or TON(Timer1,1000,0).</summary>
 public sealed class InstructionElement : RungElement
 {
-    public InstructionElement(string mnemonic, IReadOnlyList<string> operandTexts)
+    public InstructionElement(string mnemonic, IEnumerable<string> operandTexts)
     {
         Mnemonic = mnemonic.ToUpperInvariant();
-        OperandTexts = operandTexts;
+        OperandTexts = [.. operandTexts];
     }
 
     public string Mnemonic { get; }
 
-    /// <summary>The operands as written.</summary>
-    public IReadOnlyList<string> OperandTexts { get; }
+    /// <summary>The operands as written ("?" for one not yet entered, as Studio 5000 shows it).</summary>
+    public List<string> OperandTexts { get; }
 
     /// <summary>The parsed operands, filled in when the routine is verified.</summary>
     public Operand[] Operands { get; internal set; } = [];
@@ -38,15 +38,16 @@ public sealed class InstructionElement : RungElement
 }
 
 /// <summary>A branch: legs side by side, each a series of elements. Power leaves the branch when any leg passes it.</summary>
-public sealed class BranchElement(IReadOnlyList<IReadOnlyList<RungElement>> legs) : RungElement
+public sealed class BranchElement(IEnumerable<List<RungElement>> legs) : RungElement
 {
-    public IReadOnlyList<IReadOnlyList<RungElement>> Legs { get; } = legs;
+    /// <summary>The legs, top to bottom. A leg may be empty: it passes power straight through.</summary>
+    public List<List<RungElement>> Legs { get; } = [.. legs];
 }
 
 /// <summary>A ladder rung: its elements in series, and its comment.</summary>
-public sealed class Rung(IReadOnlyList<RungElement> elements, string comment = "")
+public sealed class Rung(IEnumerable<RungElement> elements, string comment = "")
 {
-    public IReadOnlyList<RungElement> Elements { get; } = elements;
+    public List<RungElement> Elements { get; } = [.. elements];
 
     public string Comment { get; set; } = comment;
 
@@ -83,7 +84,7 @@ public sealed class Rung(IReadOnlyList<RungElement> elements, string comment = "
 /// </summary>
 public static class RungText
 {
-    public static IReadOnlyList<RungElement> Parse(string text)
+    public static List<RungElement> Parse(string text)
     {
         string t = text.Trim();
         if (t.EndsWith(';'))
@@ -113,7 +114,7 @@ public static class RungText
             if ('[' == t[position])
             {
                 ++position;
-                var legs = new List<IReadOnlyList<RungElement>>();
+                var legs = new List<List<RungElement>>();
                 while (true)
                 {
                     legs.Add(ParseSeries(t, ref position, inBranch: true));
