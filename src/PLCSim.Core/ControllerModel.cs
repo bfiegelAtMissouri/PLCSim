@@ -16,17 +16,16 @@ public sealed record ControllerModel(string Catalog, string Description, int Emb
 
     public static IReadOnlyList<ControllerModel> All { get; } = [L16ER];
 
-    /// <summary>The modules that are part of the controller. The slot numbers and tag layout are placeholders until a
-    /// lab project shows the real ones (GAPS.md).</summary>
+    /// <summary>
+    /// The modules that are part of the controller. The embedded inputs and outputs are one module in slot 1,
+    /// "Embedded Discrete_IO", with the tags Local:1:I and Local:1:O, as Studio 5000's I/O configuration shows it for
+    /// the lab's controllers. The members of those tags other than Data, and the RPI, are placeholders (GAPS.md).
+    /// </summary>
     public IEnumerable<IoModule> CreateModules()
     {
-        if (EmbeddedInputs > 0)
+        if (EmbeddedInputs > 0 || EmbeddedOutputs > 0)
         {
-            yield return new DiscreteModule("Embedded inputs", $"{Catalog} embedded inputs", 1, EmbeddedInputs, 0, 1000);
-        }
-        if (EmbeddedOutputs > 0)
-        {
-            yield return new DiscreteModule("Embedded outputs", $"{Catalog} embedded outputs", 2, 0, EmbeddedOutputs, 1000);
+            yield return new DiscreteModule("Embedded Discrete_IO", $"{Catalog} embedded discrete I/O", 1, EmbeddedInputs, EmbeddedOutputs, 1000);
         }
     }
 }

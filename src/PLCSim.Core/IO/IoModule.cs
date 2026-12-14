@@ -36,7 +36,7 @@ public abstract class IoModule
     /// <summary>The tag the controller reads the module's inputs from (Local:1:I).</summary>
     public abstract Tag InputTag { get; }
 
-    /// <summary>The tag the controller writes the module's outputs to (Local:2:O), or null for an input module.</summary>
+    /// <summary>The tag the controller writes the module's outputs to (Local:1:O), or null for an input module.</summary>
     public virtual Tag? OutputTag => null;
 
     /// <summary>Raised when the module's field outputs change.</summary>

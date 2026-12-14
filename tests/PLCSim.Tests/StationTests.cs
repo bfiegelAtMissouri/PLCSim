@@ -35,7 +35,7 @@ public class StationTests
     [Fact]
     public void ASelectorSwitchTurnsALightOnThroughTheProgram()
     {
-        var (controller, station) = Make("XIC(Local:1:I.Data.0)OTE(Local:2:O.Data.0);");
+        var (controller, station) = Make("XIC(Local:1:I.Data.0)OTE(Local:1:O.Data.0);");
         Assert.Empty(controller.GoToRun());
         ((Switch)station.Part("DI0")).Actuated = true;
         Run(controller, station, 5000);
@@ -137,7 +137,7 @@ public class StationTests
     [Fact]
     public void OutputsAreOffInProgramMode()
     {
-        var (controller, station) = Make("OTE(Local:2:O.Data.0);");
+        var (controller, station) = Make("OTE(Local:1:O.Data.0);");
         controller.GoToRun();
         Run(controller, station, 3000);
         Assert.True(((Light)station.Part("DO0")).Lit);

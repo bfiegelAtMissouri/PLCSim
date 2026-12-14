@@ -70,7 +70,7 @@ Git:
 | src/PLCSim.Core/IO | `IoModule`, `DiscreteModule` (field bits to and from module tags; placeholder tag layout) |
 | src/PLCSim.Core/Station | 24 V circuit model: `Station` (parts, wires, patch leads, union-find nets, potentials +24/0/floating/short, iterate while relays change), parts (`Supply24`, `Switch`, `Light`, `Relay`, `InputTerminals`, `OutputTerminals`, `JackStrip`, `Fixture`), `LabStation` (the lab station preset with placeholder wiring) |
 | src/PLCSim.Core/L5X | `L5xFile` load (tolerant: skips unsupported items with warnings; aliases; task schedule) and save |
-| src/PLCSim.App | Avalonia UI: `MainView` (toolbar, routine picker, tag list, instruction palette, ladder, station, rung text editor, overlay for About and notes, error reporting), `LadderView` (drawing, hit-testing, live power flow), `OperandEditor` (popup with tag candidates and tag creation), `StationView` (draws the lab station, interaction, patch leads), `ExampleProject` |
+| src/PLCSim.App | Avalonia UI laid out as Studio 5000's window: `MainView` (toolbar and online bar, document tabs for routines and tag lists, station, rung text editor, status bar, overlay for About and notes, error reporting), `ControllerOrganizer` (project tree), `Toolbox` (searchable instruction categories), `LadderView` (drawing as Studio 5000 does: outputs at the right rail, alias lines, true-instruction bars, (End); hit-testing), `OperandEditor` (popup with tag candidates and tag creation), `StationView` (draws the lab station, interaction, patch leads), `ExampleProject` |
 | src/PLCSim.Desktop, src/PLCSim.Browser | Hosts. Browser builds but has not been run; release AOT needs the wasm-tools workload |
 | tests/PLCSim.Tests | Controller, ladder edit, station, and L5X tests |
 | tools/make_release.sh | Self-contained zips for win-x64, osx-arm64, osx-x64 (app bundle), linux-x64 |
@@ -109,8 +109,8 @@ Screenshot harness (and look at the PNGs) after any visual change: the app canno
    module tag names from an exported lab project.
 3. More instructions in the order the labs use them: JSR/SBR/RET, JMP/LBL, NEG/ABS/MOD, MVM/AND/OR/XOR/NOT,
    BSL/BSR, COP/FLL, SQO/SQI, PID (motor speed), then the rest.
-4. Editor: drag to move and copy, cut/copy/paste of instructions and rungs, branch extension handles, outputs drawn
-   at the right rail, tag list editing (delete, describe, arrays, program scope, aliases), online editing.
+4. Editor: drag to move and copy, cut/copy/paste of instructions and rungs, branch extension handles, tag list
+   editing (delete, describe, arrays, program scope, aliases), online editing.
 5. Save patch leads with a project; test a PLCSim-written L5X importing into Studio 5000.
 6. Possibly: Function Block Diagram editor and engine (if the course uses FBD), operator panel (PanelView 800)
    simulation, scan-by-scan stepping for teaching.

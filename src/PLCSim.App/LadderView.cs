@@ -8,44 +8,62 @@ using Avalonia.Input;
 using Avalonia.Media;
 using PLCSim.Core;
 using PLCSim.Core.Data;
+using PLCSim.Core.Instructions;
 using PLCSim.Core.Ladder;
 
 namespace PLCSim.App;
 
 /// <summary>
-/// Draws a ladder routine in the style of Studio 5000's ladder editor: numbered rungs between power rails,
-/// contacts and coils with their tag names above, and boxes for other instructions with their operands and live
-/// values. In Run, wires that carry power and instructions whose condition is true are drawn green, as Studio 5000
-/// shows them online. Clicking selects a rung, an instruction, a branch, or a place on a wire to insert at; clicking
-/// an operand asks to edit it.
+/// Draws a ladder routine as Studio 5000 Logix Designer's ladder editor does: rung numbers in a margin, power rails
+/// that run the length of the routine and turn green while the controller is in Run, conditions from the left and
+/// the outputs that end a rung against the right rail, tag names above contacts and coils (an alias with the tag it
+/// stands for in angle brackets below), gray boxes for other instructions with their status bits on short wires at the
+/// right, and an (End) marker after the last rung. Online, Studio 5000 does not color the rung's wires: it marks each
+/// true instruction with green bars on either side, and each status bit that is on, and PLCSim does the same. Clicking
+/// selects a rung, an instruction, a branch, or a place on a wire to insert at; clicking an operand asks to edit it.
 /// </summary>
 public sealed class LadderView : Control
 {
-    private const double Gutter = 48;
-    private const double Rail = 3;
+    private const double Gutter = 56;
+    private const double LeftRail = 64;
+    private const double RailWidth = 4;
+    private const double RightMargin = 24;
     private const double Lead = 16;
     private const double CellWidth = 112;
-    private const double CellHeight = 58;
-    private const double BoxWidth = 190;
-    private const double WireY = 32;
+    private const double CellHeight = 66;
+    private const double WireY = 42;
+    private const double BoxLead = 14;
+    private const double BoxWidth = 176;
+    private const double BoxHeader = 18;
+    private const double BoxRow = 18;
+    private const double StatusStub = 52;
     private const double BranchInset = 16;
     private const double EmptyLeg = 40;
-    private const double RungGap = 18;
+    private const double RungGap = 14;
     private const double CommentLine = 16;
+    private const double EndHeight = 34;
+    private const double BarLength = 16;
+    private const double BarThickness = 5;
 
     private static readonly Typeface Font = new("Inter");
-    private static readonly Typeface Mono = new("Consolas, Menlo, monospace");
+    private static readonly Typeface Bold = new("Inter", FontStyle.Normal, FontWeight.SemiBold);
     private static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x20));
-    private static readonly IBrush Faint = new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x70));
-    private static readonly IBrush Live = new SolidColorBrush(Color.FromRgb(0x10, 0xA0, 0x10));
-    private static readonly IBrush LiveFill = new SolidColorBrush(Color.FromArgb(0x40, 0x30, 0xD0, 0x30));
+    private static readonly IBrush Faint = new SolidColorBrush(Color.FromRgb(0x60, 0x60, 0x60));
+    private static readonly IBrush Wire = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80));
+    private static readonly IBrush Live = new SolidColorBrush(Color.FromRgb(0x22, 0xC0, 0x22));
+    private static readonly IBrush RailIdle = new SolidColorBrush(Color.FromRgb(0x50, 0x50, 0x50));
+    private static readonly IBrush GutterFill = new SolidColorBrush(Color.FromRgb(0xF3, 0xF5, 0xF8));
+    private static readonly IBrush BoxFill = new SolidColorBrush(Color.FromRgb(0xEE, 0xEE, 0xEE));
+    private static readonly IBrush BoxHeaderFill = new SolidColorBrush(Color.FromRgb(0xDA, 0xDA, 0xDA));
     private static readonly IBrush SelectedRungFill = new SolidColorBrush(Color.FromArgb(0x18, 0x30, 0x70, 0xE0));
     private static readonly IBrush Selection = new SolidColorBrush(Color.FromRgb(0x20, 0x60, 0xE0));
+    private static readonly IBrush EndFill = new SolidColorBrush(Color.FromRgb(0x1E, 0x6F, 0xD9));
     private static readonly IBrush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xD0, 0x20, 0x20));
     private static readonly IBrush CommentFill = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xE8));
-    private static readonly IPen InkPen = new Pen(Ink, 1.5);
-    private static readonly IPen LivePen = new Pen(Live, 3);
-    private static readonly IPen RailPen = new Pen(Ink, Rail);
+    private static readonly IPen WirePen = new Pen(Wire, 1.2);
+    private static readonly IPen SymbolPen = new Pen(Ink, 1.5);
+    private static readonly IPen BoxPen = new Pen(new SolidColorBrush(Color.FromRgb(0xB4, 0xB4, 0xB4)), 1);
+    private static readonly IPen SeparatorPen = new Pen(new SolidColorBrush(Color.FromRgb(0xE4, 0xE4, 0xE4)), 1);
     private static readonly IPen SelectionPen = new Pen(Selection, 2);
 
     /// <summary>A place on the drawing that a click can select, with what it selects.</summary>
@@ -57,6 +75,7 @@ public sealed class LadderView : Control
 
     private readonly List<Hit> hits = [];
     private int drawingRung;
+    private DrawingContext? context;
 
     public LadderView()
     {
@@ -69,7 +88,7 @@ public sealed class LadderView : Control
 
     public Routine? Routine { get; set; }
 
-    /// <summary>The selected rung, or -1.</summary>
+    /// <summary>The selected rung; the number of rungs when the (End) marker is selected; or -1.</summary>
     public int SelectedRung { get; set; } = -1;
 
     /// <summary>The selected element or insertion point on the selected rung, or null when the whole rung is selected.</summary>
@@ -88,15 +107,15 @@ public sealed class LadderView : Control
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        double height = 20;
-        double width = 600;
+        double height = 14;
+        double width = 640;
         foreach (var rung in Routine?.Rungs ?? [])
         {
-            var (w, h) = MeasureSeries(rung.Elements);
+            var (w, h) = MeasureRung(rung.Elements);
             height += CommentHeight(rung) + Math.Max(h, CellHeight) + RungGap;
-            width = Math.Max(width, Gutter + Lead + w + 80);
+            width = Math.Max(width, LeftRail + w + RightMargin + 20);
         }
-        return new Size(width, height + 60);
+        return new Size(width, height + EndHeight + 40);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -141,21 +160,24 @@ public sealed class LadderView : Control
     {
         this.context = context;
         context.FillRectangle(Brushes.White, new Rect(Bounds.Size));
+        context.FillRectangle(GutterFill, new Rect(0, 0, Gutter, Bounds.Height));
+        context.DrawLine(SeparatorPen, new Point(Gutter, 0), new Point(Gutter, Bounds.Height));
         hits.Clear();
         if (null == Routine)
         {
             return;
         }
-        double right = Math.Max(Bounds.Width - 20, 600);
-        double y = 14;
+        double right = Math.Max(Bounds.Width - RightMargin, LeftRail + 560);
+        double top = 10;
+        double y = top;
         for (int i = 0; i < Routine.Rungs.Count; ++i)
         {
             drawingRung = i;
             var rung = Routine.Rungs[i];
-            var (_, h) = MeasureSeries(rung.Elements);
+            var (_, h) = MeasureRung(rung.Elements);
             double commentHeight = CommentHeight(rung);
-            double height = commentHeight + Math.Max(h, CellHeight);
-            var rungArea = new Rect(0, y - RungGap / 2, Bounds.Width, height + RungGap);
+            double body = Math.Max(h, CellHeight);
+            var rungArea = new Rect(0, y - RungGap / 2, Bounds.Width, commentHeight + body + RungGap);
             hits.Add(new RungHit(rungArea, i));
             if (i == SelectedRung)
             {
@@ -163,29 +185,74 @@ public sealed class LadderView : Control
             }
             if (commentHeight > 0)
             {
-                var commentText = Text(rung.Comment, 12, Faint, Font, right - Gutter - 20, 4);
-                context.FillRectangle(CommentFill, new Rect(Gutter + 6, y, right - Gutter - 10, commentHeight - 6));
-                context.DrawText(commentText, new Point(Gutter + 10, y + 2));
+                var commentText = Text(rung.Comment, 12, Faint, Font, right - LeftRail - 24, 4);
+                context.FillRectangle(CommentFill, new Rect(LeftRail + 8, y, right - LeftRail - 16, commentHeight - 6));
+                context.DrawText(commentText, new Point(LeftRail + 12, y + 2));
                 y += commentHeight;
             }
-            context.DrawText(Text(i.ToString(CultureInfo.InvariantCulture), 13, Ink, Font), new Point(10, y + WireY - 9));
+            var number = Text(i.ToString(CultureInfo.InvariantCulture), 13, Faint, Font);
+            context.DrawText(number, new Point(Gutter - 10 - number.Width, y + WireY - number.Height / 2));
             if (RungErrors.TryGetValue(rung, out var errors) && errors.Count > 0)
             {
-                context.DrawText(Text("e", 15, ErrorBrush, Font), new Point(30, y + WireY - 11));
+                var mark = Text("e", 14, ErrorBrush, Bold);
+                context.DrawText(mark, new Point(6, y + WireY - mark.Height / 2));
             }
-            double railBottom = y + Math.Max(h, CellHeight);
-            context.DrawLine(Online ? new Pen(Live, Rail) : RailPen, new Point(Gutter, y), new Point(Gutter, railBottom));
-            context.DrawLine(RailPen, new Point(right, y), new Point(right, railBottom));
-            DrawSeries(context, rung.Elements, Gutter, right, y, Online);
-            y += Math.Max(h, CellHeight) + RungGap;
+            DrawSeries(context, rung.Elements, LeftRail, right, y, topLevel: true);
+            y += body + RungGap;
+            context.DrawLine(SeparatorPen, new Point(LeftRail, y - RungGap / 2), new Point(right, y - RungGap / 2));
         }
-        context.DrawText(Text("(End)", 12, Faint, Font), new Point(Gutter + 10, y));
+
+        // The (End) marker, selected as Studio 5000 shows it when the cursor is past the last rung.
+        drawingRung = Routine.Rungs.Count;
+        var endArea = new Rect(0, y - RungGap / 2, Bounds.Width, EndHeight);
+        hits.Add(new RungHit(endArea, Routine.Rungs.Count));
+        bool endSelected = Routine.Rungs.Count == SelectedRung;
+        if (endSelected)
+        {
+            context.FillRectangle(EndFill, new Rect(0, y - RungGap / 2, Gutter, EndHeight));
+        }
+        var end = Text("(End)", 13, endSelected ? Brushes.White : Faint, Font);
+        context.DrawText(end, new Point(8, y - RungGap / 2 + (EndHeight - end.Height) / 2));
+        context.DrawLine(WirePen, new Point(LeftRail, y - RungGap / 2 + EndHeight / 2), new Point(right, y - RungGap / 2 + EndHeight / 2));
+
+        // The power rails run the whole routine and turn green in Run.
+        var railPen = new Pen(Online ? Live : RailIdle, RailWidth);
+        context.DrawLine(railPen, new Point(LeftRail - RailWidth / 2, top), new Point(LeftRail - RailWidth / 2, y - RungGap / 2));
+        context.DrawLine(railPen, new Point(right + RailWidth / 2, top), new Point(right + RailWidth / 2, y - RungGap / 2));
     }
 
     private static double CommentHeight(Rung rung) =>
         string.IsNullOrWhiteSpace(rung.Comment) ? 0 : CommentLine * Math.Min(4, 1 + rung.Comment.Length / 110) + 10;
 
     // Layout ------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Where the outputs that end a rung begin: the index of the first of the instructions (and branches holding only
+    /// outputs) after the last condition. Studio 5000 draws those against the right rail.
+    /// </summary>
+    private static int OutputStart(IReadOnlyList<RungElement> elements)
+    {
+        int start = elements.Count;
+        while (start > 0 && IsOutput(elements[start - 1]))
+        {
+            --start;
+        }
+        return start;
+    }
+
+    private static bool IsOutput(RungElement element) => element switch
+    {
+        InstructionElement instruction => InstructionSet.Find(instruction.Mnemonic)?.IsOutput ?? false,
+        BranchElement branch => branch.Legs.All(leg => leg.Count > 0 && leg.All(IsOutput)),
+        _ => false,
+    };
+
+    /// <summary>The size of a rung's top-level series: its conditions, a wire, its outputs, and a wire to the rail.</summary>
+    private static (double Width, double Height) MeasureRung(IReadOnlyList<RungElement> elements)
+    {
+        var (w, h) = MeasureSeries(elements);
+        return (w + Lead * 2, h);
+    }
 
     /// <summary>The size of a series, including its lead-in wire and (for an empty series) room to click.</summary>
     private static (double Width, double Height) MeasureSeries(IReadOnlyList<RungElement> elements)
@@ -216,29 +283,55 @@ public sealed class LadderView : Control
             return (width + 2 * BranchInset, height);
         }
         var instruction = (InstructionElement)element;
-        return IsSymbol(instruction.Mnemonic)
-            ? (CellWidth, CellHeight)
-            : (BoxWidth + 40, Math.Max(CellHeight, 34 + 18 * instruction.OperandTexts.Count + 8));
+        if (IsSymbol(instruction.Mnemonic))
+        {
+            return (CellWidth, CellHeight);
+        }
+        double boxWidth = BoxLead + BoxWidth + (StatusBits(instruction.Mnemonic).Length > 0 ? StatusStub : BoxLead);
+        double boxBottom = BoxTop(0) + BoxHeader + BoxRow * instruction.OperandTexts.Count + 10;
+        return (boxWidth, Math.Max(CellHeight, boxBottom));
     }
+
+    /// <summary>The top of a box relative to its rung: the rung's wire meets the box at its first operand row.</summary>
+    private static double BoxTop(double y) => y + WireY - BoxHeader - BoxRow / 2;
 
     private static bool IsSymbol(string mnemonic) => mnemonic is "XIC" or "XIO" or "OTE" or "OTL" or "OTU" or "ONS";
 
     // Drawing -----------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Draws a series from x and its wire on to end (the right rail, or the end of a branch). Power is whether the
-    /// series' start carries power. The lead-in wire at the start and the wire after the last element are places to
-    /// click to insert there.
+    /// Draws a series from x and its wire on to end (the right rail, or the end of a branch). On a rung's top level,
+    /// the outputs that end it are drawn against the end. The lead-in wire, the wire before the outputs, and the wire
+    /// after the last element are places to click to insert there.
     /// </summary>
-    private void DrawSeries(DrawingContext context, List<RungElement> elements, double x, double end, double y, bool power)
+    private void DrawSeries(DrawingContext context, List<RungElement> elements, double x, double end, double y, bool topLevel)
     {
         double mid = y + WireY;
-        bool leadPower = power && (0 == elements.Count || elements[0].LastIn);
-        context.DrawLine(leadPower ? LivePen : InkPen, new Point(x, mid), new Point(x + Lead, mid));
+        context.DrawLine(WirePen, new Point(x, mid), new Point(x + Lead, mid));
         AddInsert(elements, 0, x + 2, mid, Lead - 2);
         x += Lead;
-        foreach (var element in elements)
+        int outputs = topLevel ? OutputStart(elements) : elements.Count;
+        x = DrawElements(context, elements, 0, outputs, x, y);
+        if (outputs < elements.Count)
         {
+            double outputWidth = elements.Skip(outputs).Sum(element => Measure(element).Width);
+            double outputX = Math.Max(x, end - Lead - outputWidth);
+            context.DrawLine(WirePen, new Point(x, mid), new Point(outputX, mid));
+            if (outputs > 0)
+            {
+                AddInsert(elements, outputs, x, mid, Math.Max(12, Math.Min(outputX - x, 80)));
+            }
+            x = DrawElements(context, elements, outputs, elements.Count, outputX, y);
+        }
+        context.DrawLine(WirePen, new Point(x, mid), new Point(end, mid));
+        AddInsert(elements, elements.Count, x, mid, Math.Max(12, Math.Min(end - x, 60)));
+    }
+
+    private double DrawElements(DrawingContext context, List<RungElement> elements, int from, int to, double x, double y)
+    {
+        for (int i = from; i < to; ++i)
+        {
+            var element = elements[i];
             var (w, h) = Measure(element);
             if (element is BranchElement branch)
             {
@@ -251,13 +344,11 @@ public sealed class LadderView : Control
             hits.Add(new ElementHit(new Rect(x, y, w, h), drawingRung, element));
             if (IsSelected(element))
             {
-                context.DrawRectangle(null, SelectionPen, new Rect(x + 2, y + 1, w - 4, (element is BranchElement ? h : Math.Max(CellHeight, h)) - 4), 4, 4);
+                context.DrawRectangle(null, SelectionPen, new Rect(x + 2, y + 1, w - 4, Math.Max(CellHeight, h) - 4), 4, 4);
             }
             x += w;
         }
-        bool tailPower = Online && (0 == elements.Count ? power : elements[^1].LastOut);
-        context.DrawLine(tailPower ? LivePen : InkPen, new Point(x, mid), new Point(end, mid));
-        AddInsert(elements, elements.Count, x, mid, Math.Max(12, Math.Min(end - x, 60)));
+        return x;
     }
 
     private void AddInsert(List<RungElement> series, int index, double x, double mid, double width)
@@ -270,115 +361,147 @@ public sealed class LadderView : Control
         }
     }
 
-    private DrawingContext? context;
-
     private bool IsSelected(RungElement element) => ReferenceEquals(EditCursor?.Element, element);
 
     private void DrawBranch(DrawingContext context, BranchElement branch, double x, double y, double width)
     {
         double legY = y;
         double lastLegY = y;
-        bool inPower = Online && branch.LastIn;
-        bool outPower = Online && branch.LastOut;
         foreach (var leg in branch.Legs)
         {
             var (_, h) = MeasureSeries(leg);
-            bool legIn = Online && branch.LastIn;
-            context.DrawLine(legIn ? LivePen : InkPen, new Point(x, legY + WireY), new Point(x + BranchInset, legY + WireY));
-            DrawSeries(context, leg, x + BranchInset, x + width, legY, legIn);
+            context.DrawLine(WirePen, new Point(x, legY + WireY), new Point(x + BranchInset, legY + WireY));
+            DrawSeries(context, leg, x + BranchInset, x + width, legY, topLevel: false);
             lastLegY = legY;
             legY += h;
         }
-        context.DrawLine(inPower ? LivePen : InkPen, new Point(x, y + WireY), new Point(x, lastLegY + WireY));
-        context.DrawLine(outPower ? LivePen : InkPen, new Point(x + width, y + WireY), new Point(x + width, lastLegY + WireY));
+        context.DrawLine(WirePen, new Point(x, y + WireY), new Point(x, lastLegY + WireY));
+        context.DrawLine(WirePen, new Point(x + width, y + WireY), new Point(x + width, lastLegY + WireY));
+    }
+
+    /// <summary>Studio 5000's mark of a true instruction: a green bar on the wire on each side of it.</summary>
+    private static void DrawTrueBars(DrawingContext context, double leftEdge, double rightEdge, double mid, double length = BarLength)
+    {
+        context.FillRectangle(Live, new Rect(leftEdge - length - 2, mid - BarThickness / 2, length, BarThickness));
+        context.FillRectangle(Live, new Rect(rightEdge + 2, mid - BarThickness / 2, length, BarThickness));
     }
 
     private void DrawInstruction(DrawingContext context, InstructionElement element, double x, double y, double width)
     {
-        bool inPower = Online && element.LastIn;
-        bool outPower = Online && element.LastOut;
         double mid = y + WireY;
         if (IsSymbol(element.Mnemonic))
         {
-            bool on = Online && IsTrue(element);
-            double cx = x + width / 2;
-            context.DrawLine(inPower ? LivePen : InkPen, new Point(x, mid), new Point(cx - 14, mid));
-            context.DrawLine(outPower ? LivePen : InkPen, new Point(cx + 14, mid), new Point(x + width, mid));
-            string operand = element.OperandTexts.Count > 0 ? element.OperandTexts[0] : "?";
-            var label = Text(operand, 11, RungErrors.ContainsKey(Routine!.Rungs[drawingRung]) && "?" == operand ? ErrorBrush : Ink, Font, width - 4);
-            var labelArea = new Rect(x + 2, y, width - 4, 18);
-            context.DrawText(label, new Point(cx - label.Width / 2, y + 2));
-            hits.Add(new OperandHit(labelArea, drawingRung, element, 0));
-            var pen = on ? LivePen : InkPen;
-            if (on)
+            DrawSymbol(context, element, x, y, width, mid);
+        }
+        else
+        {
+            DrawBox(context, element, x, y, width, mid);
+        }
+    }
+
+    private void DrawSymbol(DrawingContext context, InstructionElement element, double x, double y, double width, double mid)
+    {
+        double cx = x + width / 2;
+        bool contact = element.Mnemonic is "XIC" or "XIO" or "ONS";
+        double half = contact ? 8 : 12;
+        context.DrawLine(WirePen, new Point(x, mid), new Point(cx - half, mid));
+        context.DrawLine(WirePen, new Point(cx + half, mid), new Point(x + width, mid));
+
+        // The tag name, and for an alias the tag it stands for, in angle brackets on the line below.
+        string operand = element.OperandTexts.Count > 0 ? element.OperandTexts[0] : "?";
+        bool missing = "?" == operand && RungErrors.ContainsKey(Routine!.Rungs[drawingRung]);
+        string? alias = AliasTarget(operand);
+        var label = Text(operand, 12, missing ? ErrorBrush : Ink, Font, width - 4);
+        double labelY = null == alias ? y + 12 : y + 3;
+        context.DrawText(label, new Point(cx - label.Width / 2, labelY));
+        if (null != alias)
+        {
+            var target = Text($"<{alias}>", 11, Faint, Font, width - 4);
+            context.DrawText(target, new Point(cx - target.Width / 2, y + 17));
+        }
+        hits.Add(new OperandHit(new Rect(x + 2, y, width - 4, mid - y - 12), drawingRung, element, 0));
+
+        if (Online && IsTrue(element))
+        {
+            DrawTrueBars(context, cx - half, cx + half, mid);
+        }
+        if (contact)
+        {
+            context.DrawLine(SymbolPen, new Point(cx - 8, mid - 11), new Point(cx - 8, mid + 11));
+            context.DrawLine(SymbolPen, new Point(cx + 8, mid - 11), new Point(cx + 8, mid + 11));
+            if ("XIO" == element.Mnemonic)
             {
-                context.FillRectangle(LiveFill, new Rect(cx - 14, mid - 12, 28, 24));
+                context.DrawLine(SymbolPen, new Point(cx - 6, mid + 9), new Point(cx + 6, mid - 9));
             }
-            switch (element.Mnemonic)
+            if ("ONS" == element.Mnemonic)
             {
-                case "XIC":
-                case "XIO":
-                case "ONS":
-                    context.DrawLine(pen, new Point(cx - 8, mid - 12), new Point(cx - 8, mid + 12));
-                    context.DrawLine(pen, new Point(cx + 8, mid - 12), new Point(cx + 8, mid + 12));
-                    context.DrawLine(InkPen, new Point(cx - 14, mid), new Point(cx - 8, mid));
-                    context.DrawLine(InkPen, new Point(cx + 8, mid), new Point(cx + 14, mid));
-                    if ("XIO" == element.Mnemonic)
-                    {
-                        context.DrawLine(pen, new Point(cx - 6, mid + 10), new Point(cx + 6, mid - 10));
-                    }
-                    if ("ONS" == element.Mnemonic)
-                    {
-                        var ons = Text("ONS", 9, Ink, Font);
-                        context.DrawText(ons, new Point(cx - ons.Width / 2, mid + 13));
-                    }
-                    break;
-                default:
-                    context.DrawLine(InkPen, new Point(cx - 14, mid), new Point(cx - 10, mid));
-                    context.DrawLine(InkPen, new Point(cx + 10, mid), new Point(cx + 14, mid));
-                    context.DrawGeometry(null, pen, Arc(cx - 6, mid, 11, left: true));
-                    context.DrawGeometry(null, pen, Arc(cx + 6, mid, 11, left: false));
-                    string letter = element.Mnemonic switch { "OTL" => "L", "OTU" => "U", _ => "" };
-                    if (letter.Length > 0)
-                    {
-                        var t = Text(letter, 12, Ink, Font);
-                        context.DrawText(t, new Point(cx - t.Width / 2, mid - t.Height / 2));
-                    }
-                    break;
+                var ons = Text("ONS", 9, Ink, Font);
+                context.DrawText(ons, new Point(cx - ons.Width / 2, mid + 12));
             }
             return;
         }
-        // A box instruction.
-        double left = x + 16;
-        double boxWidth = BoxWidth - 30;
-        double top = y + 6;
-        double height = 26 + 18 * element.OperandTexts.Count;
-        context.DrawLine(inPower ? LivePen : InkPen, new Point(x, mid), new Point(left, mid));
-        context.DrawLine(outPower ? LivePen : InkPen, new Point(left + boxWidth, mid), new Point(x + width, mid));
-        context.DrawRectangle(Online && element.LastIn ? LiveFill : Brushes.White, InkPen, new Rect(left, top, boxWidth, height));
-        var title = Text($"{element.Mnemonic}  {Title(element.Mnemonic)}", 11, Ink, Font, boxWidth - 6);
-        context.DrawText(title, new Point(left + 4, top + 3));
+        context.DrawGeometry(null, SymbolPen, Arc(cx - 4, mid, 11, left: true));
+        context.DrawGeometry(null, SymbolPen, Arc(cx + 4, mid, 11, left: false));
+        string letter = element.Mnemonic switch { "OTL" => "L", "OTU" => "U", _ => "" };
+        if (letter.Length > 0)
+        {
+            var t = Text(letter, 11, Ink, Font);
+            context.DrawText(t, new Point(cx - t.Width / 2, mid - t.Height / 2));
+        }
+    }
+
+    private void DrawBox(DrawingContext context, InstructionElement element, double x, double y, double width, double mid)
+    {
+        double left = x + BoxLead;
+        double top = BoxTop(y);
+        double height = BoxHeader + BoxRow * element.OperandTexts.Count + 4;
+        var bits = StatusBits(element.Mnemonic);
+        context.DrawLine(WirePen, new Point(x, mid), new Point(left, mid));
+        context.FillRectangle(BoxFill, new Rect(left, top, BoxWidth, height));
+        context.FillRectangle(BoxHeaderFill, new Rect(left, top, BoxWidth, BoxHeader));
+        context.DrawRectangle(null, BoxPen, new Rect(left, top, BoxWidth, height));
+        var title = Text(element.Mnemonic, 12, Ink, Bold);
+        context.DrawText(title, new Point(left + 6, top + (BoxHeader - title.Height) / 2));
         var labels = OperandLabels(element.Mnemonic, element.OperandTexts.Count);
         for (int i = 0; i < element.OperandTexts.Count; ++i)
         {
-            double rowY = top + 22 + 18 * i;
-            context.DrawText(Text(labels[i], 10, Faint, Font), new Point(left + 4, rowY));
+            double rowY = top + BoxHeader + BoxRow * i;
+            var name = Text(labels[i], 11, Faint, Font);
+            context.DrawText(name, new Point(left + 6, rowY + (BoxRow - name.Height) / 2));
             string value = DisplayValue(element, i);
-            context.DrawText(Text(value, 11, "?" == element.OperandTexts[i] ? ErrorBrush : Ink, Mono, boxWidth - 70), new Point(left + 66, rowY - 1));
-            hits.Add(new OperandHit(new Rect(left + 62, rowY - 2, boxWidth - 64, 18), drawingRung, element, i));
+            var text = Text(value, 12, "?" == element.OperandTexts[i] ? ErrorBrush : Ink, Font, BoxWidth - 78);
+            context.DrawText(text, new Point(left + BoxWidth - 8 - text.Width, rowY + (BoxRow - text.Height) / 2));
+            hits.Add(new OperandHit(new Rect(left + 70, rowY, BoxWidth - 72, BoxRow), drawingRung, element, i));
         }
-        var bits = StatusBits(element.Mnemonic);
+        double boxRight = left + BoxWidth;
+        if (0 == bits.Length)
+        {
+            // A box without status bits: its wire continues from its right side, and when it is true (a condition
+            // that passes, or an output whose rung is true) it is marked as Studio 5000 marks a true instruction.
+            context.DrawLine(WirePen, new Point(boxRight, mid), new Point(x + width, mid));
+            bool output = InstructionSet.Find(element.Mnemonic)?.IsOutput ?? false;
+            if (Online && (output ? element.LastIn : element.LastOut))
+            {
+                DrawTrueBars(context, left, boxRight, mid, BoxLead - 4);
+            }
+            return;
+        }
+        // Status bits on short wires at the right of the box, one per row; the rung's wire continues from the first.
         for (int i = 0; i < bits.Length; ++i)
         {
-            // The first status bit sits above the rung wire and the second below it, so neither covers the wire.
-            double by = 0 == i ? mid - 15 : mid + 3;
-            bool set = BitValue(element, bits[i]);
-            var t = Text($"({bits[i]})", 10, set && Online ? Live : Ink, Font);
-            if (set && Online)
+            double rowMid = top + BoxHeader + BoxRow * i + BoxRow / 2;
+            var label = Text(bits[i], 10, Faint, Font);
+            double labelX = boxRight + 14;
+            context.DrawLine(WirePen, new Point(boxRight, rowMid), new Point(labelX - 2, rowMid));
+            double after = labelX + Math.Max(label.Width, 14) + 2;
+            context.DrawLine(WirePen, new Point(after, rowMid), new Point(0 == i ? x + width : after + 10, rowMid));
+            context.FillRectangle(Brushes.White, new Rect(labelX - 1, rowMid - label.Height / 2, label.Width + 2, label.Height));
+            context.DrawText(label, new Point(labelX, rowMid - label.Height / 2));
+            if (Online && BitValue(element, bits[i]))
             {
-                context.FillRectangle(LiveFill, new Rect(left + boxWidth + 4, by, t.Width + 2, t.Height));
+                context.FillRectangle(Live, new Rect(boxRight + 2, rowMid - BarThickness / 2, 9, BarThickness));
+                context.FillRectangle(Live, new Rect(after + 1, rowMid - BarThickness / 2, 9, BarThickness));
             }
-            context.DrawText(t, new Point(left + boxWidth + 5, by));
         }
     }
 
@@ -392,6 +515,10 @@ public sealed class LadderView : Control
         return geometry;
     }
 
+    /// <summary>
+    /// Whether Studio 5000 would show a contact or coil as true: a contact whose bit makes it pass (XIC on, XIO off),
+    /// a coil whose bit is on, a one-shot whose output went true this scan.
+    /// </summary>
     private bool IsTrue(InstructionElement element)
     {
         try
@@ -408,6 +535,19 @@ public sealed class LadderView : Control
         {
             return false;
         }
+    }
+
+    /// <summary>For an operand that starts with an alias tag, the reference it stands for (Local:1:I.Data.0).</summary>
+    private string? AliasTarget(string text)
+    {
+        if (null == Controller)
+        {
+            return null;
+        }
+        int split = text.IndexOfAny(['.', '[']);
+        string name = split < 0 ? text : text[..split];
+        string? target = Program?.Tags.FindAlias(name) ?? Controller.Tags.FindAlias(name);
+        return null == target ? null : target + (split < 0 ? "" : text[split..]);
     }
 
     private DataRef? Resolve(string text)
@@ -453,9 +593,6 @@ public sealed class LadderView : Control
         var structure = Resolve(element.OperandTexts.Count > 0 ? element.OperandTexts[0] : "");
         return structure?.Member(bit)?.GetBool() ?? false;
     }
-
-    private static string Title(string mnemonic) =>
-        Core.Instructions.InstructionSet.Find(mnemonic)?.Title ?? "(unknown)";
 
     private static string[] OperandLabels(string mnemonic, int count)
     {

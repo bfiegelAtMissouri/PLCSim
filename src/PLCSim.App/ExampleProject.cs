@@ -7,7 +7,8 @@ using PLCSim.Core.Ladder;
 
 namespace PLCSim.App;
 
-/// <summary>The project PLCSim opens with: a start/stop motor circuit, a timer, and a counter on the embedded I/O.</summary>
+/// <summary>The project PLCSim opens with: a start/stop motor circuit, a timer, and a counter on the embedded I/O,
+/// whose points are named by alias tags.</summary>
 public static class ExampleProject
 {
     public static Controller Create()
@@ -17,18 +18,29 @@ public static class ExampleProject
         controller.Tags.Add(new Tag("RunTimer", StructType.Timer) { Description = "Time the motor has run" });
         controller.Tags.Add(new Tag("Parts", StructType.Counter) { Description = "Parts counted" });
         controller.Tags.Add(new Tag("PartOneShot", AtomicType.Bool) { Description = "Storage bit for the part one-shot" });
+        // Alias tags name the I/O points, as lab projects do (Studio 5000 shows the point under each name).
+        (string Name, string Target)[] aliases =
+        [
+            ("Start", "Local:1:I.Data.2"), ("Stop", "Local:1:I.Data.3"), ("PartSensor", "Local:1:I.Data.4"),
+            ("ResetCount", "Local:1:I.Data.5"), ("RunLight", "Local:1:O.Data.0"), ("TimeLight", "Local:1:O.Data.1"),
+            ("CountLight", "Local:1:O.Data.5"),
+        ];
+        foreach (var (name, target) in aliases)
+        {
+            controller.Tags.AddAlias(name, target);
+        }
         var program = new Program("MainProgram");
         var routine = new Routine("MainRoutine");
         (string Text, string Comment)[] rungs =
         [
-            ("[XIC(Local:1:I.Data.2),XIC(Motor)]XIO(Local:1:I.Data.3)OTE(Motor);",
-                "Start/stop: DI 2 (input 2) starts the motor, DI 3 (input 3) stops it. The Motor branch seals the circuit in."),
-            ("XIC(Motor)OTE(Local:2:O.Data.0);", "DO 0 (output 0) shows the motor running."),
+            ("[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);",
+                "Start/stop: DI 2 (Start, input 2) starts the motor, DI 3 (Stop, input 3) stops it. The Motor branch seals the circuit in."),
+            ("XIC(Motor)OTE(RunLight);", "DO 0 (RunLight, output 0) shows the motor running."),
             ("XIC(Motor)TON(RunTimer,3000,0);", "Time the motor's run."),
-            ("XIC(RunTimer.DN)OTE(Local:2:O.Data.1);", "DO 1 (output 1) turns on after the motor has run 3 seconds."),
-            ("XIC(Local:1:I.Data.4)ONS(PartOneShot)CTU(Parts,5,0);", "Each press of DI 4 (input 4) counts a part."),
-            ("XIC(Parts.DN)OTE(Local:2:O.Data.5);", "DO 5 (output 5) turns on after 5 parts."),
-            ("XIC(Local:1:I.Data.5)RES(Parts);", "DI 5 (input 5) resets the part count."),
+            ("XIC(RunTimer.DN)OTE(TimeLight);", "DO 1 (TimeLight, output 1) turns on after the motor has run 3 seconds."),
+            ("XIC(PartSensor)ONS(PartOneShot)CTU(Parts,5,0);", "Each press of DI 4 (PartSensor, input 4) counts a part."),
+            ("XIC(Parts.DN)OTE(CountLight);", "DO 5 (CountLight, output 5) turns on after 5 parts."),
+            ("XIC(ResetCount)RES(Parts);", "DI 5 (ResetCount, input 5) resets the part count."),
         ];
         foreach (var (text, comment) in rungs)
         {

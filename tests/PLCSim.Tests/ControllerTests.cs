@@ -290,11 +290,25 @@ public class ControllerTests
     }
 
     [Fact]
+    public void EmbeddedIoIsOneModuleInSlotOneWithInputAndOutputTags()
+    {
+        var c = new Controller(ControllerModel.L16ER);
+        var module = Assert.Single(c.Modules);
+        Assert.Equal("Embedded Discrete_IO", module.Name);
+        Assert.Equal(1, module.Slot);
+        Assert.Equal("Local:1:I", module.InputTag.Name);
+        Assert.Equal("Local:1:O", module.OutputTag!.Name);
+        var discrete = (DiscreteModule)module;
+        Assert.Equal(16, discrete.FieldInputs.Length);
+        Assert.Equal(16, discrete.FieldOutputs.Length);
+    }
+
+    [Fact]
     public void InputsArriveAtTheRpiAndOutputsOnlyInRun()
     {
-        var c = Make(["XIC(Local:1:I.Data.0)OTE(Local:2:O.Data.5);"]);
+        var c = Make(["XIC(Local:1:I.Data.0)OTE(Local:1:O.Data.5);"]);
         var inputs = (DiscreteModule)c.Modules[0];
-        var outputs = (DiscreteModule)c.Modules[1];
+        var outputs = (DiscreteModule)c.Modules[0];
         c.GoToRun();
         inputs.FieldInputs[0] = true;
         c.Advance(3_000);

@@ -22,11 +22,13 @@ The station view draws the lab station from photos. These parts of it are placeh
 - The motor panel's switch and speed knob turn the disc on the screen; the motor's wiring to the controller, if any,
   is not known, and the PWM speed controller is not modeled.
 - The analog panel's meter and knob, and the 1734-IE2V and 1734-OE2V analog modules, are drawn but not simulated.
-- Embedded I/O tags: the slot numbers (Local:1 for inputs, Local:2 for outputs) and the tag layout (a Fault DINT and a
-  Data DINT whose bits are the points) are placeholders. An export of a lab project gives the real module names,
-  slots, tag structure, and RPI, including the POINT I/O modules.
+- Embedded I/O tags: the embedded I/O is one module in slot 1 ("Embedded Discrete_IO"), with points at Local:1:I.Data.n
+  and Local:1:O.Data.n, as the lab's Studio 5000 shows. The rest of the tag layout (PLCSim has a Fault DINT and a Data
+  DINT in the input tag and a Data DINT in the output tag) and the RPI are placeholders. An export of a lab project
+  gives the real tag structure and RPI, and the names, slots, and tags of the two POINT I/O modules.
 - Patch leads are not saved with the project.
-- The Studio 5000 version the lab uses (the L5X SoftwareRevision), and the controller firmware revision.
+- The lab uses Studio 5000 Logix Designer 38.11. PLCSim does not yet write that SoftwareRevision into a saved L5X;
+  an export of a lab project shows the attributes Studio 5000 expects. The controller firmware revision is not known.
 
 ## Controller behavior
 
@@ -81,12 +83,24 @@ Each instruction follows the Logix 5000 instruction help (Studio 5000 Logix Desi
 
 ## User interface
 
-- The ladder view draws instructions in order along the rung; Studio 5000 places outputs at the right rail.
+- The ladder view puts the outputs that end a rung against the right rail. Studio 5000's exact rule (for example
+  for a branch that mixes conditions and outputs) has not been compared rung by rung; screenshots of lab rungs would
+  settle it.
+- Online, PLCSim marks a contact as true from its bit, a coil from its bit, a box without status bits from its rung
+  condition, and a timer or counter from its status bits. Compare these marks with Studio 5000 online for each
+  instruction.
+- The Toolbox shows the names Studio 5000 Logix Designer 38 shows. In the lab's Toolbox the compare icons read EQ, GT,
+  GE, LT, LE, and NE; whether those are only shortened icons for EQU, GRT, GEQ, LES, LEQ, and NEQ, or other
+  instructions, needs a look at the Toolbox's tooltips or the instruction help in version 38.
+- The online bar's status lights are simulated: Controller OK goes red on a major fault; Energy Storage OK and I/O OK
+  stay on. The mode reads Rem Run or Rem Prog because PLCSim changes mode from the software, which a real controller
+  allows only with its keyswitch in REM; the keyswitch is not modeled.
 - Ladder editor: instructions cannot yet be dragged to move or copy them (delete and insert again instead), and
   there is no cut, copy, and paste of instructions or rungs. Branches are added around one instruction or as an
   empty branch; extending a branch over more instructions, as Studio 5000's branch handles do, is not supported.
 - Undo covers rung edits only, not tags created or deleted.
-- The tag list cannot yet edit or delete tags, set descriptions, or create arrays and program-scoped tags.
+- The tags tabs (Controller Tags, and each program's Parameters and Local Tags) list tags and add new ones; they
+  cannot yet edit or delete tags, set descriptions, create arrays, or show program parameters.
 - Subroutines (JSR) do not run yet, so only each scheduled program's main routine runs; any routine can be shown
   and edited.
 - The browser version builds but has not been run.

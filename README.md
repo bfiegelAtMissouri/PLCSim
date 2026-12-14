@@ -26,16 +26,23 @@ is not yet simulated or not yet checked.
   integers (`Word.3`), and members (`Timer1.DN`). Controller and program scope.
 - Instructions: XIC, XIO, OTE, OTL, OTU, ONS, OSR, OSF, NOP, AFI, TON, TOF, RTO, CTU, CTD, RES, EQU, NEQ, LES, LEQ,
   GRT, GEQ, LIM, MOV, CLR, ADD, SUB, MUL, and DIV.
-- A graphical ladder editor modeled on Studio 5000's: an instruction toolbar with Studio 5000's tabs (Favorites, Bit,
-  Timer/Counter, Compare, Compute/Math, Move/Logical, Program Control); click an instruction, a branch, or a place on
-  a wire to select it, then click a toolbar button to insert there. Click an operand to type a tag name or number,
+- A window laid out as Studio 5000 Logix Designer's: a Controller Organizer (tags, tasks, programs, routines, and the
+  I/O configuration) at the left, the open routines and tag lists as tabs in the middle, a Toolbox at the right, the
+  controller's status lights and mode at the top, and a status bar with the rung position at the bottom.
+- A graphical ladder editor modeled on Studio 5000's. Rungs are drawn as Studio 5000 draws them: rung numbers in a
+  margin, outputs against the right rail, alias tags with the I/O point they stand for in angle brackets, gray
+  instruction boxes with their status bits (EN, DN) at the right, and an (End) marker. In Run, the rails turn green and
+  each true instruction and status bit is marked with green bars, as Studio 5000 shows them online. The Toolbox lists
+  the instructions by category (Common, Bit, Compare, Compute/Math, Move/Logical, Program Control, Timer/Counter) with
+  a search box; click an instruction, a branch, or a place on a wire to select it, then click a Toolbox entry to
+  insert there. Click an operand to type a tag name or number,
   or pick from the tags that fit; a new name creates the tag. Rungs with errors are marked "e", as in Studio 5000.
   Delete (or Backspace) deletes the selection, Ctrl+R adds a rung, Ctrl+Z undoes, Ctrl+Y redoes (Cmd on a Mac).
 - Ladder logic is stored as Studio 5000's rung text (`[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);`), the same text
   Studio 5000's ASCII rung editor and L5X files use, and a selected rung can be edited as text too.
 - Projects open and save as L5X files (Studio 5000's XML export), including alias tags. A project exported from the
   lab opens even when it holds things PLCSim cannot run yet (other routine languages, user-defined types, periodic
-  tasks); what was left out is listed when the file opens. The toolbar picks the program and routine to show.
+  tasks); what was left out is listed when the file opens.
 - The lab station, drawn below the ladder: the frame's panels (a DC relay with jacks, a pushbutton stand, the
   operator panel, the motor, the analog panel, and the controller bay with the controller's status and I/O LEDs) and
   the desk modules (a box of selector switches, pushbuttons, and lights, two LabVolt 3201-00 Push Buttons and Lights

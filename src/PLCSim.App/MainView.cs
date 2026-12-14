@@ -20,50 +20,70 @@ using PLCSim.Core.Station;
 namespace PLCSim.App;
 
 /// <summary>
-/// The main view: a toolbar with the controller's mode, the tags at the left, the ladder editor (an instruction
-/// toolbar above the routine), the lab station below it, and the selected rung as text at the bottom. The simulated
-/// controller and station run in real time on the user interface thread.
+/// The main view, laid out as Studio 5000 Logix Designer is: a toolbar and the online bar (the controller's status
+/// lights and mode) at the top, the Controller Organizer at the left, the Toolbox at the right, and the open routines
+/// and tag lists as tabs in the middle, with the lab station below them and the selected rung as text at the bottom.
+/// A blue status bar ends the window. The simulated controller and station run in real time on the user interface
+/// thread.
 /// </summary>
 public sealed class MainView : UserControl
 {
-    /// <summary>The instruction toolbar's tabs, named as in Studio 5000's language element toolbar.</summary>
-    private static readonly (string Tab, string[] Items)[] Palette =
-    [
-        ("Favorites", ["Rung", "Branch", "Leg", "XIC", "XIO", "OTE", "OTL", "OTU", "ONS", "TON", "CTU", "RES"]),
-        ("Bit", ["XIC", "XIO", "OTE", "OTL", "OTU", "ONS", "OSR", "OSF"]),
-        ("Timer/Counter", ["TON", "TOF", "RTO", "CTU", "CTD", "RES"]),
-        ("Compare", ["EQU", "NEQ", "LES", "LEQ", "GRT", "GEQ", "LIM"]),
-        ("Compute/Math", ["ADD", "SUB", "MUL", "DIV"]),
-        ("Move/Logical", ["MOV", "CLR"]),
-        ("Program Control", ["NOP", "AFI"]),
-    ];
+    /// <summary>A tab in the editor: a routine, or the tags of a program or (with no program) of the controller.</summary>
+    private sealed record Document(Core.Program? Program, Routine? Routine)
+    {
+        public bool IsTags => null == Routine;
+    }
+
+    private static readonly IBrush ActiveTabFill = new SolidColorBrush(Color.FromRgb(0xFF, 0xF0, 0xB8));
+    private static readonly IBrush TabFill = new SolidColorBrush(Color.FromRgb(0xE4, 0xE8, 0xEF));
+    private static readonly IBrush StatusBarFill = new SolidColorBrush(Color.FromRgb(0x1E, 0x6F, 0xD9));
+    private static readonly IBrush LedOn = new SolidColorBrush(Color.FromRgb(0x22, 0xB0, 0x22));
+    private static readonly IBrush LedOff = new SolidColorBrush(Color.FromRgb(0xB8, 0xB8, 0xB8));
+    private static readonly IBrush LedFault = new SolidColorBrush(Color.FromRgb(0xD0, 0x20, 0x20));
 
     private readonly LadderView ladder = new();
     private readonly OperandEditor operandEditor;
     private readonly StationView stationView = new();
+    private readonly ControllerOrganizer organizer = new();
+    private readonly Toolbox toolbox = new();
     private Station station = null!;
-    private readonly TextBlock modeText = new() { FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0) };
-    private readonly TextBlock statusText = new() { Foreground = Brushes.DimGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
+    private readonly TextBlock modeText = new() { FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0), MinWidth = 70 };
+    private readonly TextBlock statusText = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock rungPosition = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
     private readonly TextBlock messageText = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Firebrick, Margin = new Thickness(0, 4, 0, 0) };
     private readonly TextBox rungTextBox = new() { FontFamily = new FontFamily("Consolas, Menlo, monospace"), Watermark = "Rung text, for example XIC(Start)OTE(Motor);" };
     private readonly TextBox commentBox = new() { Watermark = "Rung comment" };
     private readonly ListBox tagList = new() { FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 12 };
-    private readonly TextBox newTagName = new() { Watermark = "New tag name" };
+    private readonly TextBlock tagHeader = new() { FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
+    private readonly TextBox newTagName = new() { Watermark = "New tag name", MinWidth = 200 };
     private readonly ComboBox newTagType = new() { ItemsSource = new[] { "BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER" }, SelectedIndex = 0, MinWidth = 100 };
     private readonly Stack<List<(string Text, string Comment)>> undo = new();
     private readonly Stack<List<(string Text, string Comment)>> redo = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private long lastTicks;
-    private readonly ComboBox routinePicker = new() { MinWidth = 220, VerticalAlignment = VerticalAlignment.Center };
+    private readonly (Border Led, ControllerStatus Status)[] statusLights;
+    private readonly StackPanel tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 2 };
+    private readonly ContentControl documentHost = new();
+    private readonly Control ladderPanel;
+    private readonly Control tagsPanel;
+    private readonly List<Document> documents = [];
+    private Document? activeDocument;
     private readonly Border overlay = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x60, 0, 0, 0)) };
     private readonly TextBlock overlayTitle = new() { FontSize = 18, FontWeight = FontWeight.SemiBold };
     private readonly SelectableTextBlock overlayText = new() { TextWrapping = TextWrapping.Wrap };
-    private List<(Core.Program Program, Routine Routine)> routines = [];
     private Core.Program currentProgram = null!;
     private Routine currentRoutine = null!;
-    private bool pickingRoutine;
     private Controller controller = ExampleProject.Create();
     private string fileName = "Example.L5X";
+
+    /// <summary>The controller status lights of the online bar.</summary>
+    private enum ControllerStatus
+    {
+        RunMode,
+        ControllerOk,
+        EnergyStorageOk,
+        IoOk,
+    }
 
     /// <summary>The version of this build: the date and time it was built.</summary>
     public static string Version =>
@@ -78,59 +98,52 @@ public sealed class MainView : UserControl
         var newProject = new Button { Content = "New" };
         var runButton = new Button { Content = "Run" };
         var programButton = new Button { Content = "Program" };
+        ToolTip.SetTip(runButton, "Put the controller in Run mode (Studio 5000: Remote Run)");
+        ToolTip.SetTip(programButton, "Put the controller in Program mode to edit (Studio 5000: Remote Program)");
         runButton.Click += (_, _) => Report(controller.GoToRun());
         programButton.Click += (_, _) => controller.GoToProgram();
         clearFaults.Click += (_, _) => controller.ClearFaults();
         open.Click += async (_, _) => await OpenAsync();
         save.Click += async (_, _) => await SaveAsync();
         newProject.Click += (_, _) => Show(NewProject(), "Untitled.L5X");
-
-        var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6) };
         var about = new Button { Content = "About" };
         about.Click += (_, _) => ShowAbout();
-        routinePicker.SelectionChanged += (_, _) =>
-        {
-            if (!pickingRoutine && routinePicker.SelectedIndex >= 0 && routinePicker.SelectedIndex < routines.Count)
-            {
-                ShowRoutine(routines[routinePicker.SelectedIndex].Program, routines[routinePicker.SelectedIndex].Routine);
-            }
-        };
-        ToolTip.SetTip(routinePicker, "The program and routine shown and edited");
-        toolbar.Children.AddRange([newProject, open, save, about, new Separator { Width = 12 }, routinePicker,
-            new Separator { Width = 12 }, programButton, runButton, clearFaults, modeText, statusText]);
 
-        // Tags.
+        // The online bar: status lights as Studio 5000 shows them, the mode, and the mode buttons.
+        var lights = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto"), VerticalAlignment = VerticalAlignment.Center };
+        (string Text, ControllerStatus Status)[] lightNames =
+        [
+            ("Run Mode", ControllerStatus.RunMode), ("Controller OK", ControllerStatus.ControllerOk),
+            ("Energy Storage OK", ControllerStatus.EnergyStorageOk), ("I/O OK", ControllerStatus.IoOk),
+        ];
+        statusLights = new (Border, ControllerStatus)[lightNames.Length];
+        for (int i = 0; i < lightNames.Length; ++i)
+        {
+            var led = new Border { Width = 12, Height = 8, CornerRadius = new CornerRadius(1), Background = LedOff, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+            var cell = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 10, 0), Children = { led, new TextBlock { Text = lightNames[i].Text, FontSize = 11 } } };
+            Grid.SetColumn(cell, i / 2);
+            Grid.SetRow(cell, i % 2);
+            lights.Children.Add(cell);
+            statusLights[i] = (led, lightNames[i].Status);
+        }
+        var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6, 4) };
+        toolbar.Children.AddRange([newProject, open, save, about, new Separator { Width = 16 }, lights, modeText, programButton, runButton, clearFaults,
+            new Separator { Width = 16 }, Faint("No Forces"), Faint("No Edits")]);
+        var toolbarBorder = new Border { Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xF1, 0xF6)), BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(0, 0, 0, 1), Child = toolbar };
+
+        // The tags tab: a list of the tags in one scope, with a row to add a tag.
         var addTag = new Button { Content = "Add tag" };
         addTag.Click += (_, _) => AddTag();
-        var tagsPanel = new DockPanel { Margin = new Thickness(6), Width = 280 };
-        var tagHeader = new TextBlock { Text = "Controller tags", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
-        var tagAdder = new StackPanel { Spacing = 4, Margin = new Thickness(0, 6, 0, 0) };
-        tagAdder.Children.AddRange([newTagName, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { newTagType, addTag } }]);
+        var tagAdder = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 6, 0, 0), Children = { newTagName, newTagType, addTag } };
+        var tagsDock = new DockPanel { Margin = new Thickness(8) };
         DockPanel.SetDock(tagHeader, Dock.Top);
         DockPanel.SetDock(tagAdder, Dock.Bottom);
-        tagsPanel.Children.AddRange([tagHeader, tagAdder, tagList]);
+        tagsDock.Children.AddRange([tagHeader, tagAdder, tagList]);
+        tagsPanel = tagsDock;
 
-        // The instruction toolbar.
-        var tabs = new TabControl { Margin = new Thickness(4, 0), Padding = new Thickness(0) };
-        foreach (var (tab, items) in Palette)
-        {
-            var row = new WrapPanel { Margin = new Thickness(0, 2) };
-            foreach (string item in items)
-            {
-                string tip = item switch
-                {
-                    "Rung" => "Add a rung below the selected one (Ctrl+R)",
-                    "Branch" => "Add a branch around the selected instruction, or at the selected place",
-                    "Leg" => "Add a leg to the selected branch",
-                    _ => $"{item}: {InstructionSet.Find(item)?.Title}",
-                };
-                var button = new Button { Content = item, Margin = new Thickness(1), MinWidth = 46, FontSize = 12, Padding = new Thickness(6, 3) };
-                ToolTip.SetTip(button, tip);
-                button.Click += (_, _) => PaletteClicked(item);
-                row.Children.Add(button);
-            }
-            tabs.Items.Add(new TabItem { Header = tab, Content = row, FontSize = 13 });
-        }
+        toolbox.ItemChosen += PaletteClicked;
+        organizer.RoutineChosen += (program, routine) => OpenDocument(new Document(program, routine));
+        organizer.TagsChosen += program => OpenDocument(new Document(program, null));
 
         // Rung text editor.
         var accept = new Button { Content = "Accept rung text" };
@@ -167,7 +180,7 @@ public sealed class MainView : UserControl
             Content = ladder,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
         };
-        var ladderPanel = new Panel { Children = { ladderScroll, operandEditor.Popup } };
+        ladderPanel = new Panel { Children = { ladderScroll, operandEditor.Popup } };
 
         stationView.Changed += () => station.Solve();
         stationView.Message += text =>
@@ -175,23 +188,38 @@ public sealed class MainView : UserControl
             messageText.Foreground = Brushes.DimGray;
             messageText.Text = text;
         };
+        var documentArea = new DockPanel();
+        var tabs = new Border { Background = new SolidColorBrush(Color.FromRgb(0x3B, 0x55, 0x84)), Padding = new Thickness(4, 4, 4, 0), Child = tabStrip };
+        DockPanel.SetDock(tabs, Dock.Top);
+        documentArea.Children.AddRange([tabs, new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(1, 0, 1, 0), Child = documentHost }]);
         var center = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,3*,6,2*,Auto"),
+            RowDefinitions = new RowDefinitions("3*,6,2*,Auto"),
         };
         var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, Background = Brushes.LightGray };
         var stationBorder = new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(0, 0, 0, 1), Child = stationView };
-        Grid.SetRow(tabs, 0);
-        Grid.SetRow(ladderPanel, 1);
-        Grid.SetRow(splitter, 2);
-        Grid.SetRow(stationBorder, 3);
-        Grid.SetRow(editor, 4);
-        center.Children.AddRange([tabs, ladderPanel, splitter, stationBorder, editor]);
+        Grid.SetRow(documentArea, 0);
+        Grid.SetRow(splitter, 1);
+        Grid.SetRow(stationBorder, 2);
+        Grid.SetRow(editor, 3);
+        center.Children.AddRange([documentArea, splitter, stationBorder, editor]);
 
+        var statusBar = new Border
+        {
+            Background = StatusBarFill,
+            Padding = new Thickness(10, 3),
+            Child = new DockPanel { Children = { Docked(rungPosition, Dock.Right), statusText } },
+        };
+        organizer.Width = 250;
+        toolbox.Width = 250;
+        var organizerBorder = new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(0, 0, 1, 0), Child = organizer };
+        var toolboxBorder = new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(1, 0, 0, 0), Child = toolbox };
         var root = new DockPanel();
-        DockPanel.SetDock(toolbar, Dock.Top);
-        DockPanel.SetDock(tagsPanel, Dock.Left);
-        root.Children.AddRange([toolbar, tagsPanel, center]);
+        DockPanel.SetDock(toolbarBorder, Dock.Top);
+        DockPanel.SetDock(statusBar, Dock.Bottom);
+        DockPanel.SetDock(organizerBorder, Dock.Left);
+        DockPanel.SetDock(toolboxBorder, Dock.Right);
+        root.Children.AddRange([toolbarBorder, statusBar, organizerBorder, toolboxBorder, center]);
 
         // A panel over everything for the About text and the notes from opening a project (a separate window is not
         // available in the browser version).
@@ -221,6 +249,8 @@ public sealed class MainView : UserControl
         Show(controller, fileName);
         DispatcherTimer.Run(Tick, TimeSpan.FromMilliseconds(16));
     }
+
+    private static TextBlock Faint(string text) => new() { Text = text, Foreground = Brushes.DimGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0) };
 
     private static Controller NewProject()
     {
@@ -253,32 +283,119 @@ public sealed class MainView : UserControl
         {
             program.Routines.Add(new Routine(program.MainRoutineName));
         }
-        routines = controller.Programs.SelectMany(p => p.Routines.Select(r => (p, r))).ToList();
-        pickingRoutine = true;
-        routinePicker.ItemsSource = routines.Select(entry =>
-            $"{entry.Program.Name} / {entry.Routine.Name}{(ReferenceEquals(entry.Program.MainRoutine, entry.Routine) ? " (main)" : "")}"
-            + (entry.Program.Scheduled ? "" : " (not scheduled)")).ToList();
-        pickingRoutine = false;
         ladder.Controller = controller;
         operandEditor.Controller = controller;
         station = LabStation.Create(controller);
         stationView.Station = station;
         stationView.Controller = controller;
+        organizer.Show(controller);
+        documents.Clear();
+        activeDocument = null;
         var first = controller.Programs[0];
-        ShowRoutine(first, first.MainRoutine ?? first.Routines[0]);
+        OpenDocument(new Document(first, first.MainRoutine ?? first.Routines[0]));
+    }
+
+    /// <summary>Opens a routine or a tag list in a tab (or goes to its tab if it is open already).</summary>
+    private void OpenDocument(Document document)
+    {
+        var existing = documents.FirstOrDefault(d => d == document);
+        if (null == existing)
+        {
+            documents.Add(document);
+            existing = document;
+        }
+        activeDocument = existing;
+        if (existing.Routine is { } routine)
+        {
+            ShowRoutine(existing.Program!, routine);
+            documentHost.Content = ladderPanel;
+        }
+        else
+        {
+            tagList.ItemsSource = null;
+            tagHeader.Text = DocumentTitle(existing);
+            documentHost.Content = tagsPanel;
+            RefreshTags();
+        }
+        RefreshTabs();
+    }
+
+    private void CloseDocument(Document document)
+    {
+        int index = documents.IndexOf(document);
+        documents.Remove(document);
+        if (ReferenceEquals(activeDocument, document))
+        {
+            activeDocument = null;
+            if (documents.Count > 0)
+            {
+                OpenDocument(documents[Math.Min(index, documents.Count - 1)]);
+                return;
+            }
+            documentHost.Content = new TextBlock
+            {
+                Text = "Open a routine or a list of tags from the Controller Organizer.",
+                Foreground = Brushes.DimGray,
+                Margin = new Thickness(16),
+            };
+        }
+        RefreshTabs();
+    }
+
+    private string DocumentTitle(Document document) => document switch
+    {
+        { Routine: { } routine } => $"{document.Program!.Name} - {routine.Name}",
+        { Program: { } program } => $"Parameters and Local Tags - {program.Name}",
+        _ => $"Controller Tags - {controller.Name}",
+    };
+
+    private void RefreshTabs()
+    {
+        tabStrip.Children.Clear();
+        foreach (var document in documents)
+        {
+            bool active = ReferenceEquals(document, activeDocument);
+            var close = new Button
+            {
+                Content = "×",
+                Padding = new Thickness(4, 0),
+                Margin = new Thickness(6, 0, 0, 0),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                FontSize = 13,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            ToolTip.SetTip(close, "Close this tab");
+            close.Click += (_, _) => CloseDocument(document);
+            var tab = new Border
+            {
+                Background = active ? ActiveTabFill : TabFill,
+                CornerRadius = new CornerRadius(3, 3, 0, 0),
+                Padding = new Thickness(10, 3, 4, 3),
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Child = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Children =
+                    {
+                        new TextBlock { Text = (document.IsTags ? "Tags: " : "") + DocumentTitle(document), FontSize = 13, FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal, VerticalAlignment = VerticalAlignment.Center },
+                        close,
+                    },
+                },
+            };
+            tab.PointerPressed += (_, _) => OpenDocument(document);
+            tabStrip.Children.Add(tab);
+        }
     }
 
     private void ShowRoutine(Core.Program program, Routine routine)
     {
+        if (ReferenceEquals(currentRoutine, routine) && ReferenceEquals(ladder.Routine, routine))
+        {
+            return;
+        }
         currentProgram = program;
         currentRoutine = routine;
-        int index = routines.FindIndex(entry => ReferenceEquals(entry.Routine, routine));
-        if (index != routinePicker.SelectedIndex)
-        {
-            pickingRoutine = true;
-            routinePicker.SelectedIndex = index;
-            pickingRoutine = false;
-        }
         ladder.Program = program;
         ladder.Routine = routine;
         ladder.SelectedRung = -1;
@@ -304,7 +421,7 @@ public sealed class MainView : UserControl
         + "  1. The example program is open. Click Run, then press DI 2 on the blue desk box to start the motor circuit and "
         + "DI 3 to stop it. DI 4 counts parts and DI 5 resets the count.\n"
         + "  2. Go back to Program mode and edit the ladder: click an instruction or a spot on a wire, then a button on the "
-        + "instruction toolbar. Click an operand to type a tag name; a new name creates the tag.\n"
+        + "Toolbox at the right. Click an operand to type a tag name; a new name creates the tag.\n"
         + "  3. Patch the LabVolt modules: click a jack, then another jack. Right-click a lead to remove it.\n"
         + "  4. Open an L5X file exported from Studio 5000 (File > Save As, type L5X). Anything PLCSim cannot run yet is "
         + "listed when the file opens.\n\n"
@@ -359,9 +476,9 @@ public sealed class MainView : UserControl
     {
         modeText.Text = controller.Mode switch
         {
-            ControllerMode.Run => "RUN",
-            ControllerMode.Program => "PROGRAM",
-            _ => "FAULTED",
+            ControllerMode.Run => "Rem Run",
+            ControllerMode.Program => "Rem Prog",
+            _ => "Faulted",
         };
         modeText.Foreground = controller.Mode switch
         {
@@ -369,19 +486,40 @@ public sealed class MainView : UserControl
             ControllerMode.Program => Brushes.DarkBlue,
             _ => Brushes.Red,
         };
+        foreach (var (led, status) in statusLights)
+        {
+            led.Background = status switch
+            {
+                ControllerStatus.RunMode => ControllerMode.Run == controller.Mode ? LedOn : LedOff,
+                ControllerStatus.ControllerOk => null == controller.MajorFault ? LedOn : LedFault,
+                _ => LedOn,
+            };
+        }
         string fault = controller.MajorFault is { } major
             ? $"Major fault type {major.Type} code {major.Code}: {major.Message} ({major.Where})"
             : controller.MinorFaults.Count > 0 ? $"Minor faults: {controller.MinorFaults.Count}; last: {controller.MinorFaults[^1].Message}" : "";
         statusText.Text = $"{fileName}   scans: {controller.ScanCount}   time: {controller.Now / 1_000_000.0:F1} s   {fault}";
+        int rungs = Routine.Rungs.Count;
+        int selected = ladder.SelectedRung;
+        rungPosition.Text = activeDocument?.Routine is null ? ""
+            : selected == rungs ? $"Rung (End) of {rungs}"
+            : selected >= 0 ? $"Rung {selected} of {rungs}" : $"{rungs} rung{(1 == rungs ? "" : "s")}";
         stationView.InvalidateVisual();
         ladder.InvalidateVisual();
         RefreshTags();
     }
 
+    /// <summary>Lists the tags of the open tags tab: the controller's, or one program's.</summary>
     private void RefreshTags()
     {
-        var lines = controller.Tags.Tags.Where(tag => Core.Data.Tag.IsValidName(tag.Name)).Concat(Program.Tags.Tags).Select(Describe)
-            .Concat(controller.Tags.Aliases.Concat(Program.Tags.Aliases).Select(alias => $"{alias.Key,-14} alias   {alias.Value}")).ToList();
+        if (activeDocument is not { IsTags: true } document)
+        {
+            return;
+        }
+        var scope = document.Program?.Tags ?? controller.Tags;
+        var lines = new List<string> { $"{"Name",-16} {"Data Type",-9} Value" };
+        lines.AddRange(scope.Tags.Where(tag => Core.Data.Tag.IsValidName(tag.Name)).Select(Describe)
+            .Concat(scope.Aliases.Select(alias => $"{alias.Key,-16} {"alias",-9} {alias.Value}")));
         if (tagList.ItemsSource is not List<string> old || !old.SequenceEqual(lines))
         {
             object? selected = tagList.SelectedItem;
@@ -404,7 +542,7 @@ public sealed class MainView : UserControl
             AtomicType => place.GetInteger().ToString(CultureInfo.InvariantCulture),
             _ => "",
         };
-        return $"{tag.Name,-14} {tag.Type.Name,-7} {value}";
+        return $"{tag.Name,-16} {tag.Type.Name,-9} {value}";
     }
 
     private static string Bits(DataRef place, params string[] names) =>
@@ -417,7 +555,7 @@ public sealed class MainView : UserControl
         if (ControllerMode.Run == controller.Mode)
         {
             messageText.Foreground = Brushes.Firebrick;
-            messageText.Text = "Go to Program mode to edit (editing while running is not supported yet).";
+            messageText.Text = "Go to Program mode to edit (Studio 5000's online editing is not supported yet).";
             return false;
         }
         return true;
@@ -526,6 +664,12 @@ public sealed class MainView : UserControl
         {
             return;
         }
+        if (activeDocument?.Routine is null)
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = "Open a routine to add to it.";
+            return;
+        }
         if ("Rung" == item)
         {
             AddRung();
@@ -569,7 +713,8 @@ public sealed class MainView : UserControl
     private void AddRung()
     {
         BeginEdit();
-        int index = ladder.SelectedRung >= 0 ? ladder.SelectedRung + 1 : Routine.Rungs.Count;
+        // A new rung goes after the selected one; with (End) or nothing selected, at the end.
+        int index = ladder.SelectedRung >= 0 ? Math.Min(ladder.SelectedRung + 1, Routine.Rungs.Count) : Routine.Rungs.Count;
         var rung = new Rung([]);
         Routine.Rungs.Insert(index, rung);
         ladder.SelectedRung = index;
@@ -712,9 +857,10 @@ public sealed class MainView : UserControl
     {
         string name = (newTagName.Text ?? "").Trim();
         var type = StructType.Predefined((string)newTagType.SelectedItem!)!;
+        var scope = activeDocument?.Program?.Tags ?? controller.Tags;
         try
         {
-            controller.Tags.Add(new Core.Data.Tag(name, type));
+            scope.Add(new Core.Data.Tag(name, type));
             newTagName.Text = "";
             AfterEdit();
         }

@@ -24,7 +24,7 @@ public class L5xTests
         <Tag Name="Start" TagType="Alias" Radix="Decimal" AliasFor="Local:1:I.Data.2" ExternalAccess="Read/Write">
         <Description><![CDATA[Start pushbutton]]></Description>
         </Tag>
-        <Tag Name="Lamp" TagType="Alias" AliasFor="Local:2:O.Data.0" ExternalAccess="Read/Write"/>
+        <Tag Name="Lamp" TagType="Alias" AliasFor="Local:1:O.Data.0" ExternalAccess="Read/Write"/>
         <Tag Name="Run" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
         <Data Format="L5K"><![CDATA[0]]></Data>
         <Data Format="Decorated"><DataValue DataType="BOOL" Radix="Decimal" Value="0"/></Data>
@@ -92,7 +92,7 @@ public class L5xTests
     {
         var controller = L5xFile.Load(Project.Trim());
         var inputs = (PLCSim.Core.IO.DiscreteModule)controller.Modules[0];
-        var outputs = (PLCSim.Core.IO.DiscreteModule)controller.Modules[1];
+        var outputs = (PLCSim.Core.IO.DiscreteModule)controller.Modules[0];
         Assert.Empty(controller.GoToRun());
         inputs.FieldInputs[2] = true;
         controller.Advance(10_000);
