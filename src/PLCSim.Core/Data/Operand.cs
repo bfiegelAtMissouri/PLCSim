@@ -10,12 +10,31 @@ public sealed class TagScope
 {
     private readonly Dictionary<string, Tag> tags = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Tag> order = [];
+    private readonly Dictionary<string, string> aliases = new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<Tag> Tags => order;
 
+    /// <summary>Alias tags: each name stands for another tag reference (Start for Local:1:I.Data.2).</summary>
+    public IReadOnlyDictionary<string, string> Aliases => aliases;
+
+    /// <summary>Adds an alias tag, a second name for another tag or part of one.</summary>
+    public void AddAlias(string name, string target)
+    {
+        if (!Tag.IsValidName(name))
+        {
+            throw new ArgumentException($"\"{name}\" is not a valid tag name.");
+        }
+        if (tags.ContainsKey(name) || !aliases.TryAdd(name, target))
+        {
+            throw new ArgumentException($"A tag named {name} already exists.");
+        }
+    }
+
+    public string? FindAlias(string name) => aliases.GetValueOrDefault(name);
+
     public Tag Add(Tag tag)
     {
-        if (!tags.TryAdd(tag.Name, tag))
+        if (aliases.ContainsKey(tag.Name) || !tags.TryAdd(tag.Name, tag))
         {
             throw new ArgumentException($"A tag named {tag.Name} already exists.");
         }
@@ -226,10 +245,20 @@ public sealed class Operand
             throw new OperandException($"{Text} is an immediate value, not a tag.");
         }
         var first = path[0];
-        var tag = program?.Find(first.Name) ?? controller.Find(first.Name)
-            ?? throw new OperandException($"The tag {first.Name} does not exist.");
+        var tag = program?.Find(first.Name) ?? controller.Find(first.Name);
         DataRef place;
-        if (null != first.Index)
+        if (null == tag)
+        {
+            // An alias tag: resolve what it stands for, then the rest of the reference from there.
+            string alias = program?.FindAlias(first.Name) ?? controller.FindAlias(first.Name)
+                ?? throw new OperandException($"The tag {first.Name} does not exist.");
+            if (null != first.Index)
+            {
+                throw new OperandException($"{Text}: indexing an alias tag is not supported yet.");
+            }
+            place = Parse(alias).Resolve(program, controller);
+        }
+        else if (null != first.Index)
         {
             place = Element(tag.Data, 0, tag.Type, tag.Length, first.Index, program, controller);
         }

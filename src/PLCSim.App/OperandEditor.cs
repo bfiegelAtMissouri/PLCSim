@@ -149,6 +149,31 @@ public sealed class OperandEditor
         {
             yield break;
         }
+        // Alias tags whose target fits the operand.
+        var aliasNames = (Program?.Tags.Aliases.Keys ?? []).Concat(Controller.Tags.Aliases.Keys).ToList();
+        foreach (string alias in aliasNames)
+        {
+            DataRef target;
+            try
+            {
+                target = Operand.Parse(alias).Resolve(Program?.Tags, Controller.Tags);
+            }
+            catch (OperandException)
+            {
+                continue;
+            }
+            bool fits = kind switch
+            {
+                OperandKind.Bit => target.IsBoolean,
+                OperandKind.Structure => target.Type is StructType && (target.Type == definition?.StructureType
+                    || ("RES" == definition?.Mnemonic && (target.Type == StructType.Timer || target.Type == StructType.Counter))),
+                _ => target.Type is AtomicType && !target.IsBoolean,
+            };
+            if (fits)
+            {
+                yield return alias;
+            }
+        }
         var tags = (Program?.Tags.Tags ?? []).Concat(Controller.Tags.Tags);
         foreach (var tag in tags)
         {

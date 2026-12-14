@@ -66,15 +66,18 @@ Each instruction follows the Logix 5000 instruction help (Studio 5000 Logix Desi
 
 ## Data
 
-- Data types: STRING, CONTROL, user-defined types, multidimensional arrays, alias tags, and produced and consumed
-  tags are not supported.
+- Data types: STRING, CONTROL, user-defined types, multidimensional arrays, and produced and consumed tags are not
+  supported; an L5X file with them opens without those tags. Alias tags are supported, but an alias cannot be
+  indexed (Alias[2]), and aliases cannot be created or changed in PLCSim's tag list yet.
 - Tag names may be up to 40 characters (letters, digits, and single underscores).
 
 ## Files
 
-- L5X: PLCSim reads and writes the controller's tags, its programs' ladder routines and tags, and the continuous
-  task. It does not read the I/O configuration, data types, or other routine languages. Whether Studio 5000 imports
-  an L5X file that PLCSim wrote has not been tried.
+- L5X: PLCSim reads and writes the controller's tags (including aliases), its programs' ladder routines and tags,
+  and the continuous task's schedule. It does not read the I/O configuration (Modules), data types, other routine
+  languages, or periodic and event tasks; when a file has them, they are left out and listed. Saving writes only what
+  PLCSim holds, so saving a project that opened with things left out loses them. Whether Studio 5000 imports an L5X
+  file that PLCSim wrote has not been tried.
 
 ## User interface
 
@@ -84,7 +87,8 @@ Each instruction follows the Logix 5000 instruction help (Studio 5000 Logix Desi
   empty branch; extending a branch over more instructions, as Studio 5000's branch handles do, is not supported.
 - Undo covers rung edits only, not tags created or deleted.
 - The tag list cannot yet edit or delete tags, set descriptions, or create arrays and program-scoped tags.
-- Only the main routine of the first program is shown and edited.
+- Subroutines (JSR) do not run yet, so only each scheduled program's main routine runs; any routine can be shown
+  and edited.
 - The browser version builds but has not been run.
 
 ## Programming languages

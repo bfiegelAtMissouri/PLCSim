@@ -54,8 +54,21 @@ public sealed class MainView : UserControl
     private readonly Stack<List<(string Text, string Comment)>> redo = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private long lastTicks;
+    private readonly ComboBox routinePicker = new() { MinWidth = 220, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border overlay = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x60, 0, 0, 0)) };
+    private readonly TextBlock overlayTitle = new() { FontSize = 18, FontWeight = FontWeight.SemiBold };
+    private readonly SelectableTextBlock overlayText = new() { TextWrapping = TextWrapping.Wrap };
+    private List<(Core.Program Program, Routine Routine)> routines = [];
+    private Core.Program currentProgram = null!;
+    private Routine currentRoutine = null!;
+    private bool pickingRoutine;
     private Controller controller = ExampleProject.Create();
     private string fileName = "Example.L5X";
+
+    /// <summary>The version of this build: the date and time it was built.</summary>
+    public static string Version =>
+        typeof(MainView).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "";
 
     public MainView()
     {
@@ -73,7 +86,18 @@ public sealed class MainView : UserControl
         newProject.Click += (_, _) => Show(NewProject(), "Untitled.L5X");
 
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6) };
-        toolbar.Children.AddRange([newProject, open, save, new Separator { Width = 12 }, programButton, runButton, clearFaults, modeText, statusText]);
+        var about = new Button { Content = "About" };
+        about.Click += (_, _) => ShowAbout();
+        routinePicker.SelectionChanged += (_, _) =>
+        {
+            if (!pickingRoutine && routinePicker.SelectedIndex >= 0 && routinePicker.SelectedIndex < routines.Count)
+            {
+                ShowRoutine(routines[routinePicker.SelectedIndex].Program, routines[routinePicker.SelectedIndex].Routine);
+            }
+        };
+        ToolTip.SetTip(routinePicker, "The program and routine shown and edited");
+        toolbar.Children.AddRange([newProject, open, save, about, new Separator { Width = 12 }, routinePicker,
+            new Separator { Width = 12 }, programButton, runButton, clearFaults, modeText, statusText]);
 
         // Tags.
         var addTag = new Button { Content = "Add tag" };
@@ -153,7 +177,7 @@ public sealed class MainView : UserControl
         };
         var center = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,*,6,Auto,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,3*,6,2*,Auto"),
         };
         var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, Background = Brushes.LightGray };
         var stationBorder = new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(0, 0, 0, 1), Child = stationView };
@@ -168,7 +192,31 @@ public sealed class MainView : UserControl
         DockPanel.SetDock(toolbar, Dock.Top);
         DockPanel.SetDock(tagsPanel, Dock.Left);
         root.Children.AddRange([toolbar, tagsPanel, center]);
-        Content = root;
+
+        // A panel over everything for the About text and the notes from opening a project (a separate window is not
+        // available in the browser version).
+        var close = new Button { Content = "Close", HorizontalAlignment = HorizontalAlignment.Right, IsDefault = true };
+        close.Click += (_, _) => overlay.IsVisible = false;
+        overlay.Child = new Border
+        {
+            Background = Brushes.White,
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(18),
+            MaxWidth = 720,
+            MaxHeight = 560,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new DockPanel
+            {
+                Children =
+                {
+                    Docked(overlayTitle, Dock.Top),
+                    Docked(close, Dock.Bottom),
+                    new ScrollViewer { Content = overlayText, Margin = new Thickness(0, 10) },
+                },
+            },
+        };
+        Content = new Panel { Children = { root, overlay } };
 
         Show(controller, fileName);
         DispatcherTimer.Run(Tick, TimeSpan.FromMilliseconds(16));
@@ -183,28 +231,105 @@ public sealed class MainView : UserControl
         return controller;
     }
 
-    private Core.Program Program => controller.Programs[0];
+    private static Control Docked(Control control, Dock dock)
+    {
+        DockPanel.SetDock(control, dock);
+        return control;
+    }
 
-    private Routine Routine => Program.MainRoutine ?? Program.Routines[0];
+    private Core.Program Program => currentProgram;
+
+    private Routine Routine => currentRoutine;
 
     private void Show(Controller next, string name)
     {
         controller = next;
         fileName = name;
+        if (0 == controller.Programs.Count)
+        {
+            controller.Programs.Add(new Core.Program("MainProgram"));
+        }
+        foreach (var program in controller.Programs.Where(p => 0 == p.Routines.Count))
+        {
+            program.Routines.Add(new Routine(program.MainRoutineName));
+        }
+        routines = controller.Programs.SelectMany(p => p.Routines.Select(r => (p, r))).ToList();
+        pickingRoutine = true;
+        routinePicker.ItemsSource = routines.Select(entry =>
+            $"{entry.Program.Name} / {entry.Routine.Name}{(ReferenceEquals(entry.Program.MainRoutine, entry.Routine) ? " (main)" : "")}"
+            + (entry.Program.Scheduled ? "" : " (not scheduled)")).ToList();
+        pickingRoutine = false;
         ladder.Controller = controller;
-        ladder.Program = Program;
-        ladder.Routine = Routine;
-        ladder.SelectedRung = -1;
-        ladder.EditCursor = null;
         operandEditor.Controller = controller;
-        operandEditor.Program = Program;
-        undo.Clear();
-        redo.Clear();
         station = LabStation.Create(controller);
         stationView.Station = station;
         stationView.Controller = controller;
+        var first = controller.Programs[0];
+        ShowRoutine(first, first.MainRoutine ?? first.Routines[0]);
+    }
+
+    private void ShowRoutine(Core.Program program, Routine routine)
+    {
+        currentProgram = program;
+        currentRoutine = routine;
+        int index = routines.FindIndex(entry => ReferenceEquals(entry.Routine, routine));
+        if (index != routinePicker.SelectedIndex)
+        {
+            pickingRoutine = true;
+            routinePicker.SelectedIndex = index;
+            pickingRoutine = false;
+        }
+        ladder.Program = program;
+        ladder.Routine = routine;
+        ladder.SelectedRung = -1;
+        ladder.EditCursor = null;
+        operandEditor.Program = program;
+        undo.Clear();
+        redo.Clear();
         AfterEdit();
         RefreshAll();
+    }
+
+    private void ShowOverlay(string title, string text)
+    {
+        overlayTitle.Text = title;
+        overlayText.Text = text;
+        overlay.IsVisible = true;
+    }
+
+    private void ShowAbout() => ShowOverlay($"PLCSim {Version}",
+        "A simulator of the lab's Allen-Bradley CompactLogix controller (1769-L16ER-BB1B) and its trainer station, for "
+        + "writing and testing ladder logic without the controller or Rockwell's software.\n\n"
+        + "This is an early build for feedback. To try it:\n"
+        + "  1. The example program is open. Click Run, then press DI 2 on the blue desk box to start the motor circuit and "
+        + "DI 3 to stop it. DI 4 counts parts and DI 5 resets the count.\n"
+        + "  2. Go back to Program mode and edit the ladder: click an instruction or a spot on a wire, then a button on the "
+        + "instruction toolbar. Click an operand to type a tag name; a new name creates the tag.\n"
+        + "  3. Patch the LabVolt modules: click a jack, then another jack. Right-click a lead to remove it.\n"
+        + "  4. Open an L5X file exported from Studio 5000 (File > Save As, type L5X). Anything PLCSim cannot run yet is "
+        + "listed when the file opens.\n\n"
+        + "Some of the station's wiring is a placeholder until the lab's wiring list is in hand, and only a first set of "
+        + "instructions is simulated. GAPS.md in the repository lists what is not simulated yet.\n\n"
+        + "PLCSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic). MIT License. "
+        + "Allen-Bradley, CompactLogix, Logix, and Studio 5000 are trademarks of Rockwell Automation, Inc.; PLCSim is not "
+        + "affiliated with or endorsed by Rockwell Automation.");
+
+    /// <summary>Reports an unexpected error instead of closing the app; the controller goes to Program mode so a
+    /// failing scan does not repeat the error every frame.</summary>
+    public void ReportError(Exception exception, string where)
+    {
+        try
+        {
+            controller.GoToProgram();
+        }
+        catch (Exception)
+        {
+            // Reporting must not fail.
+        }
+        ShowOverlay("Something went wrong",
+            $"PLCSim hit an unexpected error {where}, and the controller was put in Program mode. Your project is still "
+            + "open; saving it now is a good idea.\n\nPlease send this text with a description of what you were doing:\n\n"
+            + $"PLCSim {Version}\n{exception}");
     }
 
     /// <summary>Runs the controller for the real time since the last tick (at most 100 ms, so a pause does not
@@ -214,12 +339,19 @@ public sealed class MainView : UserControl
         long now = clock.ElapsedTicks;
         long micro = (now - lastTicks) * 1_000_000 / Stopwatch.Frequency;
         lastTicks = now;
-        // The station's inputs go to the controller, the controller runs, and its outputs go back to the station.
-        station.Solve();
-        controller.Advance(Math.Min(micro, 100_000));
-        station.Solve();
-        stationView.Animate(micro / 1_000_000.0);
-        RefreshAll();
+        try
+        {
+            // The station's inputs go to the controller, the controller runs, and its outputs go back to the station.
+            station.Solve();
+            controller.Advance(Math.Min(micro, 100_000));
+            station.Solve();
+            stationView.Animate(micro / 1_000_000.0);
+            RefreshAll();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            ReportError(exception, "while running the controller");
+        }
         return true;
     }
 
@@ -248,7 +380,8 @@ public sealed class MainView : UserControl
 
     private void RefreshTags()
     {
-        var lines = controller.Tags.Tags.Where(tag => Core.Data.Tag.IsValidName(tag.Name)).Concat(Program.Tags.Tags).Select(Describe).ToList();
+        var lines = controller.Tags.Tags.Where(tag => Core.Data.Tag.IsValidName(tag.Name)).Concat(Program.Tags.Tags).Select(Describe)
+            .Concat(controller.Tags.Aliases.Concat(Program.Tags.Aliases).Select(alias => $"{alias.Key,-14} alias   {alias.Value}")).ToList();
         if (tagList.ItemsSource is not List<string> old || !old.SequenceEqual(lines))
         {
             object? selected = tagList.SelectedItem;
@@ -619,7 +752,14 @@ public sealed class MainView : UserControl
         {
             await using var stream = await files[0].OpenReadAsync();
             using var reader = new StreamReader(stream);
-            Show(L5xFile.Load(await reader.ReadToEndAsync()), files[0].Name);
+            var loaded = L5xFile.Load(await reader.ReadToEndAsync(), out var warnings);
+            Show(loaded, files[0].Name);
+            if (warnings.Count > 0)
+            {
+                ShowOverlay($"Opened {files[0].Name}",
+                    "PLCSim does not support everything in this project yet. It opened with these left out:\n\n"
+                    + string.Join("\n", warnings.Select(w => "- " + w)));
+            }
         }
         catch (Exception exception) when (exception is FormatException or System.Xml.XmlException or OperandException or ArgumentException)
         {

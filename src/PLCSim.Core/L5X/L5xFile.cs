@@ -15,62 +15,166 @@ namespace PLCSim.Core.L5X;
 /// </summary>
 public static class L5xFile
 {
-    public static Controller Load(string xml)
+    public static Controller Load(string xml) => Load(xml, out _);
+
+    /// <summary>
+    /// Reads an L5X project. What PLCSim does not support yet (a data type, a routine in another language, a task that
+    /// is not continuous) is left out, and each thing left out is listed in <paramref name="warnings"/>, so a lab
+    /// project still opens with the parts PLCSim can run.
+    /// </summary>
+    public static Controller Load(string xml, out List<string> warnings)
     {
+        var notes = new List<string>();
         var document = XDocument.Parse(xml);
         var content = document.Root ?? throw new FormatException("The file is empty.");
         var controllerElement = content.Element("Controller") ?? throw new FormatException("The file has no Controller.");
         string processor = (string?)controllerElement.Attribute("ProcessorType") ?? "";
-        var model = ControllerModel.All.FirstOrDefault(m => string.Equals(m.Catalog, processor, StringComparison.OrdinalIgnoreCase))
-            ?? ControllerModel.L16ER;
+        var model = ControllerModel.All.FirstOrDefault(m => string.Equals(m.Catalog, processor, StringComparison.OrdinalIgnoreCase));
+        if (null == model)
+        {
+            notes.Add($"The project is for a {(0 == processor.Length ? "controller of no stated type" : processor)}; PLCSim simulates it as a {ControllerModel.L16ER.Catalog}.");
+            model = ControllerModel.L16ER;
+        }
         var controller = new Controller(model) { Name = (string?)controllerElement.Attribute("Name") ?? "Controller" };
-        ReadTags(controllerElement.Element("Tags"), controller.Tags);
+        if (controllerElement.Element("DataTypes")?.Elements("DataType").Any() == true)
+        {
+            notes.Add("User-defined data types are not supported yet; tags of those types are left out.");
+        }
+        ReadTags(controllerElement.Element("Tags"), controller.Tags, "controller", notes);
         foreach (var programElement in controllerElement.Element("Programs")?.Elements("Program") ?? [])
         {
             var program = new Program((string?)programElement.Attribute("Name") ?? "MainProgram")
             {
                 MainRoutineName = (string?)programElement.Attribute("MainRoutineName") ?? "MainRoutine",
             };
-            ReadTags(programElement.Element("Tags"), program.Tags);
+            ReadTags(programElement.Element("Tags"), program.Tags, $"program {program.Name}", notes);
             foreach (var routineElement in programElement.Element("Routines")?.Elements("Routine") ?? [])
             {
-                if ("RLL" != (string?)routineElement.Attribute("Type"))
+                string routineName = (string?)routineElement.Attribute("Name") ?? "Routine";
+                string type = (string?)routineElement.Attribute("Type") ?? "";
+                if ("RLL" != type)
                 {
-                    throw new FormatException($"Routine {(string?)routineElement.Attribute("Name")} is not ladder logic; PLCSim runs ladder routines only so far.");
+                    notes.Add($"{program.Name}/{routineName} is a {LanguageName(type)} routine; only ladder routines are supported yet, so it is left out.");
+                    continue;
                 }
-                var routine = new Routine((string?)routineElement.Attribute("Name") ?? "Routine");
+                var routine = new Routine(routineName);
+                int number = 0;
                 foreach (var rungElement in routineElement.Element("RLLContent")?.Elements("Rung") ?? [])
                 {
                     string text = ((string?)rungElement.Element("Text") ?? "").Trim();
                     string comment = ((string?)rungElement.Element("Comment") ?? "").Trim();
-                    routine.Rungs.Add(Rung.Parse(text, comment));
+                    try
+                    {
+                        routine.Rungs.Add(Rung.Parse(text, comment));
+                    }
+                    catch (FormatException exception)
+                    {
+                        notes.Add($"{program.Name}/{routineName} rung {number}: {exception.Message} The rung is left out.");
+                    }
+                    ++number;
                 }
                 program.Routines.Add(routine);
             }
             controller.Programs.Add(program);
         }
+        ReadTasks(controllerElement.Element("Tasks"), controller, notes);
+        warnings = notes;
         return controller;
     }
 
-    private static void ReadTags(XElement? tags, TagScope scope)
+    private static string LanguageName(string type) => type switch
+    {
+        "FBD" => "Function Block Diagram",
+        "ST" => "Structured Text",
+        "SFC" => "Sequential Function Chart",
+        _ => type,
+    };
+
+    /// <summary>
+    /// Runs the programs the continuous task schedules, in its order. Programs only a periodic or event task schedules,
+    /// and programs no task schedules, do not run.
+    /// </summary>
+    private static void ReadTasks(XElement? tasks, Controller controller, List<string> notes)
+    {
+        if (null == tasks)
+        {
+            return;
+        }
+        var order = new List<Program>();
+        foreach (var task in tasks.Elements("Task"))
+        {
+            string name = (string?)task.Attribute("Name") ?? "";
+            string type = (string?)task.Attribute("Type") ?? "";
+            var scheduled = task.Element("ScheduledPrograms")?.Elements("ScheduledProgram")
+                .Select(e => (string?)e.Attribute("Name") ?? "").ToList() ?? [];
+            if ("CONTINUOUS" != type)
+            {
+                notes.Add($"Task {name} is a {type.ToLowerInvariant()} task; only the continuous task runs so far, so its programs ({string.Join(", ", scheduled)}) do not run.");
+                continue;
+            }
+            foreach (string programName in scheduled)
+            {
+                var program = controller.Programs.FirstOrDefault(p => string.Equals(p.Name, programName, StringComparison.OrdinalIgnoreCase));
+                if (null != program && !order.Contains(program))
+                {
+                    order.Add(program);
+                }
+            }
+        }
+        foreach (var program in controller.Programs)
+        {
+            program.Scheduled = order.Contains(program);
+        }
+        // Scheduled programs first, in the task's order; the others after them.
+        var rest = controller.Programs.Where(p => !order.Contains(p)).ToList();
+        controller.Programs.Clear();
+        controller.Programs.AddRange(order);
+        controller.Programs.AddRange(rest);
+    }
+
+    private static void ReadTags(XElement? tags, TagScope scope, string where, List<string> notes)
     {
         foreach (var element in tags?.Elements("Tag") ?? [])
         {
-            if ("Base" != ((string?)element.Attribute("TagType") ?? "Base"))
+            string name = (string?)element.Attribute("Name") ?? "";
+            string tagType = (string?)element.Attribute("TagType") ?? "Base";
+            try
             {
-                continue; // Alias, produced, and consumed tags are not supported yet.
+                if ("Alias" == tagType)
+                {
+                    scope.AddAlias(name, (string?)element.Attribute("AliasFor") ?? throw new FormatException("an alias with no AliasFor"));
+                    continue;
+                }
+                if ("Base" != tagType)
+                {
+                    notes.Add($"Tag {name} ({where}) is a {tagType.ToLowerInvariant()} tag, which is not supported yet; it is left out.");
+                    continue;
+                }
+                string typeName = (string?)element.Attribute("DataType") ?? "";
+                var type = StructType.Predefined(typeName);
+                if (null == type)
+                {
+                    notes.Add($"Tag {name} ({where}) is a {typeName}, a data type not supported yet; it is left out.");
+                    continue;
+                }
+                string dimensions = ((string?)element.Attribute("Dimensions") ?? "").Trim();
+                int length = 0;
+                if (dimensions.Length > 0 && !int.TryParse(dimensions, NumberStyles.Integer, CultureInfo.InvariantCulture, out length))
+                {
+                    notes.Add($"Tag {name} ({where}) is a multidimensional array ({dimensions}), not supported yet; it is left out.");
+                    continue;
+                }
+                var tag = scope.Add(new Tag(name, type, length));
+                tag.Description = ((string?)element.Element("Description") ?? "").Trim();
+                string? l5k = element.Elements("Data").FirstOrDefault(data => "L5K" == (string?)data.Attribute("Format"))?.Value;
+                if (null != l5k)
+                {
+                    ReadL5k(tag, l5k);
+                }
             }
-            string name = (string?)element.Attribute("Name") ?? throw new FormatException("A tag has no name.");
-            string typeName = (string?)element.Attribute("DataType") ?? "";
-            var type = StructType.Predefined(typeName)
-                ?? throw new FormatException($"Tag {name}: the data type {typeName} is not supported yet.");
-            int length = int.TryParse((string?)element.Attribute("Dimensions"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int d) ? d : 0;
-            var tag = scope.Add(new Tag(name, type, length));
-            tag.Description = ((string?)element.Element("Description") ?? "").Trim();
-            string? l5k = element.Elements("Data").FirstOrDefault(data => "L5K" == (string?)data.Attribute("Format"))?.Value;
-            if (null != l5k)
+            catch (Exception exception) when (exception is ArgumentException or FormatException)
             {
-                ReadL5k(tag, l5k);
+                notes.Add($"Tag {name} ({where}) could not be read ({exception.Message}); it is left out.");
             }
         }
     }
@@ -138,7 +242,7 @@ public static class L5xFile
             new XElement("Tasks", new XElement("Task",
                 new XAttribute("Name", "MainTask"),
                 new XAttribute("Type", "CONTINUOUS"),
-                new XElement("ScheduledPrograms", controller.Programs.Select(program =>
+                new XElement("ScheduledPrograms", controller.Programs.Where(program => program.Scheduled).Select(program =>
                     new XElement("ScheduledProgram", new XAttribute("Name", program.Name)))))));
         var root = new XElement("RSLogix5000Content",
             new XAttribute("SchemaRevision", "1.0"),
@@ -164,7 +268,14 @@ public static class L5xFile
             string.IsNullOrEmpty(rung.Comment) ? null : new XElement("Comment", new XCData(rung.Comment)),
             new XElement("Text", new XCData(rung.Text))))));
 
-    private static IEnumerable<XElement> WriteTags(TagScope scope) => scope.Tags
+    private static IEnumerable<XElement> WriteTags(TagScope scope) => scope.Aliases
+        .Select(alias => new XElement("Tag",
+            new XAttribute("Name", alias.Key),
+            new XAttribute("TagType", "Alias"),
+            new XAttribute("AliasFor", alias.Value)))
+        .Concat(WriteBaseTags(scope));
+
+    private static IEnumerable<XElement> WriteBaseTags(TagScope scope) => scope.Tags
         .Where(tag => Tag.IsValidName(tag.Name))
         .Select(tag => new XElement("Tag",
             new XAttribute("Name", tag.Name),

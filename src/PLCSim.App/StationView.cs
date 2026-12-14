@@ -83,13 +83,18 @@ public sealed class StationView : Control
 
     private double Scale => Math.Min(Bounds.Width / DesignWidth, Bounds.Height / DesignHeight);
 
+    /// <summary>Takes the space it is given; the drawing is scaled to fit and centered across it.</summary>
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = double.IsInfinity(availableSize.Width) ? DesignWidth * 0.75 : availableSize.Width;
-        return new Size(width, width * DesignHeight / DesignWidth);
+        double height = double.IsInfinity(availableSize.Height) ? width * DesignHeight / DesignWidth : availableSize.Height;
+        return new Size(width, height);
     }
 
-    private Point ToDesign(Point p) => new(p.X / Scale, p.Y / Scale);
+    /// <summary>The left edge of the drawing, which is centered when the view is wider than the drawing.</summary>
+    private double OffsetX => Math.Max(0, (Bounds.Width - DesignWidth * Scale) / 2);
+
+    private Point ToDesign(Point p) => new((p.X - OffsetX) / Scale, p.Y / Scale);
 
     private Hit? HitAt(Point design) =>
         hits.Where(h => h.Area.Contains(design)).OrderBy(h => h.Area.Width * h.Area.Height).FirstOrDefault();
@@ -255,7 +260,7 @@ public sealed class StationView : Control
         {
             return;
         }
-        using (context.PushTransform(Matrix.CreateScale(Scale, Scale)))
+        using (context.PushTransform(Matrix.CreateScale(Scale, Scale) * Matrix.CreateTranslation(OffsetX, 0)))
         {
             context.FillRectangle(FrameFill, new Rect(0, 0, DesignWidth, 262));
             DrawRelayPanel(new Rect(10, 10, 170, 240));

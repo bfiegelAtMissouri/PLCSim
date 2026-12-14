@@ -33,7 +33,9 @@ is not yet simulated or not yet checked.
   Delete (or Backspace) deletes the selection, Ctrl+R adds a rung, Ctrl+Z undoes, Ctrl+Y redoes (Cmd on a Mac).
 - Ladder logic is stored as Studio 5000's rung text (`[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);`), the same text
   Studio 5000's ASCII rung editor and L5X files use, and a selected rung can be edited as text too.
-- Projects open and save as L5X files (Studio 5000's XML export).
+- Projects open and save as L5X files (Studio 5000's XML export), including alias tags. A project exported from the
+  lab opens even when it holds things PLCSim cannot run yet (other routine languages, user-defined types, periodic
+  tasks); what was left out is listed when the file opens. The toolbar picks the program and routine to show.
 - The lab station, drawn below the ladder: the frame's panels (a DC relay with jacks, a pushbutton stand, the
   operator panel, the motor, the analog panel, and the controller bay with the controller's status and I/O LEDs) and
   the desk modules (a box of selector switches, pushbuttons, and lights, two LabVolt 3201-00 Push Buttons and Lights
@@ -63,6 +65,17 @@ dotnet test --project tests/PLCSim.Tests
 ```
 
 The build's version is the date and time of the build (YYYY.MMDD.HHMM).
+
+## Releases
+
+Releases are built by hand, so they use GitHub Actions minutes only when wanted: on GitHub, open Actions > Release >
+Run workflow. It runs the tests (unless turned off), builds self-contained zips for Windows, macOS (Apple silicon and
+Intel), and Linux with tools/make_release.sh, and publishes them as a release named for the date and time of the
+build (a pre-release unless that box is cleared). The same script builds the zips on any computer with the .NET SDK:
+
+```
+tools/make_release.sh 2026.1214.0830 out
+```
 
 ## License
 

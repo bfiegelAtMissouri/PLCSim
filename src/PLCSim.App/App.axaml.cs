@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 
 namespace PLCSim.App;
 
@@ -15,19 +16,27 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        var view = new MainView();
+        // An error on the user interface thread is reported in the window, and the app goes on, so the student's work
+        // is not lost.
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+        {
+            e.Handled = true;
+            view.ReportError(e.Exception, "in the user interface");
+        };
         switch (ApplicationLifetime)
         {
             case IClassicDesktopStyleApplicationLifetime desktop:
                 desktop.MainWindow = new Window
                 {
-                    Title = "PLCSim",
-                    Width = 1400,
-                    Height = 860,
-                    Content = new MainView(),
+                    Title = $"PLCSim {MainView.Version}",
+                    Width = 1440,
+                    Height = 940,
+                    Content = view,
                 };
                 break;
             case ISingleViewApplicationLifetime singleView:
-                singleView.MainView = new MainView();
+                singleView.MainView = view;
                 break;
         }
         base.OnFrameworkInitializationCompleted();

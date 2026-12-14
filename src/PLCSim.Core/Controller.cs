@@ -28,6 +28,9 @@ public sealed class Program(string name)
 
     public string MainRoutineName { get; set; } = "MainRoutine";
 
+    /// <summary>Whether a task runs the program. A program that no task schedules is kept but does not run.</summary>
+    public bool Scheduled { get; set; } = true;
+
     public Routine? MainRoutine =>
         Routines.FirstOrDefault(routine => string.Equals(routine.Name, MainRoutineName, StringComparison.OrdinalIgnoreCase));
 }
@@ -340,7 +343,7 @@ public sealed class Controller
             foreach (var program in Programs)
             {
                 Context.Program = program;
-                if (program.MainRoutine is { } routine)
+                if (program.Scheduled && program.MainRoutine is { } routine)
                 {
                     RunRoutine(program, routine);
                 }
