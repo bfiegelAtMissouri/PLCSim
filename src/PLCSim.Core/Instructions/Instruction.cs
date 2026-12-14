@@ -23,6 +23,12 @@ public enum OperandKind
 
     /// <summary>An immediate value only (a timer's preset and accumulated values in the rung).</summary>
     Immediate,
+
+    /// <summary>An integer: an immediate integer or a SINT, INT, or DINT tag (MEQ's operands).</summary>
+    Integer,
+
+    /// <summary>An expression of tags, immediate values, and operators (CPT and CMP).</summary>
+    Expression,
 }
 
 /// <summary>

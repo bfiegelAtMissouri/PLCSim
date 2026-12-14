@@ -30,6 +30,16 @@ internal static class Verifier
                 operands[i] = Operand.Parse("0");
                 continue;
             }
+            if (OperandKind.Expression == kinds[i])
+            {
+                string? problem = CheckExpression(element, definition, text, program, controller);
+                if (null != problem)
+                {
+                    return $"{element.Mnemonic} expression ({text}): {problem}";
+                }
+                operands[i] = Operand.Parse("0");
+                continue;
+            }
             Operand operand;
             try
             {
@@ -51,12 +61,40 @@ internal static class Verifier
         return null;
     }
 
+    private static string? CheckExpression(InstructionElement element, Instruction definition, string text, TagScope program,
+        TagScope controller)
+    {
+        Expression expression;
+        try
+        {
+            expression = Expression.Parse(text, definition is Cmp);
+        }
+        catch (OperandException exception)
+        {
+            return exception.Message;
+        }
+        foreach (var operand in expression.Operands)
+        {
+            string? error = CheckKind(definition, OperandKind.Source, operand, program, controller);
+            if (null != error)
+            {
+                return $"{operand.Text} {error}";
+            }
+        }
+        element.Expression = expression;
+        return null;
+    }
+
     private static string? CheckKind(Instruction definition, OperandKind kind, Operand operand, TagScope program,
         TagScope controller)
     {
         if (OperandKind.Immediate == kind)
         {
             return operand.IsConstant ? null : "must be a number";
+        }
+        if (OperandKind.Integer == kind && operand.IsConstant)
+        {
+            return operand.IsRealConstant ? "must be an integer, not a REAL value" : null;
         }
         if (operand.IsConstant)
         {
@@ -84,6 +122,10 @@ internal static class Verifier
                     || ("RES" == definition.Mnemonic && (structure == StructType.Timer || structure == StructType.Counter)))
                 ? null
                 : $"must be a {definition.StructureType?.Name ?? "TIMER or COUNTER"}, not a {place.Type}",
+            OperandKind.Integer => place.Type is AtomicType { Kind: AtomicKind.Sint or AtomicKind.Int or AtomicKind.Dint }
+                && !place.IsBoolean
+                ? null
+                : $"must be a SINT, INT, or DINT, not a {place.Type}",
             OperandKind.Source or OperandKind.Destination =>
                 place.IsBoolean || place.Type is AtomicType ? null : $"must be a number, not a {place.Type}",
             _ => null,

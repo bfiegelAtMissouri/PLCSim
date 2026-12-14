@@ -132,6 +132,8 @@ public sealed class OperandEditor
         OperandKind.Structure => "RES" == definition?.Mnemonic ? "a TIMER or COUNTER tag" : $"a {definition?.StructureType?.Name} tag",
         OperandKind.Source => "a number or a numeric tag",
         OperandKind.Destination => "a numeric tag",
+        OperandKind.Integer => "an integer or a SINT, INT, or DINT tag",
+        OperandKind.Expression => "an expression, such as (Speed * 2) + Offset",
         _ => "a number",
     };
 

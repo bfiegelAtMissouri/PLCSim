@@ -1,0 +1,483 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Globalization;
+using PLCSim.Core.Data;
+
+namespace PLCSim.Core.Instructions;
+
+/// <summary>
+/// An expression in a CPT or CMP instruction, such as <c>(Speed * 2) + Offset</c> or <c>Level &gt;= 50</c>. The
+/// operators, functions, and order of operation are those of the Logix 5000 General Instructions reference
+/// (1756-RM003, CPT and CMP): parentheses first, then functions (ABS, ACS, ASN, ATN, COS, DEG, LN, LOG, RAD, SIN, SQR,
+/// TAN, TRN, also under their version 36 names ACOS, ASIN, ATAN, SQRT, TRUNC), then <c>**</c>, then negation and NOT,
+/// then <c>*</c>, <c>/</c>, and MOD, then <c>+</c> and <c>-</c>, then AND, XOR, and OR. Operations of equal order are
+/// performed from left to right. Comparisons (<c>=</c>, <c>&lt;&gt;</c>, <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>,
+/// <c>&gt;=</c>) are allowed in CMP only; where they fall in the order is in GAPS.md.
+/// </summary>
+public sealed class Expression
+{
+    private static readonly HashSet<string> RealFunctions = ["ACS", "ACOS", "ASN", "ASIN", "ATN", "ATAN", "COS", "LN", "LOG", "SIN", "TAN"];
+
+    private static readonly HashSet<string> Functions =
+    [
+        "ABS", "ACS", "ACOS", "ASN", "ASIN", "ATN", "ATAN", "COS", "DEG", "LN", "LOG", "RAD", "SIN", "SQR", "SQRT", "TAN",
+        "TRN", "TRUNC",
+    ];
+
+    private static readonly HashSet<string> NotSimulated = ["FRD", "TOD", "BCD_TO", "TO_BCD"];
+
+    private readonly Node root;
+    private readonly bool usesRealFunction;
+
+    private Expression(string text, Node root, List<Operand> operands)
+    {
+        Text = text;
+        this.root = root;
+        Operands = operands;
+        usesRealFunction = Walk(root).Any(node => node is Call call && RealFunctions.Contains(call.Name));
+    }
+
+    public string Text { get; }
+
+    /// <summary>The tags and immediate values in the expression, left to right.</summary>
+    public IReadOnlyList<Operand> Operands { get; }
+
+    /// <summary>True when the expression holds a comparison (at its top level), so it gives a true or false value.</summary>
+    public bool IsComparison => root is Binary { Operator: "=" or "<>" or "<" or "<=" or ">" or ">=" };
+
+    /// <summary>Parses an expression. Comparisons are accepted only when <paramref name="allowComparisons"/> is
+    /// true (CMP).</summary>
+    public static Expression Parse(string text, bool allowComparisons)
+    {
+        var parser = new Parser(text, allowComparisons);
+        var node = parser.ParseAll();
+        return new Expression(text.Trim(), node, parser.Operands);
+    }
+
+    /// <summary>
+    /// Evaluates the expression. As the reference's data conversion rules say, when any operand is a REAL every
+    /// operand converts to REAL; otherwise the expression is computed with DINT values. Functions that only give REAL
+    /// results (the trigonometric functions, LN, and LOG) also make the expression REAL. An integer result outside the
+    /// DINT range, a division by zero, or a REAL result that is not a number sets the overflow status after the result
+    /// is stored (<paramref name="overflow"/> receives the reason).
+    /// </summary>
+    public Number Evaluate(ScanContext context, out string? overflow)
+    {
+        bool real = usesRealFunction;
+        var values = new Dictionary<Operand, Number>(ReferenceEqualityComparer.Instance);
+        foreach (var operand in Operands)
+        {
+            var value = context.GetNumber(operand);
+            values[operand] = value;
+            real |= value.IsReal;
+        }
+        var evaluator = new Evaluator(values);
+        if (real)
+        {
+            double result = evaluator.Real(root);
+            overflow = evaluator.Problem ?? (double.IsFinite(result) ? null : $"{Text} has no finite value");
+            return Number.FromReal(result);
+        }
+        long integer = evaluator.Integer(root);
+        overflow = evaluator.Problem;
+        return Number.FromInteger(integer);
+    }
+
+    private static IEnumerable<Node> Walk(Node node)
+    {
+        yield return node;
+        var children = node switch
+        {
+            Unary unary => [unary.Argument],
+            Call call => [call.Argument],
+            Binary binary => [binary.Left, binary.Right],
+            _ => Array.Empty<Node>(),
+        };
+        foreach (var child in children.SelectMany(Walk))
+        {
+            yield return child;
+        }
+    }
+
+    private abstract record Node;
+
+    private sealed record Value(Operand Operand) : Node;
+
+    private sealed record Unary(string Operator, Node Argument) : Node;
+
+    private sealed record Call(string Name, Node Argument) : Node;
+
+    private sealed record Binary(string Operator, Node Left, Node Right) : Node;
+
+    private sealed class Parser(string text, bool allowComparisons)
+    {
+        private readonly List<string> tokens = Tokenize(text);
+        private int position;
+
+        public List<Operand> Operands { get; } = [];
+
+        public Node ParseAll()
+        {
+            if (0 == tokens.Count)
+            {
+                throw new OperandException("The expression is empty.");
+            }
+            var node = Or();
+            if (position < tokens.Count)
+            {
+                throw new OperandException($"Unexpected \"{tokens[position]}\" in the expression.");
+            }
+            return node;
+        }
+
+        private string? Peek => position < tokens.Count ? tokens[position] : null;
+
+        private bool Accept(string token)
+        {
+            if (null != Peek && string.Equals(Peek, token, StringComparison.OrdinalIgnoreCase))
+            {
+                ++position;
+                return true;
+            }
+            return false;
+        }
+
+        private Node Or() => LeftToRight(Xor, "OR");
+
+        private Node Xor() => LeftToRight(And, "XOR");
+
+        private Node And() => LeftToRight(Comparison, "AND");
+
+        private Node Comparison()
+        {
+            var node = Additive();
+            while (Peek is "=" or "<>" or "<" or "<=" or ">" or ">=")
+            {
+                if (!allowComparisons)
+                {
+                    throw new OperandException($"A comparison ({Peek}) is allowed in CMP, not in CPT.");
+                }
+                string op = tokens[position++];
+                node = new Binary(op, node, Additive());
+            }
+            return node;
+        }
+
+        private Node Additive() => LeftToRight(Multiplicative, "+", "-");
+
+        private Node Multiplicative() => LeftToRight(Negation, "*", "/", "MOD");
+
+        private Node Negation()
+        {
+            if (Accept("-"))
+            {
+                return new Unary("-", Negation());
+            }
+            if (Accept("NOT"))
+            {
+                return new Unary("NOT", Negation());
+            }
+            return Power();
+        }
+
+        private Node Power()
+        {
+            var node = Primary();
+            while (Accept("**"))
+            {
+                node = new Binary("**", node, Primary());
+            }
+            return node;
+        }
+
+        private Node Primary()
+        {
+            string token = Peek ?? throw new OperandException("The expression ends where a value is expected.");
+            if ("(" == token)
+            {
+                ++position;
+                var inner = Or();
+                Expect(")");
+                return inner;
+            }
+            string upper = token.ToUpperInvariant();
+            if (NotSimulated.Contains(upper))
+            {
+                throw new OperandException($"The {upper} function is not simulated yet.");
+            }
+            if (Functions.Contains(upper))
+            {
+                ++position;
+                Expect("(");
+                var argument = Or();
+                Expect(")");
+                return new Call(upper, argument);
+            }
+            if (token is "+" or "-" or "*" or "/" or "**" or ")" or "=" or "<>" or "<" or "<=" or ">" or ">="
+                || upper is "MOD" or "AND" or "OR" or "XOR" or "NOT")
+            {
+                throw new OperandException($"A value is expected before \"{token}\" in the expression.");
+            }
+            ++position;
+            var operand = Operand.Parse(token);
+            Operands.Add(operand);
+            return new Value(operand);
+        }
+
+        private Node LeftToRight(Func<Node> next, params string[] operators)
+        {
+            var node = next();
+            while (true)
+            {
+                string? op = operators.FirstOrDefault(Accept);
+                if (null == op)
+                {
+                    return node;
+                }
+                node = new Binary(op, node, next());
+            }
+        }
+
+        private void Expect(string token)
+        {
+            if (!Accept(token))
+            {
+                throw new OperandException($"\"{token}\" is missing in the expression.");
+            }
+        }
+
+        private static List<string> Tokenize(string text)
+        {
+            var tokens = new List<string>();
+            int i = 0;
+            while (i < text.Length)
+            {
+                char c = text[i];
+                if (char.IsWhiteSpace(c))
+                {
+                    ++i;
+                    continue;
+                }
+                int start = i;
+                if (char.IsAsciiDigit(c) || ('.' == c && i + 1 < text.Length && char.IsAsciiDigit(text[i + 1])))
+                {
+                    // A number: decimal, REAL with exponent, or radix (16#FF).
+                    while (i < text.Length && (char.IsAsciiLetterOrDigit(text[i]) || text[i] is '.' or '_' or '#'))
+                    {
+                        if (text[i] is 'e' or 'E' && i + 1 < text.Length && text[i + 1] is '+' or '-'
+                            && !text[start..i].Contains('#', StringComparison.Ordinal))
+                        {
+                            i += 2;
+                            continue;
+                        }
+                        ++i;
+                    }
+                }
+                else if (char.IsAsciiLetter(c) || '_' == c)
+                {
+                    // A name: a tag reference with members, bits, indexes, and module colons, or a keyword.
+                    while (i < text.Length && (char.IsAsciiLetterOrDigit(text[i]) || text[i] is '_' or ':' or '.' or '['))
+                    {
+                        if ('[' == text[i])
+                        {
+                            int depth = 0;
+                            do
+                            {
+                                depth += '[' == text[i] ? 1 : ']' == text[i] ? -1 : 0;
+                                ++i;
+                            }
+                            while (i < text.Length && depth > 0);
+                            continue;
+                        }
+                        ++i;
+                    }
+                }
+                else if (text[i..].StartsWith("**", StringComparison.Ordinal) || text[i..].StartsWith("<>", StringComparison.Ordinal)
+                    || text[i..].StartsWith("<=", StringComparison.Ordinal) || text[i..].StartsWith(">=", StringComparison.Ordinal))
+                {
+                    i += 2;
+                }
+                else if ("+-*/()=<>".Contains(c, StringComparison.Ordinal))
+                {
+                    ++i;
+                }
+                else
+                {
+                    throw new OperandException($"\"{c}\" is not allowed in an expression.");
+                }
+                tokens.Add(text[start..i]);
+            }
+            return tokens;
+        }
+    }
+
+    private sealed class Evaluator(Dictionary<Operand, Number> values)
+    {
+        /// <summary>The first overflow or division by zero met, for the overflow status.</summary>
+        public string? Problem { get; private set; }
+
+        private void Report(string problem) => Problem ??= problem;
+
+        public long Integer(Node node)
+        {
+            switch (node)
+            {
+                case Value value:
+                    // Immediate values are 32 bits (16#FFFF_FFFF is -1).
+                    return unchecked((int)values[value.Operand].Integer);
+                case Unary { Operator: "-" } unary:
+                    return Wrap(-Integer(unary.Argument), "negation");
+                case Unary unary:
+                    return ~(int)Integer(unary.Argument);
+                case Call call:
+                    long argument = Integer(call.Argument);
+                    return call.Name switch
+                    {
+                        "ABS" => Wrap(Math.Abs(argument), "ABS"),
+                        "SQR" or "SQRT" => (long)Math.Sqrt(Math.Abs((double)argument)),
+                        "DEG" => (long)(argument * 180.0 / Math.PI),
+                        "RAD" => (long)(argument * Math.PI / 180.0),
+                        _ => argument, // TRN and TRUNC of an integer
+                    };
+                case Binary binary:
+                    long a = Integer(binary.Left);
+                    long b = Integer(binary.Right);
+                    switch (binary.Operator)
+                    {
+                        case "+": return Wrap(a + b, "+");
+                        case "-": return Wrap(a - b, "-");
+                        case "*": return Wrap(a * b, "*");
+                        case "/" or "MOD" when 0 == b:
+                            Report($"division by 0 ({binary.Operator})");
+                            return a;
+                        case "/": return Wrap(a / b, "/");
+                        case "MOD": return a % b;
+                        case "**": return Wrap(IntegerPower(a, b), "**");
+                        case "AND": return (int)a & (int)b;
+                        case "OR": return (int)a | (int)b;
+                        case "XOR": return (int)a ^ (int)b;
+                        default: return Compare(binary.Operator, a, b) ? 1 : 0;
+                    }
+                default:
+                    throw new InvalidOperationException();
+            }
+        }
+
+        public double Real(Node node)
+        {
+            switch (node)
+            {
+                case Value value:
+                    return values[value.Operand].AsReal;
+                case Unary { Operator: "-" } unary:
+                    return -Real(unary.Argument);
+                case Unary unary:
+                    return ~ToDint(Real(unary.Argument));
+                case Call call:
+                    double x = Real(call.Argument);
+                    double result = call.Name switch
+                    {
+                        "ABS" => Math.Abs(x),
+                        "ACS" or "ACOS" => Math.Acos(x),
+                        "ASN" or "ASIN" => Math.Asin(x),
+                        "ATN" or "ATAN" => Math.Atan(x),
+                        "COS" => Math.Cos(x),
+                        "DEG" => x * 180.0 / Math.PI,
+                        "LN" => x > 0 ? Math.Log(x) : double.NaN,
+                        "LOG" => x > 0 ? Math.Log10(x) : double.NaN,
+                        "RAD" => x * Math.PI / 180.0,
+                        "SIN" => Math.Sin(x),
+                        "SQR" or "SQRT" => Math.Sqrt(Math.Abs(x)),
+                        "TAN" => Math.Tan(x),
+                        _ => Math.Truncate(x), // TRN and TRUNC
+                    };
+                    if (double.IsNaN(result))
+                    {
+                        Report($"{call.Name}({x.ToString(CultureInfo.InvariantCulture)}) has no value");
+                    }
+                    return result;
+                case Binary binary:
+                    double a = Real(binary.Left);
+                    double b = Real(binary.Right);
+                    switch (binary.Operator)
+                    {
+                        case "+": return a + b;
+                        case "-": return a - b;
+                        case "*": return a * b;
+                        case "/" or "MOD" when 0 == b:
+                            Report($"division by 0 ({binary.Operator})");
+                            return "/" == binary.Operator ? a / b : double.NaN;
+                        case "/": return a / b;
+                        case "MOD": return a - Math.Truncate(a / b) * b;
+                        case "**":
+                            double power = RealPower(a, b);
+                            if (double.IsNaN(power))
+                            {
+                                Report("a negative number raised to a fractional power");
+                            }
+                            return power;
+                        case "AND": return ToDint(a) & ToDint(b);
+                        case "OR": return ToDint(a) | ToDint(b);
+                        case "XOR": return ToDint(a) ^ ToDint(b);
+                        default: return Compare(binary.Operator, a, b) ? 1 : 0;
+                    }
+                default:
+                    throw new InvalidOperationException();
+            }
+        }
+
+        private long Wrap(long value, string what)
+        {
+            int wrapped = unchecked((int)value);
+            if (wrapped != value)
+            {
+                Report($"{what} gives {value}, outside the DINT range");
+            }
+            return wrapped;
+        }
+
+        private static int ToDint(double value) => unchecked((int)(long)Math.Round(value, MidpointRounding.ToEven));
+
+        private static bool Compare<T>(string op, T a, T b) where T : IComparable<T> => op switch
+        {
+            "=" => 0 == a.CompareTo(b),
+            "<>" => 0 != a.CompareTo(b),
+            "<" => a.CompareTo(b) < 0,
+            "<=" => a.CompareTo(b) <= 0,
+            ">" => a.CompareTo(b) > 0,
+            _ => a.CompareTo(b) >= 0,
+        };
+    }
+
+    /// <summary>X to the power Y with integers, as XPY describes it: X**0 is 1 and 0**Y is 0. A negative exponent
+    /// truncates the fractional result toward zero (see GAPS.md).</summary>
+    internal static long IntegerPower(long x, long y)
+    {
+        if (0 == y)
+        {
+            return 1;
+        }
+        if (0 == x)
+        {
+            return 0;
+        }
+        double result = Math.Truncate(Math.Pow(x, y));
+        return result is >= long.MinValue and <= long.MaxValue ? (long)result : long.MaxValue;
+    }
+
+    /// <summary>X to the power Y with REAL values: X**0 is 1, 0**Y is 0, and a negative X with a fractional Y has no
+    /// value (NaN), which the caller reports as a minor fault.</summary>
+    internal static double RealPower(double x, double y)
+    {
+        if (0 == y)
+        {
+            return 1;
+        }
+        if (0 == x)
+        {
+            return 0;
+        }
+        return x < 0 && y != Math.Truncate(y) ? double.NaN : Math.Pow(x, y);
+    }
+}

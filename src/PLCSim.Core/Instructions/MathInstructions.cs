@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using PLCSim.Core.Data;
 using PLCSim.Core.Ladder;
 
 namespace PLCSim.Core.Instructions;
 
-/// <summary>A comparison of two sources (EQU, NEQ, LES, LEQ, GRT, GEQ). Mixed REAL and integer operands compare as
-/// REAL values.</summary>
+/// <summary>A comparison of two sources (EQ, NE, LT, LE, GT, GE; EQU, NEQ, LES, LEQ, GRT, and GEQ before Logix
+/// Designer version 36). Mixed REAL and integer operands compare as REAL values.</summary>
 public sealed class Compare(string mnemonic, string title, Func<double, double, bool> test) : Instruction
 {
     public override string Mnemonic => mnemonic;
@@ -30,13 +31,13 @@ public sealed class Compare(string mnemonic, string title, Func<double, double, 
 }
 
 /// <summary>
-/// LIM (Low Limit, Test, High Limit): when Low ≤ High, true while Low ≤ Test ≤ High; when Low &gt; High, true while
+/// LIMIT (LIM before version 36) (Low Limit, Test, High Limit): when Low ≤ High, true while Low ≤ Test ≤ High; when Low &gt; High, true while
 /// Test ≥ Low or Test ≤ High (outside the band).
 /// </summary>
 public sealed class Lim : Instruction
 {
-    public override string Mnemonic => "LIM";
-    public override string Title => "Limit";
+    public override string Mnemonic => "LIMIT";
+    public override string Title => "Limit Test";
     public override OperandKind[] Operands => [OperandKind.Source, OperandKind.Source, OperandKind.Source];
 
     public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
@@ -52,10 +53,10 @@ public sealed class Lim : Instruction
     }
 }
 
-/// <summary>MOV (Source, Dest): copies Source to Dest when the rung is true.</summary>
+/// <summary>MOVE (MOV before version 36) (Source, Dest): copies Source to Dest when the rung is true.</summary>
 public sealed class Mov : Instruction
 {
-    public override string Mnemonic => "MOV";
+    public override string Mnemonic => "MOVE";
     public override string Title => "Move";
     public override OperandKind[] Operands => [OperandKind.Source, OperandKind.Destination];
     public override bool IsOutput => true;
@@ -89,12 +90,18 @@ public sealed class Clr : Instruction
 }
 
 /// <summary>
-/// A two-source arithmetic instruction (ADD, SUB, MUL, DIV) with Source A, Source B, and Dest. Integer sources are
-/// computed as DINTs: a result outside the DINT range wraps and sets the overflow status. Any REAL source makes the
-/// computation REAL.
+/// A two-source arithmetic instruction (ADD, SUB, MUL, DIV, MOD) with Source A, Source B, and Dest. Integer sources
+/// are computed as DINTs: a result outside the DINT range wraps and sets the overflow status. Any REAL source makes the
+/// computation REAL. DIV into a REAL destination computes a REAL quotient even from integer sources, as the reference's
+/// DIV example shows (an integer destination truncates).
 /// </summary>
-public sealed class Arithmetic(string mnemonic, string title, Func<long, long, long?> integer, Func<double, double, double> real)
-    : Instruction
+/// <remarks>
+/// A divisor of zero (DIV and MOD) is a minor fault, type 4, code 4. With all-integer operands the destination is set
+/// to Source A; with a REAL operand the REAL result is infinite, which a REAL destination holds and an integer
+/// destination receives as -1 (positive) or 0 (negative), as 1756-RM003 tabulates.
+/// </remarks>
+public sealed class Arithmetic(string mnemonic, string title, Func<long, long, long?> integer, Func<double, double, double> real,
+    bool realIntoRealDest = false) : Instruction
 {
     public override string Mnemonic => mnemonic;
     public override string Title => title;
@@ -110,7 +117,7 @@ public sealed class Arithmetic(string mnemonic, string title, Func<long, long, l
         var a = context.GetNumber(element.Operands[0]);
         var b = context.GetNumber(element.Operands[1]);
         var dest = element.Operands[2];
-        if (a.IsReal || b.IsReal)
+        if (a.IsReal || b.IsReal || (realIntoRealDest && context.Resolve(dest).IsReal))
         {
             context.Store(dest, Number.FromReal(real(a.AsReal, b.AsReal)));
             return true;
@@ -118,19 +125,25 @@ public sealed class Arithmetic(string mnemonic, string title, Func<long, long, l
         long? result = integer(a.Integer, b.Integer);
         if (null == result)
         {
-            // Integer division by zero: minor fault, with Dest set as GAPS.md describes.
-            context.Store(dest, Number.FromInteger(-1));
+            // Integer division by zero: minor fault, and Dest is set to Source A.
+            context.Store(dest, a);
             context.Overflow($"{element.Operands[1].Text} is 0 in {Mnemonic}");
             return true;
         }
-        long wide = result.Value;
+        StoreDint(context, dest, result.Value, Mnemonic);
+        return true;
+    }
+
+    /// <summary>Stores an integer result computed as a DINT: a value outside the DINT range wraps and sets the
+    /// overflow status.</summary>
+    internal static void StoreDint(ScanContext context, Operand dest, long wide, string mnemonic)
+    {
         int wrapped = unchecked((int)wide);
         context.Store(dest, Number.FromInteger(wrapped));
         if (wrapped != wide)
         {
-            context.Overflow($"{Mnemonic} result {wide} is outside the DINT range");
+            context.Overflow($"{mnemonic} result {wide} is outside the DINT range");
         }
-        return true;
     }
 
     public static Arithmetic Add() => new("ADD", "Add", (a, b) => a + b, (a, b) => a + b);
@@ -140,27 +153,9 @@ public sealed class Arithmetic(string mnemonic, string title, Func<long, long, l
     public static Arithmetic Mul() => new("MUL", "Multiply", (a, b) => a * b, (a, b) => a * b);
 
     /// <summary>Integer division truncates toward zero.</summary>
-    public static Arithmetic Div() => new("DIV", "Divide", (a, b) => 0 == b ? null : a / b, (a, b) => a / b);
-}
+    public static Arithmetic Div() => new("DIV", "Divide", (a, b) => 0 == b ? null : a / b, (a, b) => a / b, realIntoRealDest: true);
 
-/// <summary>The instructions PLCSim knows, by mnemonic.</summary>
-public static class InstructionSet
-{
-    private static readonly Dictionary<string, Instruction> all = new Instruction[]
-    {
-        new Xic(), new Xio(), new Ote(), new Otl(), new Otu(), new Ons(), new Osr(), new Osf(), new Nop(), new Afi(),
-        new Ton(), new Tof(), new Rto(), new Ctu(), new Ctd(), new Res(),
-        new Compare("EQU", "Equal", (a, b) => a == b),
-        new Compare("NEQ", "Not Equal", (a, b) => a != b),
-        new Compare("LES", "Less Than", (a, b) => a < b),
-        new Compare("LEQ", "Less Than or Equal", (a, b) => a <= b),
-        new Compare("GRT", "Greater Than", (a, b) => a > b),
-        new Compare("GEQ", "Greater Than or Equal", (a, b) => a >= b),
-        new Lim(), new Mov(), new Clr(),
-        Arithmetic.Add(), Arithmetic.Sub(), Arithmetic.Mul(), Arithmetic.Div(),
-    }.ToDictionary(instruction => instruction.Mnemonic, StringComparer.OrdinalIgnoreCase);
-
-    public static Instruction? Find(string mnemonic) => all.GetValueOrDefault(mnemonic);
-
-    public static IEnumerable<Instruction> All => all.Values;
+    /// <summary>MOD: Dest = Source A - (TRN(Source A / Source B) * Source B), the remainder with the sign of Source A.</summary>
+    public static Arithmetic Mod() => new("MOD", "Modulo", (a, b) => 0 == b ? null : a % b,
+        (a, b) => 0 == b ? a / b : a - Math.Truncate(a / b) * b);
 }

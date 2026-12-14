@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+namespace PLCSim.Core.Instructions;
+
+/// <summary>The instructions PLCSim knows, by mnemonic.</summary>
+public static class InstructionSet
+{
+    private static readonly Dictionary<string, Instruction> all = new Instruction[]
+    {
+        new Xic(), new Xio(), new Ote(), new Otl(), new Otu(), new Ons(), new Osr(), new Osf(), new Nop(), new Afi(),
+        new Ton(), new Tof(), new Rto(), new Ctu(), new Ctd(), new Res(),
+        new Compare("EQ", "Equal", (a, b) => a == b),
+        new Compare("NE", "Not Equal", (a, b) => a != b),
+        new Compare("LT", "Less Than", (a, b) => a < b),
+        new Compare("LE", "Less Than or Equal", (a, b) => a <= b),
+        new Compare("GT", "Greater Than", (a, b) => a > b),
+        new Compare("GE", "Greater Than or Equal", (a, b) => a >= b),
+        new Lim(), new Meq(), new Cmp(), new Mov(), new Clr(),
+        Arithmetic.Add(), Arithmetic.Sub(), Arithmetic.Mul(), Arithmetic.Div(), Arithmetic.Mod(),
+        UnaryMath.Abs(), UnaryMath.Neg(), UnaryMath.Sqrt(), new Cpt(), new Expt(),
+    }.Concat(RealFunction.All()).ToDictionary(instruction => instruction.Mnemonic, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The mnemonics Logix Designer version 36 renamed to follow IEC 61131-3, old name to new name. Studio 5000 updates
+    /// them when it imports or converts a project, and PLCSim does the same when it reads a rung.
+    /// </summary>
+    private static readonly Dictionary<string, string> renamed = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ACS"] = "ACOS", ["ASN"] = "ASIN", ["ATN"] = "ATAN", ["TOD"] = "TO_BCD", ["FRD"] = "BCD_TO", ["EQU"] = "EQ",
+        ["GRT"] = "GT", ["GEQ"] = "GE", ["LEQ"] = "LE", ["LES"] = "LT", ["LIM"] = "LIMIT", ["MOV"] = "MOVE",
+        ["NEQ"] = "NE", ["SQR"] = "SQRT", ["TRN"] = "TRUNC", ["XPY"] = "EXPT",
+    };
+
+    /// <summary>The current (version 36 and later) mnemonic for one that was renamed; others are returned in upper
+    /// case.</summary>
+    public static string CurrentMnemonic(string mnemonic) =>
+        renamed.TryGetValue(mnemonic, out string? current) ? current : mnemonic.ToUpperInvariant();
+
+    public static Instruction? Find(string mnemonic) => all.GetValueOrDefault(CurrentMnemonic(mnemonic));
+
+    public static IEnumerable<Instruction> All => all.Values;
+}

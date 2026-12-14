@@ -19,9 +19,11 @@ public abstract class RungElement
 /// <summary>An instruction with its operands, such as XIC(Start) or TON(Timer1,1000,0).</summary>
 public sealed class InstructionElement : RungElement
 {
+    /// <summary>An instruction element. A mnemonic that Logix Designer version 36 renamed (EQU, MOV, SQR, and others)
+    /// is changed to its current name (EQ, MOVE, SQRT), as Studio 5000 changes it when it imports a project.</summary>
     public InstructionElement(string mnemonic, IEnumerable<string> operandTexts)
     {
-        Mnemonic = mnemonic.ToUpperInvariant();
+        Mnemonic = Instructions.InstructionSet.CurrentMnemonic(mnemonic);
         OperandTexts = [.. operandTexts];
     }
 
@@ -35,6 +37,9 @@ public sealed class InstructionElement : RungElement
 
     /// <summary>The instruction's behavior, filled in when the routine is verified.</summary>
     internal Instructions.Instruction? Definition { get; set; }
+
+    /// <summary>The parsed expression of a CPT or CMP instruction, filled in when the routine is verified.</summary>
+    internal Instructions.Expression? Expression { get; set; }
 }
 
 /// <summary>A branch: legs side by side, each a series of elements. Power leaves the branch when any leg passes it.</summary>

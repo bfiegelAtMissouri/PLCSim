@@ -45,7 +45,8 @@ public class ControllerTests
     [InlineData("XIC(Start)OTE(Motor);")]
     [InlineData("[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);")]
     [InlineData("XIC(A)[XIC(B)[XIC(C),XIO(D)],XIO(E)]TON(T1,1000,0);")]
-    [InlineData("MOV(16#FF,Value)ADD(Value,2.5,Result);")]
+    [InlineData("MOVE(16#FF,Value)ADD(Value,2.5,Result);")]
+    [InlineData("CPT(Result,(A + B) * SQRT(C))CMP(A > 2 AND B <> 0);")]
     public void RungTextRoundTrips(string text) => Assert.Equal(text, Rung.Parse(text).Text);
 
     [Fact]
@@ -236,7 +237,7 @@ public class ControllerTests
     [Fact]
     public void RealToIntegerRoundsHalfToEven()
     {
-        var c = Make(["MOV(2.5,A)MOV(3.5,B)MOV(-2.5,D);"], ("A", AtomicType.Dint), ("B", AtomicType.Dint), ("D", AtomicType.Dint));
+        var c = Make(["MOVE(2.5,A)MOVE(3.5,B)MOVE(-2.5,D);"], ("A", AtomicType.Dint), ("B", AtomicType.Dint), ("D", AtomicType.Dint));
         c.GoToRun();
         c.Scan();
         Assert.Equal(2, Int(c, "A"));
@@ -262,7 +263,7 @@ public class ControllerTests
         c.Tags.Add(new Tag("I", AtomicType.Dint));
         var program = new Core.Program("MainProgram");
         var routine = new Routine("MainRoutine");
-        routine.Rungs.Add(Rung.Parse("MOV(1,Values[I]);"));
+        routine.Rungs.Add(Rung.Parse("MOVE(1,Values[I]);"));
         program.Routines.Add(routine);
         c.Programs.Add(program);
         c.GoToRun();

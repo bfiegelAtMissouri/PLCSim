@@ -24,8 +24,12 @@ is not yet simulated or not yet checked.
   inputs always give the same results, so tests can check exact timing.
 - Tags: BOOL, SINT, INT, DINT, LINT, REAL, TIMER, and COUNTER, one-dimensional arrays (with tag indexes), bits of
   integers (`Word.3`), and members (`Timer1.DN`). Controller and program scope.
-- Instructions: XIC, XIO, OTE, OTL, OTU, ONS, OSR, OSF, NOP, AFI, TON, TOF, RTO, CTU, CTD, RES, EQU, NEQ, LES, LEQ,
-  GRT, GEQ, LIM, MOV, CLR, ADD, SUB, MUL, and DIV.
+- Instructions, under the names Logix Designer uses from version 36 on: bit (XIC, XIO, OTE, OTL, OTU, ONS, OSR,
+  OSF), timer and counter (TON, TOF, RTO, CTU, CTD, RES), compare (CMP, EQ, NE, LT, LE, GT, GE, LIMIT, MEQ), compute
+  and math (CPT, ADD, SUB, MUL, DIV, MOD, ABS, NEG, SQRT), advanced math (LOG, LN, EXPT), trigonometry (SIN, COS,
+  TAN, ASIN, ACOS, ATAN), MOVE, CLR, NOP, and AFI. CPT and CMP take expressions with Logix's operators, functions,
+  and order of operation. Rungs written with the earlier names (EQU, GRT, MOV, SQR, XPY, and the others) are read
+  under the new names, as Studio 5000 converts them.
 - A window laid out as Studio 5000 Logix Designer's: a Controller Organizer (tags, tasks, programs, routines, and the
   I/O configuration) at the left, the open routines and tag lists as tabs in the middle, a Toolbox at the right, the
   controller's status lights and mode at the top, and a status bar with the rung position at the bottom.

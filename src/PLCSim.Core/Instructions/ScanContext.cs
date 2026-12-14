@@ -60,20 +60,59 @@ public sealed class ScanContext
     }
 
     /// <summary>
+    /// The value of an integer operand as 32 bits, converted by zero-fill as MEQ converts SINT and INT tags (a SINT
+    /// holding -1 gives 16#0000_00FF). Immediate values are 32 bits.
+    /// </summary>
+    public long GetZeroFilled(Operand operand)
+    {
+        if (operand.IsConstant)
+        {
+            return (long)operand.Constant!.Value & 0xFFFF_FFFF;
+        }
+        var place = Resolve(operand);
+        long value = place.GetInteger();
+        if (place.IsBoolean)
+        {
+            return value;
+        }
+        return ((AtomicType)place.Type).Kind switch
+        {
+            AtomicKind.Sint => value & 0xFF,
+            AtomicKind.Int => value & 0xFFFF,
+            _ => value & 0xFFFF_FFFF,
+        };
+    }
+
+    /// <summary>
     /// Stores a result in a destination tag. A value outside the destination's range keeps only the bits that fit
     /// and sets the overflow status (S:V) with minor fault type 4, code 4. A REAL result stored in an integer is
-    /// rounded to the nearest integer, ties to the even integer.
+    /// rounded to the nearest integer, ties to the even integer. A REAL result too large for a REAL tag, or with no
+    /// value, also sets the overflow status.
     /// </summary>
     public void Store(Operand operand, Number value)
     {
         var place = Resolve(operand);
         if (place.IsReal)
         {
-            place.SetReal((float)value.AsReal);
-            SetArithmeticFlags(value.AsReal < 0, 0 == value.AsReal);
+            float single = (float)value.AsReal;
+            place.SetReal(single);
+            SetArithmeticFlags(single < 0, 0 == single);
+            if (!float.IsFinite(single))
+            {
+                Overflow($"{operand.Text} cannot hold {value}");
+            }
             return;
         }
         long integer;
+        if (value.IsReal && !double.IsFinite(value.AsReal))
+        {
+            // As DIV documents for a REAL division by zero into an integer: -1 for a positive result, 0 otherwise.
+            integer = double.IsPositiveInfinity(value.AsReal) ? -1 : 0;
+            place.SetInteger(integer);
+            SetArithmeticFlags(integer < 0, 0 == integer);
+            Overflow($"{operand.Text} cannot hold {value}");
+            return;
+        }
         if (value.IsReal)
         {
             double rounded = Math.Round(value.AsReal, MidpointRounding.ToEven);

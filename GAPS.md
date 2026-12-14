@@ -49,7 +49,9 @@ The station view draws the lab station from photos. These parts of it are placeh
 ## Instructions
 
 Each instruction follows the Logix 5000 instruction help (Studio 5000 Logix Designer online help and publication
-1756-RM003). These details are not yet confirmed and need the manual's flow charts or a measurement:
+1756-RM003). The compare, compute, advanced math, and trigonometry instructions follow the 2008 edition of 1756-RM003
+(RM003K); the current edition or the version 38 online help would show anything that has changed since. These details
+are not yet confirmed and need the manual's flow charts or a measurement:
 
 - TON and RTO: whether .ACC stops at the value it reached (PLCSim) or is limited to .PRE when the timer finishes.
 - Timers: PLCSim keeps the fraction of a millisecond left over at each execution, so timers do not lose time with
@@ -59,12 +61,30 @@ Each instruction follows the Logix 5000 instruction help (Studio 5000 Logix Desi
 - CTU and CTD: prescan sets .CU (.CD) so a true rung does not count on the first scan; .OV and .UN on wrapping.
 - ONS, OSR, and OSF prescan values of the storage and output bits.
 - REAL to integer conversion rounds to the nearest integer with ties to even.
-- DIV by zero with integer operands: PLCSim stores -1 and records an overflow minor fault. Check the destination's
-  value and the fault code.
+- DIV and MOD into a REAL destination: the reference's DIV example gives a REAL quotient from integer sources, and
+  PLCSim does this for DIV and SQRT; whether MOD, ADD, SUB, and MUL do the same is not stated.
+- CMP order of operation: the 2008 reference ranks comparisons above + and - (so A + B > C would compare B with C
+  first), while the version 37 help's CMP table has AND at seventh place, which suggests comparisons moved. PLCSim
+  evaluates + and - before comparisons and comparisons before AND. The version 38 help's CMP table would settle it.
+- CPT and CMP data types: PLCSim computes the whole expression as REAL when any operand is a REAL or a REAL-only
+  function (SIN, COS, TAN, ASN, ACS, ATN, LN, LOG) appears, and otherwise as DINT, wrapping each result to 32 bits and
+  setting S:V on overflow. Not confirmed: whether the type is chosen per operation instead, how AND, OR, XOR, and NOT
+  treat REAL values (PLCSim rounds them to DINT), what a division by zero inside an expression gives (PLCSim uses the
+  dividend, as DIV does), and how DEG and RAD round with integers (PLCSim truncates).
+- A source outside the valid range of LN or LOG (0 or less), ASIN or ACOS (outside -1 to 1), or SIN, COS, or TAN
+  (beyond 205887.4): the reference says only that the source must be in range (and for LN and LOG that S:V is set).
+  PLCSim sets S:V and leaves the destination unchanged. EXPT with a negative X and a fractional Y is a minor fault;
+  PLCSim also leaves the destination unchanged.
+- EXPT with integer operands: PLCSim computes with integers and truncates a fractional result (2 ** -1 gives 0), and
+  wraps a result outside the DINT range with S:V set.
+- ABS and NEG of -2147483648: PLCSim wraps (the result stays -2147483648) and sets S:V.
+- A REAL result with no finite value stored in an integer: the reference gives -1 for a positive result and 0 for a
+  negative one for DIV and MOD by zero; PLCSim applies this to every instruction, and stores 0 for 0.0 / 0.
 - ADD, SUB, MUL, DIV: whether integer results are computed as DINT and then stored (PLCSim) or in the destination's
   type, and the S:N, S:Z, S:V, and S:C flags after each.
-- Instructions not yet simulated: all others, including CPT, the bit shifts, file instructions (COP, FLL, FAL),
-  MSG, GSV/SSV, JSR/RET, JMP/LBL, MCR, PID, and the string instructions.
+- Instructions not yet simulated: all others, including SCP, TRUNC, TO_BCD and BCD_TO (also as the CPT functions TOD
+  and FRD), the bit shifts, file instructions (COP, FLL, FAL), MSG, GSV/SSV, JSR/RET, JMP/LBL, MCR, PID, and the string
+  instructions. CMP does not compare strings yet.
 
 ## Data
 
@@ -80,6 +100,9 @@ Each instruction follows the Logix 5000 instruction help (Studio 5000 Logix Desi
   languages, or periodic and event tasks; when a file has them, they are left out and listed. Saving writes only what
   PLCSim holds, so saving a project that opened with things left out loses them. Whether Studio 5000 imports an L5X
   file that PLCSim wrote has not been tried.
+- Rungs are saved with the instruction names of Logix Designer version 36 and later (EQ, MOVE, SQRT, EXPT, and the
+  others version 36 renamed). Studio 5000 version 35 or earlier would not recognize them; whether an earlier name in
+  a CPT or CMP expression (SQR, ACS) is still accepted in version 38 has not been checked.
 
 ## User interface
 
@@ -89,9 +112,8 @@ Each instruction follows the Logix 5000 instruction help (Studio 5000 Logix Desi
 - Online, PLCSim marks a contact as true from its bit, a coil from its bit, a box without status bits from its rung
   condition, and a timer or counter from its status bits. Compare these marks with Studio 5000 online for each
   instruction.
-- The Toolbox shows the names Studio 5000 Logix Designer 38 shows. In the lab's Toolbox the compare icons read EQ, GT,
-  GE, LT, LE, and NE; whether those are only shortened icons for EQU, GRT, GEQ, LES, LEQ, and NEQ, or other
-  instructions, needs a look at the Toolbox's tooltips or the instruction help in version 38.
+- A CPT or CMP expression too long for the instruction's box is cut off in the ladder view (the rung text editor shows
+  it whole); how Studio 5000 draws a long expression has not been compared.
 - The online bar's status lights are simulated: Controller OK goes red on a major fault; Energy Storage OK and I/O OK
   stay on. The mode reads Rem Run or Rem Prog because PLCSim changes mode from the software, which a real controller
   allows only with its keyswitch in REM; the keyswitch is not modeled.

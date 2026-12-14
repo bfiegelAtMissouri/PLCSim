@@ -23,6 +23,7 @@ public sealed class Toolbox : UserControl
     private static readonly (string Category, (string Key, string Name)[] Items)[] Categories =
     [
         ("Common", [("Rung", "Rung"), ("Branch", "Branch"), ("Leg", "Branch Level")]),
+        ("Advanced Math", [("LOG", "Log Base 10"), ("LN", "Natural Log"), ("EXPT", "X To Power Of Y")]),
         ("Bit",
         [
             ("XIO", "Examine Off"), ("XIC", "Examine On"), ("ONS", "One Shot"), ("OSF", "One Shot Falling"),
@@ -30,16 +31,26 @@ public sealed class Toolbox : UserControl
         ]),
         ("Compare",
         [
-            ("EQU", "Equal"), ("GRT", "Greater Than (A>B)"), ("GEQ", "Grtr Than or Eql (A>=B)"), ("LES", "Less Than (A<B)"),
-            ("LEQ", "Less Than or Eql (A<=B)"), ("LIM", "Limit Test (CIRC)"), ("NEQ", "Not Equal"),
+            ("CMP", "Compare"), ("EQ", "Equal"), ("GT", "Greater Than (A>B)"), ("GE", "Grtr Than or Eql (A>=B)"),
+            ("LT", "Less Than (A<B)"), ("LE", "Less Than or Eql (A<=B)"), ("LIMIT", "Limit Test (CIRC)"),
+            ("MEQ", "Mask Equal"), ("NE", "Not Equal"),
         ]),
-        ("Compute/Math", [("ADD", "Add"), ("DIV", "Divide"), ("MUL", "Multiply"), ("SUB", "Subtract")]),
-        ("Move/Logical", [("CLR", "Clear"), ("MOV", "Move")]),
+        ("Compute/Math",
+        [
+            ("ABS", "Absolute Value"), ("ADD", "Add"), ("CPT", "Compute"), ("DIV", "Divide"), ("MOD", "Modulo"),
+            ("MUL", "Multiply"), ("NEG", "Negate"), ("SQRT", "Square Root"), ("SUB", "Subtract"),
+        ]),
+        ("Move/Logical", [("CLR", "Clear"), ("MOVE", "Move")]),
         ("Program Control", [("AFI", "Always False"), ("NOP", "No Operation")]),
         ("Timer/Counter",
         [
             ("CTD", "Count Down"), ("CTU", "Count Up"), ("RES", "Reset"), ("RTO", "Retentive Timer On Delay"),
             ("TOF", "Timer Off Delay"), ("TON", "Timer On Delay"),
+        ]),
+        ("Trigonometry",
+        [
+            ("ACOS", "Arccosine"), ("ASIN", "Arcsine"), ("ATAN", "Arctangent"), ("COS", "Cosine"), ("SIN", "Sine"),
+            ("TAN", "Tangent"),
         ]),
     ];
 
