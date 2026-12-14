@@ -1,0 +1,60 @@
+# Builds PLCSim for Windows, macOS, and Linux and publishes the builds as a GitHub release. It runs only when started
+# by hand (Actions > Release > Run workflow), so that it uses Actions minutes only when a release is wanted. One Linux
+# runner builds all four (tools/make_release.sh). The tests run first unless turned off.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Mark the release as a pre-release
+        type: boolean
+        default: true
+      run_tests:
+        description: Run the test suite before publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Version from the date and time (UTC)
+        id: version
+        run: echo "version=$(date -u +%Y.%m%d.%H%M)" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        if: ${{ inputs.run_tests }}
+        run: dotnet test --project tests/PLCSim.Tests
+
+      - name: Build
+        run: tools/make_release.sh "${{ steps.version.outputs.version }}" out
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cat > notes.md <<NOTES
+          PLCSim $VERSION, built from ${GITHUB_SHA::7}. This is an early build for feedback: see GAPS.md for what is not simulated yet.
+
+          Download the zip for your computer, unzip it, and run PLCSim. Each build includes .NET, so nothing else needs to be installed.
+
+          - Windows: PLCSim-$VERSION-win-x64.zip, then PLCSim.exe. Windows SmartScreen may warn about an unrecognized app: choose More info, then Run anyway.
+          - Mac with Apple silicon (M1 and later): PLCSim-$VERSION-osx-arm64.zip. Intel Mac: PLCSim-$VERSION-osx-x64.zip. The app is not signed: the first time, Control-click PLCSim.app and choose Open; if macOS still refuses, open System Settings > Privacy & Security and choose Open Anyway.
+          - Linux: PLCSim-$VERSION-linux-x64.zip, then ./PLCSim.
+          NOTES
+          flags=()
+          if [ "${{ inputs.prerelease }}" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "v$VERSION" out/*.zip --target "$GITHUB_SHA" --title "PLCSim $VERSION" \
+            --notes-file notes.md --generate-notes "${flags[@]}"
