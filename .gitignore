@@ -5,3 +5,10 @@ out/
 .vs/
 .DS_Store
 publish/
+
+# Private context for Claude and the station photos: kept on the author's computer, never published.
+CLAUDE.local.md
+local/
+
+# Output of tools/Screenshot.
+screenshots/

@@ -1,0 +1,116 @@
+# PLCSim: notes for Claude
+
+Read this first, then `CLAUDE.local.md` when it exists (private context, not in git), `README.md` (what the app does), and `GAPS.md`
+(what is not simulated or not yet verified). The private file is imported here when it exists:
+
+@CLAUDE.local.md
+
+This file is committed to a public repository: keep it free of anything
+that names the university, the department, a course, or a person other than the author.
+
+## What PLCSim is
+
+A C# (.NET 10, Avalonia 11.3) simulator of an Allen-Bradley CompactLogix 1769-L16ER-BB1B controller and the lab
+trainer station wired to it, so students can write, run, and test ladder logic between lab sessions. It replaces
+Rockwell's paid emulation software, and students cannot install Studio 5000 on their own computers (licensing), so
+PLCSim's own editor is their only editor: it must be complete, not a viewer.
+
+## Principles (decided; do not revisit without asking)
+
+1. **Fidelity: documented behavior, exact.** Rockwell does not publish the controller's firmware or compiled program
+   format, so PLCSim models the controller as Rockwell documents it (Logix 5000 instruction help, 1756-RM003, 1756-PM
+   publications): the scan, asynchronous I/O updates at each module's RPI, data types and overflow, prescan, faults,
+   each instruction's behavior. Where documentation is silent, record the question in GAPS.md and ask for a measurement
+   on a real controller. Never fill a gap with a guess presented as fact.
+2. **Logix (Studio 5000), not Micro800.** The lab's controllers are CompactLogix 5370 L1 (1769-L16ER-BB1B) programmed in
+   Studio 5000 Logix Designer. Instructions follow Logix semantics (TIMER structures with .EN/.TT/.DN/.PRE/.ACC), not
+   IEC function blocks.
+3. **Both editing paths.** Students edit in PLCSim (graphical ladder editor modeled on Studio 5000's, plus rung text),
+   and projects open and save as L5X so work moves to and from Studio 5000 on the lab PCs.
+4. **Desktop and browser** builds from one shared Avalonia app project.
+5. **Public-ready repository:** MIT license, nothing naming the university or class anywhere, including history.
+   The station is described generically ("the lab station").
+6. **The whole Logix instruction set is the eventual goal.** Order of work comes from the labs (see Roadmap).
+7. **The station is modular hardware on a bench:** fixed frame panels plus desk modules, wired by students with
+   banana-jack patch leads. The GUI mirrors that, like placing modules on a board.
+
+## Conventions
+
+Code:
+- Name identifiers for their purpose, not their appearance (`PlayerOne`, not `Red`).
+- Constant first in comparisons: `null == x`, `ControllerMode.Run == mode`, `0 == count`.
+- Prefix increment and decrement when the result is unused: `++i`, never `i++`.
+- Every source file starts with `// SPDX-License-Identifier: MIT` and `// Copyright (c) 2026 Brian Fiegel.`
+- XML doc comments on public types and members say what the thing models and why, citing the Rockwell behavior.
+- Build version is automatic from the build's date and time (Directory.Build.props): `YYYY.MMDD.HHMM`.
+- Tests: xUnit v3 in tests/PLCSim.Tests. New behavior gets tests; instruction behavior gets tests named for the rule.
+
+Writing (README, GAPS.md, comments, UI text, commit messages):
+- American spelling. Precise, plain language; vague is better than slightly wrong.
+- Do not use em dashes in place of commas. Prefer "must" over "has to".
+- Do not leave change-history footprints (dates, "revised", who changed what) in docs or UI text.
+- Every gap, placeholder, or unverified assumption goes in GAPS.md, worded as what would close it.
+
+Git:
+- Commit only when asked. The human developer pushes; never push or force-push.
+- Never put session links (for example `Claude-Session:` URLs) or other session metadata in commit messages.
+- Suggest a one-line commit message in the style of the existing log when work is ready.
+- If a write to a protected location is refused, hand over the file and the commands rather than working around the
+  protection.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| src/PLCSim.Core/Data | `DataType` (atomic and structure types, TIMER and COUNTER layouts), `Tag` (byte-backed values, `DataRef` for a place in a tag, little-endian, bit access), `Operand` (parse and resolve tag references, arrays with tag indexes, bits, members, module tags like `Local:1:I.Data.0`, alias tags), `TagScope` |
+| src/PLCSim.Core/Ladder | `Rung` and elements (`InstructionElement`, `BranchElement` with legs), `RungText` (Studio 5000 neutral rung text parser and formatter), `LadderEdit` and `LadderCursor` (editing operations the GUI uses) |
+| src/PLCSim.Core/Instructions | `Instruction` base (Execute with rung-condition-in, Prescan), `ScanContext` (resolve, store with overflow and S:N/S:Z/S:V, faults, per-instruction hidden state), bit, timer/counter, compare and math instructions, `InstructionSet`, `Verifier` (Studio 5000-style verify) |
+| src/PLCSim.Core/Controller.cs | `Controller` (modes Program/Run/Faulted, prescan, continuous task, simulated microsecond clock with `Advance`, I/O module updates at RPI between scans, major/minor faults, status flags S:FS etc.), `Program` (Scheduled flag), `Routine` |
+| src/PLCSim.Core/ControllerModel.cs | `ControllerModel.L16ER` and its embedded modules |
+| src/PLCSim.Core/IO | `IoModule`, `DiscreteModule` (field bits to and from module tags; placeholder tag layout) |
+| src/PLCSim.Core/Station | 24 V circuit model: `Station` (parts, wires, patch leads, union-find nets, potentials +24/0/floating/short, iterate while relays change), parts (`Supply24`, `Switch`, `Light`, `Relay`, `InputTerminals`, `OutputTerminals`, `JackStrip`, `Fixture`), `LabStation` (the lab station preset with placeholder wiring) |
+| src/PLCSim.Core/L5X | `L5xFile` load (tolerant: skips unsupported items with warnings; aliases; task schedule) and save |
+| src/PLCSim.App | Avalonia UI: `MainView` (toolbar, routine picker, tag list, instruction palette, ladder, station, rung text editor, overlay for About and notes, error reporting), `LadderView` (drawing, hit-testing, live power flow), `OperandEditor` (popup with tag candidates and tag creation), `StationView` (draws the lab station, interaction, patch leads), `ExampleProject` |
+| src/PLCSim.Desktop, src/PLCSim.Browser | Hosts. Browser builds but has not been run; release AOT needs the wasm-tools workload |
+| tests/PLCSim.Tests | Controller, ladder edit, station, and L5X tests |
+| tools/make_release.sh | Self-contained zips for win-x64, osx-arm64, osx-x64 (app bundle), linux-x64 |
+| tools/Screenshot | Headless Avalonia harness that renders the window to PNG files for checking UI changes |
+| .github/workflows/release.yml | Hand-started release (Actions > Release > Run workflow): tests, build, pre-release |
+
+Execution model worth knowing before touching the core:
+- A rung runs every element in series even after the condition goes false (outputs on false rungs are written
+  false, timers reset). A branch gives each leg the condition at its start and passes on the OR of the legs. Empty legs
+  pass power through.
+- Timers keep a microsecond remainder per instruction (hidden state in `Controller.InstructionState`), so short scans
+  do not lose time. Whether the real controller does this is in GAPS.md.
+- Pseudo-operands (a timer's preset and accumulator in the rung) are copied into the tag only when entered in the
+  editor (`ApplyRungValues`, `ApplyInstructionValues`), not on every verify or run.
+- The GUI runs controller and station on the UI thread: each frame solves the station (inputs in), advances the
+  controller by real elapsed time (capped at 100 ms), solves again (outputs out).
+
+## Build, test, check the UI, release
+
+```
+dotnet build PLCSim.sln
+dotnet test --project tests/PLCSim.Tests
+dotnet run --project src/PLCSim.Desktop
+dotnet run --project tools/Screenshot -- /tmp/plcsim-shots   # renders PNGs of the window offscreen
+tools/make_release.sh 2026.1214.0830 out                     # the four release zips
+```
+
+Avalonia's build telemetry host may be unreachable in sandboxes; the resulting warnings are harmless. Use the
+Screenshot harness (and look at the PNGs) after any visual change: the app cannot otherwise be seen from a terminal.
+
+## Roadmap (in order unless the maintainer says otherwise)
+
+1. Analog path: SCP and CPT instructions; 1734-IE2V and 1734-OE2V modules with their real tag layout and scaling; the
+   Analog In knob driving an input channel and the 0 to 10 V meter following an output channel.
+2. Replace station placeholders with the real wiring once the wiring list arrives (see GAPS.md "Lab setup"); real
+   module tag names from an exported lab project.
+3. More instructions in the order the labs use them: JSR/SBR/RET, JMP/LBL, NEG/ABS/MOD, MVM/AND/OR/XOR/NOT,
+   BSL/BSR, COP/FLL, SQO/SQI, PID (motor speed), then the rest.
+4. Editor: drag to move and copy, cut/copy/paste of instructions and rungs, branch extension handles, outputs drawn
+   at the right rail, tag list editing (delete, describe, arrays, program scope, aliases), online editing.
+5. Save patch leads with a project; test a PLCSim-written L5X importing into Studio 5000.
+6. Possibly: Function Block Diagram editor and engine (if the course uses FBD), operator panel (PanelView 800)
+   simulation, scan-by-scan stepping for teaching.
