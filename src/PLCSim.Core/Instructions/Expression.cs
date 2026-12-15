@@ -9,8 +9,8 @@ namespace PLCSim.Core.Instructions;
 /// <summary>
 /// An expression in a CPT or CMP instruction, such as <c>(Speed * 2) + Offset</c> or <c>Level &gt;= 50</c>. The
 /// operators, functions, and order of operation are those of the Logix 5000 General Instructions reference
-/// (1756-RM003, CPT and CMP): parentheses first, then functions (ABS, ACS, ASN, ATN, COS, DEG, LN, LOG, RAD, SIN, SQR,
-/// TAN, TRN, also under their version 36 names ACOS, ASIN, ATAN, SQRT, TRUNC), then <c>**</c>, then negation and NOT,
+/// (1756-RM003, CPT and CMP): parentheses first, then functions (ABS, ACS, ASN, ATN, COS, DEG, FRD, LN, LOG, RAD, SIN,
+/// SQR, TAN, TOD, TRN, also under their version 36 names ACOS, ASIN, ATAN, BCD_TO, SQRT, TO_BCD, TRUNC), then <c>**</c>, then negation and NOT,
 /// then <c>*</c>, <c>/</c>, and MOD, then <c>+</c> and <c>-</c>, then AND, XOR, and OR. Operations of equal order are
 /// performed from left to right. Comparisons (<c>=</c>, <c>&lt;&gt;</c>, <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>,
 /// <c>&gt;=</c>) are allowed in CMP only; where they fall in the order is in GAPS.md.
@@ -22,10 +22,9 @@ public sealed class Expression
     private static readonly HashSet<string> Functions =
     [
         "ABS", "ACS", "ACOS", "ASN", "ASIN", "ATN", "ATAN", "COS", "DEG", "LN", "LOG", "RAD", "SIN", "SQR", "SQRT", "TAN",
-        "TRN", "TRUNC",
+        "TRN", "TRUNC", "FRD", "TOD", "BCD_TO", "TO_BCD",
     ];
 
-    private static readonly HashSet<string> NotSimulated = ["FRD", "TOD", "BCD_TO", "TO_BCD"];
 
     private readonly Node root;
     private readonly bool usesRealFunction;
@@ -202,10 +201,6 @@ public sealed class Expression
                 return inner;
             }
             string upper = token.ToUpperInvariant();
-            if (NotSimulated.Contains(upper))
-            {
-                throw new OperandException($"The {upper} function is not simulated yet.");
-            }
             if (Functions.Contains(upper))
             {
                 ++position;
@@ -319,6 +314,18 @@ public sealed class Expression
 
         private void Report(string problem) => Problem ??= problem;
 
+        /// <summary>TOD in an expression: as the TO_BCD instruction, a value outside 0 to 99,999,999 is an overflow
+        /// (PLCSim gives 0 for it).</summary>
+        private long BcdOf(long value)
+        {
+            if (value is < 0 or > Bcd.Largest)
+            {
+                Report($"TOD({value.ToString(CultureInfo.InvariantCulture)}) is outside 0 to 99,999,999");
+                return 0;
+            }
+            return Bcd.From(value);
+        }
+
         public long Integer(Node node)
         {
             switch (node)
@@ -338,6 +345,8 @@ public sealed class Expression
                         "SQR" or "SQRT" => (long)Math.Sqrt(Math.Abs((double)argument)),
                         "DEG" => (long)(argument * 180.0 / Math.PI),
                         "RAD" => (long)(argument * Math.PI / 180.0),
+                        "TOD" or "TO_BCD" => BcdOf(argument),
+                        "FRD" or "BCD_TO" => Bcd.To(argument & 0xFFFF_FFFF),
                         _ => argument, // TRN and TRUNC of an integer
                     };
                 case Binary binary:
@@ -390,6 +399,8 @@ public sealed class Expression
                         "SIN" => Math.Sin(x),
                         "SQR" or "SQRT" => Math.Sqrt(Math.Abs(x)),
                         "TAN" => Math.Tan(x),
+                        "TOD" or "TO_BCD" => BcdOf(ToDint(x)),
+                        "FRD" or "BCD_TO" => Bcd.To(ToDint(x) & 0xFFFF_FFFF),
                         _ => Math.Truncate(x), // TRN and TRUNC
                     };
                     if (double.IsNaN(result))

@@ -32,7 +32,8 @@ internal static class Verifier
         for (int i = 0; i < kinds.Length; ++i)
         {
             string text = element.OperandTexts[i];
-            if (OperandKind.Immediate == kinds[i] && "?" == text.Trim())
+            // A pseudo-operand not yet entered (a new timer's preset) counts as 0, as the structure's member is.
+            if (OperandKind.Immediate == kinds[i] && "?" == text.Trim() && definition.PseudoOperands.Members.Any(m => m.Operand == i))
             {
                 operands[i] = Operand.Parse("0");
                 continue;
@@ -72,6 +73,11 @@ internal static class Verifier
                 return $"{element.Mnemonic} operand {i + 1} ({text}): {error}";
             }
             operands[i] = operand;
+        }
+        string? problem2 = definition.CheckOperands(operands, operand => operand.Resolve(program, controller));
+        if (null != problem2)
+        {
+            return problem2;
         }
         element.Operands = operands;
         element.Definition = definition;
@@ -192,10 +198,17 @@ internal static class Verifier
         {
             OperandKind.Bit => place.IsBoolean ? null : $"must be a BOOL or a bit, not a {place.Type}",
             OperandKind.Structure => place.Type is StructType structure
-                && (structure == definition.StructureType
-                    || ("RES" == definition.Mnemonic && (structure == StructType.Timer || structure == StructType.Counter)))
+                && (structure == definition.StructureType || (definition is Res && Res.Resets(structure)))
                 ? null
-                : $"must be a {definition.StructureType?.Name ?? "TIMER or COUNTER"}, not a {place.Type}",
+                : $"must be a {definition.StructureType?.Name ?? "TIMER, COUNTER, or CONTROL"}, not a {place.Type}",
+            OperandKind.IntegerTag => place.Type is AtomicType { Kind: AtomicKind.Sint or AtomicKind.Int or AtomicKind.Dint }
+                && !place.IsBoolean
+                ? null
+                : $"must be a SINT, INT, or DINT tag, not a {place.Type}",
+            OperandKind.Array => IsArrayElement(operand, program, controller) && place.Type == AtomicType.Dint && !place.IsBit
+                ? null
+                : "must be an element of a DINT array, such as Bits[0]",
+            OperandKind.AnyTag => place.IsBit ? "must be a tag, element, or member, not one bit" : null,
             OperandKind.Integer => place.Type is AtomicType { Kind: AtomicKind.Sint or AtomicKind.Int or AtomicKind.Dint }
                 && !place.IsBoolean
                 ? null
@@ -207,19 +220,29 @@ internal static class Verifier
         };
     }
 
+    /// <summary>True when the operand names an element of an array tag (Bits[0], not an alias or a member).</summary>
+    private static bool IsArrayElement(Operand operand, TagScope program, TagScope controller) =>
+        operand.Text.Contains('[', StringComparison.Ordinal) && !operand.Text.Contains('.', StringComparison.Ordinal)
+        && (program.Find(operand.BaseName!) ?? controller.Find(operand.BaseName!)) is { IsArray: true };
+
     /// <summary>
-    /// Copies the preset and accumulated values written in timer and counter instructions into their tags, as
-    /// Studio 5000 does when the values in the rung are entered (the instruction itself uses the tag's .PRE and .ACC).
+    /// Copies the values written in the rung for an instruction's pseudo-operands into its structure (a timer's preset
+    /// and accumulated values, a bit shift's length, a sequencer's length and position), as Studio 5000 does when the
+    /// values in the rung are entered (the instruction itself uses the structure's members).
     /// </summary>
     public static void ApplyPseudoOperands(Controller controller, Program program, IEnumerable<InstructionElement> elements)
     {
         foreach (var element in elements)
         {
-            if (element.Definition is TimerInstruction or CounterInstruction && 3 == element.Operands.Length)
+            var (structureIndex, members) = element.Definition?.PseudoOperands ?? (-1, []);
+            if (structureIndex < 0 || element.Operands.Length <= members.Max(m => m.Operand))
             {
-                var structure = element.Operands[0].Resolve(program.Tags, controller.Tags);
-                structure.Member("PRE")!.Value.SetInteger((long)element.Operands[1].Constant!.Value);
-                structure.Member("ACC")!.Value.SetInteger((long)element.Operands[2].Constant!.Value);
+                continue;
+            }
+            var structure = element.Operands[structureIndex].Resolve(program.Tags, controller.Tags);
+            foreach (var (operand, member) in members)
+            {
+                structure.Member(member)!.Value.SetInteger((long)element.Operands[operand].Constant!.Value);
             }
         }
     }

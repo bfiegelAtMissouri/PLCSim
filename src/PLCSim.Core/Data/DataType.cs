@@ -109,6 +109,26 @@ public sealed class StructType : DataType
         new("ACC", AtomicType.Dint, 8),
     });
 
+    /// <summary>
+    /// CONTROL, used by the bit shift, sequencer, and file instructions: .EN bit 31, .EU bit 30, .DN bit 29, .EM bit
+    /// 28, .ER bit 27, .UL bit 26, .IN bit 25, .FD bit 24, then .LEN and .POS as DINTs. The bit numbers within the
+    /// status word are not in the instruction reference (GAPS.md).
+    /// </summary>
+    public static readonly StructType Control = new("CONTROL", 12, new Member[]
+    {
+        new("Control", AtomicType.Dint, 0, Hidden: true),
+        new("EN", AtomicType.Bool, 0, 31),
+        new("EU", AtomicType.Bool, 0, 30),
+        new("DN", AtomicType.Bool, 0, 29),
+        new("EM", AtomicType.Bool, 0, 28),
+        new("ER", AtomicType.Bool, 0, 27),
+        new("UL", AtomicType.Bool, 0, 26),
+        new("IN", AtomicType.Bool, 0, 25),
+        new("FD", AtomicType.Bool, 0, 24),
+        new("LEN", AtomicType.Dint, 4),
+        new("POS", AtomicType.Dint, 8),
+    });
+
     /// <summary>The built-in types by name.</summary>
     public static DataType? Predefined(string name) => name.ToUpperInvariant() switch
     {
@@ -120,6 +140,7 @@ public sealed class StructType : DataType
         "REAL" => AtomicType.Real,
         "TIMER" => Timer,
         "COUNTER" => Counter,
+        "CONTROL" => Control,
         _ => null,
     };
 }

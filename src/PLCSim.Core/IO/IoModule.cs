@@ -28,6 +28,9 @@ public abstract class IoModule
 
     public int Slot { get; }
 
+    /// <summary>True for a module on the controller's expansion bus (POINT I/O); false for the embedded I/O.</summary>
+    public virtual bool IsExpansion => false;
+
     public long RpiMicroseconds { get; set; }
 
     /// <summary>When the module next exchanges data with the controller.</summary>
@@ -42,13 +45,21 @@ public abstract class IoModule
     /// <summary>Raised when the module's field outputs change.</summary>
     public event Action? OutputsChanged;
 
+    /// <summary>The controller's clock, in microseconds, at the exchange in progress.</summary>
+    protected long Now { get; private set; }
+
     internal void Update(Controller controller, bool running)
     {
+        Now = controller.Now;
         Exchange(running);
         NextUpdate = controller.Now + Math.Max(1, RpiMicroseconds);
     }
 
-    internal void UpdateOutputs(Controller controller, bool running) => Exchange(running);
+    internal void UpdateOutputs(Controller controller, bool running)
+    {
+        Now = controller.Now;
+        Exchange(running);
+    }
 
     /// <summary>Copies the field inputs to the input tag and the output tag to the field outputs (turned off when the
     /// controller is not in Run).</summary>

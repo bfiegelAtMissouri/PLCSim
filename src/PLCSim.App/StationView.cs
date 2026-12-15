@@ -478,7 +478,7 @@ public sealed class StationView : Control
     private void DrawAnalogPanel(Rect area)
     {
         Panel(area, "Analog Out");
-        var analog = (Fixture)P("ANALOG");
+        var analog = (AnalogPanel)P("ANALOG");
         var meter = new Rect(area.X + 14, area.Y + 32, area.Width - 28, 80);
         dc!.DrawRectangle(Brushes.White, Outline, meter, 3, 3);
         var pivot = new Point(meter.Center.X, meter.Bottom - 8);
@@ -491,12 +491,13 @@ public sealed class StationView : Control
                 Label(v.ToString(CultureInfo.InvariantCulture), pivot.X + 68 * Math.Sin(a), pivot.Y - 68 * Math.Cos(a) - 7, Brushes.Black, 9);
             }
         }
-        // The analog output is not simulated yet, so the needle rests at 0 V.
-        double needle = -50 * Math.PI / 180;
+        // The needle swings 100 degrees across 0 to 10 V and stops a little past each end.
+        double needle = (-50 + 10 * Math.Clamp(analog.MeterVolts, -0.3, 10.3)) * Math.PI / 180;
         dc.DrawLine(new Pen(Brushes.Black, 1.5), pivot, new Point(pivot.X + 58 * Math.Sin(needle), pivot.Y - 58 * Math.Cos(needle)));
         Label("DC VOLTS", meter.Center.X, meter.Bottom - 24, Brushes.Black, 8);
         Knob(analog, new Point(area.X + 46, area.Y + 150));
         Label("Analog In", area.X + 46, area.Y + 170, LabelYellow, 11, true);
+        Label($"{analog.KnobVolts.ToString("0.00", CultureInfo.InvariantCulture)} V", area.X + 46, area.Y + 120, Brushes.White, 9);
         var rocker = new Rect(area.X + 112, area.Y + 138, 16, 28);
         dc.DrawRectangle(Brushes.Black, Outline, rocker, 2, 2);
         dc.FillRectangle(Brushes.DimGray, analog.On ? new Rect(rocker.X + 3, rocker.Y + 3, 10, 10) : new Rect(rocker.X + 3, rocker.Bottom - 13, 10, 10));

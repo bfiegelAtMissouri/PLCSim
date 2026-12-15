@@ -57,7 +57,8 @@ public sealed class MainView : UserControl
     private readonly ListBox tagList = new() { FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 12 };
     private readonly TextBlock tagHeader = new() { FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
     private readonly TextBox newTagName = new() { Watermark = "New tag name", MinWidth = 200 };
-    private readonly ComboBox newTagType = new() { ItemsSource = new[] { "BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER" }, SelectedIndex = 0, MinWidth = 100 };
+    private readonly ComboBox newTagType = new() { ItemsSource = OperandEditor.TypeNames, SelectedIndex = 0, MinWidth = 100 };
+    private readonly TextBox newTagLength = new() { Watermark = "elements", Width = 80 };
     private readonly Stack<List<(string Text, string Comment)>> undo = new();
     private readonly Stack<List<(string Text, string Comment)>> redo = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -154,7 +155,7 @@ public sealed class MainView : UserControl
         // The tags tab: a list of the tags in one scope, with a row to add a tag.
         var addTag = new Button { Content = "Add tag" };
         addTag.Click += (_, _) => AddTag();
-        var tagAdder = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 6, 0, 0), Children = { newTagName, newTagType, addTag } };
+        var tagAdder = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 6, 0, 0), Children = { newTagName, newTagType, newTagLength, addTag } };
         var tagsDock = new DockPanel { Margin = new Thickness(8) };
         DockPanel.SetDock(tagHeader, Dock.Top);
         DockPanel.SetDock(tagAdder, Dock.Bottom);
@@ -704,7 +705,10 @@ public sealed class MainView : UserControl
         var place = tag.Ref;
         string value = tag.Type switch
         {
-            _ when tag.IsArray => $"[{tag.Length}]",
+            AtomicType atomic when tag.IsArray => ArrayValues(tag, atomic),
+            _ when tag.IsArray => "",
+            StructType s when s == StructType.Control =>
+                $"LEN {place.Member("LEN")!.Value.GetInteger()} POS {place.Member("POS")!.Value.GetInteger()}{Bits(place, "EN", "DN", "ER", "UL")}",
             StructType s when s == StructType.Timer =>
                 $"PRE {place.Member("PRE")!.Value.GetInteger()} ACC {place.Member("ACC")!.Value.GetInteger()}{Bits(place, "EN", "TT", "DN")}",
             StructType s when s == StructType.Counter =>
@@ -713,7 +717,20 @@ public sealed class MainView : UserControl
             AtomicType => place.GetInteger().ToString(CultureInfo.InvariantCulture),
             _ => "",
         };
-        return $"{tag.Name,-16} {tag.Type.Name,-9} {value}";
+        string type = tag.IsArray ? $"{tag.Type.Name}[{tag.Length}]" : tag.Type.Name;
+        return $"{tag.Name,-16} {type,-9} {value}";
+    }
+
+    /// <summary>The first elements of an array of numbers, as "{1, 0, 5, ...}".</summary>
+    private static string ArrayValues(Core.Data.Tag tag, AtomicType type)
+    {
+        const int Shown = 8;
+        var values = Enumerable.Range(0, Math.Min(tag.Length, Shown)).Select(i =>
+        {
+            var element = new DataRef(tag.Data, i * type.Size, type);
+            return element.IsReal ? element.GetReal().ToString("G7", CultureInfo.InvariantCulture) : element.GetInteger().ToString(CultureInfo.InvariantCulture);
+        });
+        return "{" + string.Join(", ", values) + (tag.Length > Shown ? ", ..." : "") + "}";
     }
 
     private static string Bits(DataRef place, params string[] names) =>
@@ -922,9 +939,9 @@ public sealed class MainView : UserControl
         }
     }
 
-    private void OperandEntered(InstructionElement element, int index, string text, DataType? create)
+    private void OperandEntered(InstructionElement element, int index, string text, NewTag? create)
     {
-        CrashLog.Note($"operand {index} of {element.Mnemonic} set to {text}" + (null == create ? "" : $", creating a {create.Name}"));
+        CrashLog.Note($"operand {index} of {element.Mnemonic} set to {text}" + (null == create ? "" : $", creating a {create.Type.Name}"));
         if (!CheckProgramMode())
         {
             return;
@@ -932,12 +949,12 @@ public sealed class MainView : UserControl
         BeginEdit();
         if (null != create)
         {
-            controller.Tags.Add(new Core.Data.Tag(text, create));
+            controller.Tags.Add(new Core.Data.Tag(create.Name, create.Type, create.Length));
         }
         LadderEdit.SetOperand(element, index, text);
-        // A timer's or counter's preset or accumulated value entered in the rung goes into its tag.
+        // A pseudo-operand entered in the rung (a timer's preset, a sequencer's position) goes into its structure.
         var definition = InstructionSet.Find(element.Mnemonic);
-        if (definition is TimerInstruction or CounterInstruction && index > 0
+        if (null != definition && definition.PseudoOperands.Members.Any(m => m.Operand == index)
             && ladder.EditCursor?.Rung is { } rung && 0 == controller.VerifyRung(Program, rung).Count)
         {
             controller.ApplyInstructionValues(Program, element);
@@ -1176,14 +1193,24 @@ public sealed class MainView : UserControl
 
     private void AddTag()
     {
-        CrashLog.Note($"add tag {newTagName.Text} ({newTagType.SelectedItem})");
+        CrashLog.Note($"add tag {newTagName.Text} ({newTagType.SelectedItem}, {newTagLength.Text})");
         string name = (newTagName.Text ?? "").Trim();
         var type = StructType.Predefined((string)newTagType.SelectedItem!)!;
         var scope = activeDocument?.Program?.Tags ?? controller.Tags;
+        string lengthText = (newTagLength.Text ?? "").Trim();
+        int length = 0;
+        if (lengthText.Length > 0
+            && (!int.TryParse(lengthText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out length) || length < 1))
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = "The number of elements must be 1 or more, or empty for a tag that is not an array.";
+            return;
+        }
         try
         {
-            scope.Add(new Core.Data.Tag(name, type));
+            scope.Add(new Core.Data.Tag(name, type, length));
             newTagName.Text = "";
+            newTagLength.Text = "";
             AfterEdit();
         }
         catch (ArgumentException exception)

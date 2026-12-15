@@ -17,6 +17,7 @@ public abstract class TimerInstruction : Instruction
     public override OperandKind[] Operands => [OperandKind.Structure, OperandKind.Immediate, OperandKind.Immediate];
     public override StructType StructureType => StructType.Timer;
     public override bool IsOutput => true;
+    public override (int Structure, (int Operand, string Member)[] Members) PseudoOperands => (0, [(1, "PRE"), (2, "ACC")]);
 
     protected sealed class TimerState
     {
@@ -223,6 +224,7 @@ public abstract class CounterInstruction : Instruction
 {
     public override OperandKind[] Operands => [OperandKind.Structure, OperandKind.Immediate, OperandKind.Immediate];
     public override StructType StructureType => StructType.Counter;
+    public override (int Structure, (int Operand, string Member)[] Members) PseudoOperands => (0, [(1, "PRE"), (2, "ACC")]);
     public override bool IsOutput => true;
 
     protected abstract string EdgeBit { get; }
@@ -292,9 +294,14 @@ public sealed class Ctd : CounterInstruction
     protected override int Step => -1;
 }
 
-/// <summary>RES: when the rung is true, resets a TIMER (.ACC and status bits) or COUNTER (.ACC and status bits).</summary>
+/// <summary>RES: when the rung is true, resets a TIMER or COUNTER (.ACC and status bits) or a CONTROL (.POS and status
+/// bits).</summary>
 public sealed class Res : Instruction
 {
+    /// <summary>The structures RES resets: TIMER and COUNTER (.ACC and the status bits) and CONTROL (.POS and the
+    /// status bits), as 1756-RM003 lists them.</summary>
+    public static bool Resets(DataType type) => type == StructType.Timer || type == StructType.Counter || type == StructType.Control;
+
     public override string Mnemonic => "RES";
     public override string Title => "Reset";
     public override OperandKind[] Operands => [OperandKind.Structure];
@@ -305,13 +312,13 @@ public sealed class Res : Instruction
         if (rungIn)
         {
             var target = context.Resolve(element.Operands[0]);
-            if (target.Type != StructType.Timer && target.Type != StructType.Counter)
+            if (!Resets(target.Type))
             {
-                throw new OperandException($"RES needs a TIMER or COUNTER, not a {target.Type}.");
+                throw new OperandException($"RES needs a TIMER, COUNTER, or CONTROL, not a {target.Type}.");
             }
-            // The status bits share the first DINT; .PRE is kept.
+            // The status bits share the first DINT; .PRE and .LEN are kept.
             target.Member(((StructType)target.Type).Members[0]).SetInteger(0);
-            target.Member("ACC")!.Value.SetInteger(0);
+            target.Member(target.Type == StructType.Control ? "POS" : "ACC")!.Value.SetInteger(0);
         }
         return rungIn;
     }

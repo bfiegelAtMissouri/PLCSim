@@ -17,7 +17,8 @@ namespace PLCSim.App;
 /// <summary>
 /// The box that opens over an operand when it is clicked: type a tag name or a number, or pick from the tags of
 /// the kind the operand needs. A name that is not yet a tag is created with the data type chosen (the operand's
-/// usual type to start), as Studio 5000's New Tag does.
+/// usual type to start), as Studio 5000's New Tag does. A new name written with an index (Bits[0]) creates an array
+/// with the number of elements given.
 /// </summary>
 public sealed class OperandEditor
 {
@@ -25,11 +26,16 @@ public sealed class OperandEditor
     private readonly TextBlock title = new() { FontWeight = FontWeight.SemiBold };
     private readonly AutoCompleteBox entry = new() { MinWidth = 260, FilterMode = AutoCompleteFilterMode.ContainsOrdinal, MinimumPrefixLength = 0 };
     private readonly TextBlock createText = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly ComboBox createType = new() { ItemsSource = new[] { "BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER" }, MinWidth = 100 };
+    private readonly ComboBox createType = new() { ItemsSource = TypeNames, MinWidth = 100 };
+    private readonly TextBlock lengthText = new() { Text = "elements", VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBox createLength = new() { Text = "10", Width = 56 };
     private readonly StackPanel createRow;
     private InstructionElement? element;
     private int index;
     private Func<IEnumerable<string>>? candidates;
+
+    /// <summary>The data types a new tag can have.</summary>
+    public static readonly string[] TypeNames = ["BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER", "CONTROL"];
 
     public OperandEditor(Control target)
     {
@@ -37,7 +43,7 @@ public sealed class OperandEditor
         var cancel = new Button { Content = "Cancel" };
         ok.Click += (_, _) => Accept();
         cancel.Click += (_, _) => popup!.IsOpen = false;
-        createRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { createText, createType } };
+        createRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { createText, createType, createLength, lengthText } };
         entry.TextChanged += (_, _) => UpdateCreateRow();
         entry.KeyDown += (_, e) =>
         {
@@ -85,9 +91,9 @@ public sealed class OperandEditor
 
     public Core.Program? Program { get; set; }
 
-    /// <summary>Raised when an operand is entered: the instruction, the operand's index, the text, and the data type
-    /// of a tag to create first (or null).</summary>
-    public event Action<InstructionElement, int, string, DataType?>? Entered;
+    /// <summary>Raised when an operand is entered: the instruction, the operand's index, the text, and the tag to
+    /// create first (or null).</summary>
+    public event Action<InstructionElement, int, string, NewTag?>? Entered;
 
     public void Open(InstructionElement instruction, int operandIndex, Rect area)
     {
@@ -109,15 +115,35 @@ public sealed class OperandEditor
 
     private void UpdateCreateRow()
     {
-        string name = (entry.Text ?? "").Trim();
-        bool create = IsNewTag(name);
+        string text = (entry.Text ?? "").Trim();
+        bool create = IsNewTag(text);
+        bool array = text.Contains('[', StringComparison.Ordinal);
         createRow.IsVisible = create;
-        createText.Text = create ? $"Create tag {name} as" : "";
+        createLength.IsVisible = create && array;
+        lengthText.IsVisible = create && array;
+        createText.Text = create ? $"Create tag {BaseName(text)} as" : "";
     }
 
-    private bool IsNewTag(string name) =>
-        !namesNotTags && null != Controller && Tag.IsValidName(name) && !Operand.TryParseNumber(name, out _, out _)
-        && null == Controller.Tags.Find(name) && null == Program?.Tags.Find(name);
+    /// <summary>The tag name an operand starts with (Bits for Bits[0]).</summary>
+    private static string BaseName(string text)
+    {
+        int bracket = text.IndexOf('[', StringComparison.Ordinal);
+        return bracket < 0 ? text : text[..bracket];
+    }
+
+    /// <summary>True when the text names a tag that does not exist yet: a name, or a name with an index for a new
+    /// array (Bits[0]).</summary>
+    private bool IsNewTag(string text)
+    {
+        string name = BaseName(text);
+        if (name.Length != text.Length && !System.Text.RegularExpressions.Regex.IsMatch(text[name.Length..], @"^\[\d+\]$"))
+        {
+            return false;
+        }
+        return !namesNotTags && null != Controller && Tag.IsValidName(name) && !Operand.TryParseNumber(name, out _, out _)
+            && null == Controller.Tags.Find(name) && null == Program?.Tags.Find(name)
+            && null == Controller.Tags.FindAlias(name) && null == Program?.Tags.FindAlias(name);
+    }
 
     private void Accept()
     {
@@ -126,7 +152,18 @@ public sealed class OperandEditor
             return;
         }
         string text = (entry.Text ?? "").Trim();
-        DataType? create = IsNewTag(text) ? StructType.Predefined((string)createType.SelectedItem!) : null;
+        NewTag? create = null;
+        if (IsNewTag(text))
+        {
+            int length = 0;
+            if (text.Contains('[', StringComparison.Ordinal)
+                && (!int.TryParse(createLength.Text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out length) || length < 1))
+            {
+                createText.Text = "The number of elements must be 1 or more.";
+                return;
+            }
+            create = new NewTag(BaseName(text), StructType.Predefined((string)createType.SelectedItem!)!, length);
+        }
         popup.IsOpen = false;
         Entered?.Invoke(element, index, text, create);
     }
@@ -134,7 +171,7 @@ public sealed class OperandEditor
     private static string Describe(OperandKind kind, Instruction? definition) => kind switch
     {
         OperandKind.Bit => "a BOOL tag or a bit",
-        OperandKind.Structure => "RES" == definition?.Mnemonic ? "a TIMER or COUNTER tag" : $"a {definition?.StructureType?.Name} tag",
+        OperandKind.Structure => definition is Res ? "a TIMER, COUNTER, or CONTROL tag" : $"a {definition?.StructureType?.Name} tag",
         OperandKind.Source => "a number or a numeric tag",
         OperandKind.Destination => "a numeric tag",
         OperandKind.Integer => "an integer or a SINT, INT, or DINT tag",
@@ -143,6 +180,9 @@ public sealed class OperandEditor
         OperandKind.Label => "a label name (letters, numbers, and underscores)",
         OperandKind.Parameter => "a number, or a BOOL, numeric, or structure tag to pass",
         OperandKind.ParameterTag => "a BOOL, numeric, or structure tag to receive a value",
+        OperandKind.IntegerTag => "a SINT, INT, or DINT tag",
+        OperandKind.Array => "the first element of a DINT array, such as Bits[0]",
+        OperandKind.AnyTag => "a tag, array element, or member",
         _ => "a number",
     };
 
@@ -150,6 +190,8 @@ public sealed class OperandEditor
     {
         OperandKind.Bit => "BOOL",
         OperandKind.Structure => definition?.StructureType?.Name ?? "TIMER",
+        OperandKind.Source when definition is Trunc || (definition is Scp) => "REAL",
+        OperandKind.Destination when definition is Scp => "REAL",
         _ => "DINT",
     };
 
@@ -196,7 +238,10 @@ public sealed class OperandEditor
             {
                 OperandKind.Bit => target.IsBoolean,
                 OperandKind.Structure => target.Type is StructType && (target.Type == definition?.StructureType
-                    || ("RES" == definition?.Mnemonic && (target.Type == StructType.Timer || target.Type == StructType.Counter))),
+                    || (definition is Res && Res.Resets(target.Type))),
+                OperandKind.Array => false,
+                OperandKind.AnyTag => !target.IsBit,
+                OperandKind.Integer or OperandKind.IntegerTag => target.Type is AtomicType { IsInteger: true } && !target.IsBoolean,
                 _ => target.Type is AtomicType && !target.IsBoolean,
             };
             if (fits)
@@ -209,6 +254,19 @@ public sealed class OperandEditor
         {
             if (tag.IsArray)
             {
+                if ((OperandKind.Array == kind && tag.Type == AtomicType.Dint) || OperandKind.AnyTag == kind)
+                {
+                    yield return $"{tag.Name}[0]";
+                }
+                continue;
+            }
+            if (OperandKind.Array == kind)
+            {
+                continue;
+            }
+            if (OperandKind.AnyTag == kind)
+            {
+                yield return tag.Name;
                 continue;
             }
             var place = tag.Ref;
@@ -239,8 +297,13 @@ public sealed class OperandEditor
                     }
                     break;
                 case OperandKind.Structure:
-                    if (tag.Type == definition?.StructureType
-                        || ("RES" == definition?.Mnemonic && (tag.Type == StructType.Timer || tag.Type == StructType.Counter)))
+                    if (tag.Type == definition?.StructureType || (definition is Res && Res.Resets(tag.Type)))
+                    {
+                        yield return tag.Name;
+                    }
+                    break;
+                case OperandKind.Integer or OperandKind.IntegerTag:
+                    if (tag.Type is AtomicType { IsInteger: true } && !place.IsBoolean)
                     {
                         yield return tag.Name;
                     }
@@ -260,3 +323,7 @@ public sealed class OperandEditor
         }
     }
 }
+
+/// <summary>A tag to create when an operand is entered: its name, data type, and number of elements (0 for a single
+/// value).</summary>
+public sealed record NewTag(string Name, DataType Type, int Length);

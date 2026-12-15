@@ -21,7 +21,23 @@ The station view draws the lab station from photos. These parts of it are placeh
   Components Workbench, not Studio 5000.
 - The motor panel's switch and speed knob turn the disc on the screen; the motor's wiring to the controller, if any,
   is not known, and the PWM speed controller is not modeled.
-- The analog panel's meter and knob, and the 1734-IE2V and 1734-OE2V analog modules, are drawn but not simulated.
+- The analog panel: its Analog In knob is wired to channel 0 of the 1734-IE2V and gives 0 to 10 V across its turn while
+  the panel's switch is on (0 V while it is off), and its 0 to 10 V meter shows channel 0 of the 1734-OE2V. The
+  panel's wiring, what its switch powers, and the knob's voltage range are not known.
+- The POINT I/O analog modules follow 1734-UM001's data maps with each module's default configuration: 0 to 10 V
+  mode, scalers 0 at 0 V and 10,000 at 10 V, default alarm limits, alarms unlatched, no digital filter, a 100 ms real
+  time sample, a 50 ms RPI (the default for a direct connection), and the low clamp (0 V) in Program mode and on a
+  fault. An export of a lab project gives what is still PLCSim's own: the slots (2 and 3), the module names
+  ("Analog_In" and "Analog_Out"), the tag member names (Ch0Data, Ch1Data, Ch0Status, Ch1Status), the connection type
+  and RPI, and any configuration the labs change from the defaults. Configuration tags are not modeled, so a program
+  cannot change the scaling, alarms, or clamps.
+- The 1734-IE2V's default notch filter is not stated in 1734-UM001; PLCSim takes the 100 ms real time sample as given
+  and does not model the filter. When the module's first reading of a run happens relative to the RPI is not known:
+  PLCSim reads at the first exchange and then at each exchange at least 100 ms after the last reading.
+- The 1734-OE2V: 1734-UM001 gives the default clamps as -32,768 counts (0 V in 0 to 10 V mode) and +32,767 counts
+  (+10 V), so PLCSim holds the output between 0 and 10 V and sets a clamp status bit only when the data equals -32,768
+  or +32,767. Measure the output with data of 12,000 and of -500, and read the channel status, to confirm; whether the
+  low clamp status bit is set in Program mode is also not known (PLCSim clears it).
 - Embedded I/O tags: the embedded I/O is one module in slot 1 ("Embedded Discrete_IO"), with points at Local:1:I.Data.n
   and Local:1:O.Data.n, as the lab's Studio 5000 shows. The rest of the tag layout (PLCSim has a Fault DINT and a Data
   DINT in the input tag and a Data DINT in the output tag) and the RPI are placeholders. An export of a lab project
@@ -49,9 +65,12 @@ The station view draws the lab station from photos. These parts of it are placeh
 ## Instructions
 
 Each instruction follows the Logix 5000 instruction help (Studio 5000 Logix Designer online help and publication
-1756-RM003). The compare, compute, advanced math, and trigonometry instructions follow the 2008 edition of 1756-RM003
-(RM003K); the current edition or the version 38 online help would show anything that has changed since. These details
-are not yet confirmed and need the manual's flow charts or a measurement:
+1756-RM003). The compare, compute, advanced math, trigonometry, move/logical, math conversion, and file instructions
+follow the 2008 edition of 1756-RM003 (RM003K); the bit shift and sequencer instructions follow its successor,
+1756-RM018 (November 2026), whose flow charts are clearer. 1756-RM018 no longer lists CompactLogix 5370 controllers
+among those it covers, so where the two editions differ, PLCSim assumes the 1769-L16ER behaves as the newer one says;
+checking the other instructions against 1756-RM018 is still to do. These details are not yet confirmed and need the
+manual's flow charts or a measurement:
 
 - TON and RTO: whether .ACC stops at the value it reached (PLCSim) or is limited to .PRE when the timer finishes.
 - Timers: PLCSim keeps the fraction of a millisecond left over at each execution, so timers do not lose time with
@@ -96,13 +115,35 @@ are not yet confirmed and need the manual's flow charts or a measurement:
   passes its first element).
 - Verify does not check that a JMP's label exists (the reference gives major fault type 4, code 42 when it runs), or
   that a JSR's parameters match the subroutine's SBR and RET.
-- Instructions not yet simulated: all others, including SCP, TRUNC, TO_BCD and BCD_TO (also as the CPT functions TOD
-  and FRD), the bit shifts, file instructions (COP, FLL, FAL), MSG, GSV/SSV, TND, MCR, JXR, PID, and the string
-  instructions. CMP does not compare strings yet.
+- AND, OR, XOR, NOT, MVM, and TO_BCD into a SINT or INT keep the low bits of the 32-bit result without an overflow,
+  and set S:N and S:Z from the value stored (S:V and S:C cleared). The reference says only that the arithmetic status
+  flags "are affected"; check AND(16#0F00,16#00FF,SintTag) on a controller.
+- TO_BCD with a Source above 99,999,999: the reference's flow chart sets S:V; PLCSim also records minor fault type 4,
+  code 4 and leaves Dest unchanged. BCD_TO with a digit above 9 (16#00A0): the reference does not say; PLCSim counts
+  the digit at its value (16#00A0 gives 100). The same goes for the CPT functions TOD and FRD.
+- SCP is in neither 1756-RM003 (2008) nor 1756-RM018. PLCSim uses the straight-line formula that descriptions of SCP
+  give, Output = (Input - Input Min) x (Scaled Max - Scaled Min) / (Input Max - Input Min) + Scaled Min, without
+  limiting the Output, computed as REAL and rounded into an integer Output. With Input Min equal to Input Max it sets
+  S:V and leaves Output unchanged. The version 38 help for SCP would confirm the formula, the data types, and that case.
+- COP and FLL: a Length of 0 or less copies nothing; COP with a REAL Length rounds it. When COP's Source ends before
+  the copy does, the reference calls the rest "unpredictable"; PLCSim stops at the end of the Source tag. FLL converts a
+  REAL Source to an integer by rounding, ties to even, as other instructions store.
+- The CONTROL's bit numbers (.EN 31, .EU 30, .DN 29, .EM 28, .ER 27, .UL 26, .IN 25, .FD 24) are not in either
+  reference; they matter only when a CONTROL is copied with COP or read as a whole in an L5X file.
+- SQO and SQL follow 1756-RM018's flow charts. The 2008 reference's SQO text says it clears .POS on each change from
+  Program to Run, which neither manual's prescan table lists (PLCSim keeps .POS). Check with an SQO on a controller.
+- SQL's example in 1756-RM018 shows a value loaded at array_dint[5] by an SQL with Position 5, while its flow chart
+  steps .POS before loading Array[.POS] (array_dint[6]); PLCSim follows the flow chart.
+- SQO with .POS past the end of the array: the flow chart's check (setting .ER) applies to ControlLogix 5580
+  controllers only, and the manual does not say what a CompactLogix 5370 does; PLCSim gives major fault type 4, code
+  20, as an array index out of range is. SQI with .POS equal to the array's size (one past its end) is not covered by
+  the flow chart's ".POS > size of array" check; PLCSim gives the same major fault.
+- Instructions not yet simulated: all others, including the FIFO and LIFO instructions (FFL, FFU, LFL, LFU), FAL,
+  FSC, CPS, SWPB, MSG, GSV/SSV, TND, MCR, JXR, PID, and the string instructions. CMP does not compare strings yet.
 
 ## Data
 
-- Data types: STRING, CONTROL, user-defined types, multidimensional arrays, and produced and consumed tags are not
+- Data types: STRING, user-defined types, multidimensional arrays, and produced and consumed tags are not
   supported; an L5X file with them opens without those tags. Alias tags are supported, but an alias cannot be
   indexed (Alias[2]), and aliases cannot be created or changed in PLCSim's tag list yet.
 - Tag names may be up to 40 characters (letters, digits, and single underscores).
@@ -140,8 +181,12 @@ are not yet confirmed and need the manual's flow charts or a measurement:
   Only one instruction, branch, or rung is copied at a time. Branches are added around one instruction or as an empty
   branch; extending a branch over more instructions, as Studio 5000's branch handles do, is not supported.
 - Undo covers rung edits only, not tags created or deleted.
-- The tags tabs (Controller Tags, and each program's Parameters and Local Tags) list tags and add new ones; they
-  cannot yet edit or delete tags, set descriptions, create arrays, or show program parameters.
+- The tags tabs (Controller Tags, and each program's Parameters and Local Tags) list tags and add new ones; they cannot
+  yet edit or delete tags, set descriptions, or show program parameters. Module tags (Local:1:I, Local:2:I) are not
+  listed.
+- The Toolbox categories File/Misc., File/Shift, Math Conversion, and Sequencer, and SCP's place under Compute/Math,
+  are not in the lab photos; compare them with Studio 5000 version 38's Toolbox.
+- The BSL, BSR, SQO, and SQL boxes show .EN and .DN at their right; compare with Studio 5000's boxes.
 - JSR, SBR, and RET parameters are added and removed in the rung text; the instruction box shows them but cannot add
   one. The box shows the input count as a row; compare with Studio 5000's JSR box, which may not show it.
 - The browser version has been run in Chrome only (load the example, Run, press a pushbutton). Try it in Safari,

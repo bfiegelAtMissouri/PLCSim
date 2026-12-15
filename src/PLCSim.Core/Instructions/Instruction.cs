@@ -43,6 +43,17 @@ public enum OperandKind
     /// <summary>A BOOL, number, or structure tag that receives a passed value (JSR's return parameters and SBR's input
     /// parameters).</summary>
     ParameterTag,
+
+    /// <summary>A SINT, INT, or DINT tag that receives a result (the logical and BCD instructions' Dest).</summary>
+    IntegerTag,
+
+    /// <summary>An element of a DINT array, the first of those the instruction works on (the Array of BSL, BSR, SQI,
+    /// SQO, and SQL), written with its index: Bits[0].</summary>
+    Array,
+
+    /// <summary>Any tag, element, or member: a number, a structure, or an element of an array (COP's and FLL's
+    /// Source and Dest).</summary>
+    AnyTag,
 }
 
 /// <summary>
@@ -65,6 +76,17 @@ public abstract class Instruction
 
     /// <summary>For structure operands: the type they must be.</summary>
     public virtual StructType? StructureType => null;
+
+    /// <summary>
+    /// The operands written in the rung that stand for members of the instruction's structure, as a timer's Preset
+    /// and Accum stand for .PRE and .ACC: the index of the structure operand, and for each pseudo-operand its index and
+    /// the member. The instruction uses the members; Studio 5000 copies an entered value into the member.
+    /// </summary>
+    public virtual (int Structure, (int Operand, string Member)[] Members) PseudoOperands => (-1, []);
+
+    /// <summary>A further check of an instruction's operands once each has the right kind (a bit number within its
+    /// tag's bits), or null when they are valid. <paramref name="resolve"/> gives the place a tag operand names.</summary>
+    public virtual string? CheckOperands(IReadOnlyList<Operand> operands, Func<Operand, DataRef> resolve) => null;
 
     /// <summary>True for instructions drawn at the right of a rung (outputs); false for conditions on the left.</summary>
     public virtual bool IsOutput => false;

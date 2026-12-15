@@ -16,20 +16,23 @@ is not yet simulated or not yet checked.
 
 ## Status
 
-- Controller: the 1769-L16ER-BB1B (CompactLogix 5370 L1) with its 16 embedded inputs and 16 embedded outputs.
+- Controller: the 1769-L16ER-BB1B (CompactLogix 5370 L1) with its 16 embedded inputs and 16 embedded outputs, and the
+  lab station's two POINT I/O analog modules (a 1734-IE2V with two voltage inputs and a 1734-OE2V with two voltage
+  outputs) in its expansion I/O.
 - Modes: Program, Run, and Faulted. Going to Run verifies the project, prescans every routine, and sets S:FS for the
   first scan. A major fault stops the controller; minor faults (such as arithmetic overflow) are recorded.
 - Time is simulated: the clock advances in microseconds, the continuous task scans at a set interval, and each I/O
   module exchanges data at its requested packet interval (RPI), apart from the scan, as Logix I/O does. The same
   inputs always give the same results, so tests can check exact timing.
-- Tags: BOOL, SINT, INT, DINT, LINT, REAL, TIMER, and COUNTER, one-dimensional arrays (with tag indexes), bits of
-  integers (`Word.3`), and members (`Timer1.DN`). Controller and program scope.
+- Tags: BOOL, SINT, INT, DINT, LINT, REAL, TIMER, COUNTER, and CONTROL, one-dimensional arrays (with tag indexes), bits
+  of integers (`Word.3`), and members (`Timer1.DN`). Controller and program scope.
 - Instructions, under the names Logix Designer uses from version 36 on: bit (XIC, XIO, OTE, OTL, OTU, ONS, OSR, OSF),
   timer and counter (TON, TOF, RTO, CTU, CTD, RES), compare (CMP, EQ, NE, LT, LE, GT, GE, LIMIT, MEQ), compute and math
   (CPT, ADD, SUB, MUL, DIV, MOD, ABS, NEG, SQRT), advanced math (LOG, LN, EXPT), trigonometry (SIN, COS, TAN, ASIN,
-  ACOS, ATAN), program control (JSR, SBR, RET, JMP, LBL), MOVE, CLR, NOP, and AFI. CPT and CMP take expressions with
-  Logix's operators, functions, and order of operation. Rungs written with the earlier names (EQU, GRT, MOV, SQR, XPY,
-  and the others) are read under the new names, as Studio 5000 converts them.
+  ACOS, ATAN), move and logical (MOVE, MVM, BTD, CLR, AND, OR, XOR, NOT), math conversion (TRUNC, TO_BCD, BCD_TO), SCP,
+  file (COP, FLL), bit shift (BSL, BSR), sequencer (SQI, SQO, SQL), program control (JSR, SBR, RET, JMP, LBL), NOP, and
+  AFI. CPT and CMP take expressions with Logix's operators, functions, and order of operation. Rungs written with the
+  earlier names (EQU, GRT, MOV, SQR, XPY, and the others) are read under the new names, as Studio 5000 converts them.
 - A window laid out as Studio 5000 Logix Designer's: a Controller Organizer (tags, tasks, programs, routines, and the
   I/O configuration) at the left, the open routines and tag lists as tabs in the middle, a Toolbox at the right, the
   controller's status lights and mode at the top, and a status bar with the rung position at the bottom. Clicking
@@ -38,23 +41,28 @@ is not yet simulated or not yet checked.
   margin, outputs against the right rail, alias tags with the I/O point they stand for in angle brackets, gray
   instruction boxes with their status bits (EN, DN) at the right, and an (End) marker. In Run, the rails turn green and
   each true instruction and status bit is marked with green bars, as Studio 5000 shows them online. The Toolbox lists
-  the instructions by category (Common, Advanced Math, Bit, Compare, Compute/Math, Move/Logical, Program Control,
-  Timer/Counter, Trigonometry) with a search box; click an instruction, a branch, or a place on a wire to select it,
-  then click a Toolbox entry to insert there. Click an operand to type a tag name or number, or pick from the tags that
-  fit; a new name creates the tag. Rungs with errors are marked "e", as in Studio 5000. Delete (or Backspace) deletes
-  the selection, Ctrl+R adds a rung, Ctrl+Z undoes, Ctrl+Y redoes (Cmd on a Mac).
+  the instructions by category (Common, Advanced Math, Bit, Compare, Compute/Math, File/Misc., File/Shift, Math
+  Conversion, Move/Logical, Program Control, Sequencer, Timer/Counter, Trigonometry) with a search box; click an
+  instruction, a branch, or a place on a wire to select it, then click a Toolbox entry to insert there. Click an operand
+  to type a tag name or number, or pick from the tags that fit; a new name creates the tag, and a new name with an index
+  (`Bits[0]`) creates an array. Rungs with errors are marked "e", as in Studio 5000. Delete (or Backspace) deletes the
+  selection, Ctrl+R adds a rung, Ctrl+Z undoes, Ctrl+Y redoes (Cmd on a Mac).
 - Ladder logic is stored as Studio 5000's rung text (`[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);`), the same text
   Studio 5000's ASCII rung editor and L5X files use, and a selected rung can be edited as text too.
 - Projects open and save as L5X files (Studio 5000's XML export), including alias tags. A project exported from the
   lab opens even when it holds things PLCSim cannot run yet (other routine languages, user-defined types, periodic
   tasks); what was left out is listed when the file opens.
-- The lab station, drawn below the ladder: the frame's panels (a DC relay with jacks, a pushbutton stand, the
-  operator panel, the motor, the analog panel, and the controller bay with the controller's status and I/O LEDs) and
-  the desk modules (a box of selector switches, pushbuttons, and lights, two LabVolt 3201-00 Push Buttons and Lights
-  modules, and a LabVolt 3205-00). Press pushbuttons with the mouse, click selector and toggle switches, and turn
-  knobs with the scroll wheel. Patch a lead by clicking one jack and then another; right-click a lead to remove it.
-  The 24 V circuit is solved continuously: switches, lights, relay coils and contacts, and the controller's inputs
-  and outputs, with a warning for a short circuit. Some of the station's wiring is a placeholder (GAPS.md).
+- The lab station, drawn below the ladder: the frame's panels (a DC relay with jacks, a pushbutton stand, the operator
+  panel, the motor, the analog panel, and the controller bay with the controller's status and I/O LEDs) and the desk
+  modules (a box of selector switches, pushbuttons, and lights, two LabVolt 3201-00 Push Buttons and Lights modules, and
+  a LabVolt 3205-00). Press pushbuttons with the mouse, click selector and toggle switches, and turn knobs with the
+  scroll wheel. Patch a lead by clicking one jack and then another; right-click a lead to remove it. The 24 V circuit is
+  solved continuously: switches, lights, relay coils and contacts, and the controller's inputs and outputs, with a
+  warning for a short circuit. The analog panel's Analog In knob sets an analog input channel (0 to 10 V while the panel
+  is on), and its meter shows an analog output channel; the example project scales one to the other with SCP. The analog
+  modules use their default configuration: 0 to 10 V is 0 to 10,000 in the channel's data, the input is read every 100
+  ms and reports its alarm status bits, and the output goes to 0 V in Program mode. Some of the station's wiring, and
+  the analog modules' slots and tag member names, are placeholders (GAPS.md).
 - The browser version keeps the open project in the browser's storage as it changes, and opens it again on the next
   visit, so a reload or a closed tab does not lose work. Save L5X still makes a file to take to Studio 5000.
 - An unexpected error does not close PLCSim: the controller goes to Program mode and a report of the error and the last

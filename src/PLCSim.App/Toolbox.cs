@@ -38,14 +38,23 @@ public sealed class Toolbox : UserControl
         ("Compute/Math",
         [
             ("ABS", "Absolute Value"), ("ADD", "Add"), ("CPT", "Compute"), ("DIV", "Divide"), ("MOD", "Modulo"),
-            ("MUL", "Multiply"), ("NEG", "Negate"), ("SQRT", "Square Root"), ("SUB", "Subtract"),
+            ("MUL", "Multiply"), ("NEG", "Negate"), ("SCP", "Scale with Parameters"), ("SQRT", "Square Root"),
+            ("SUB", "Subtract"),
         ]),
-        ("Move/Logical", [("CLR", "Clear"), ("MOVE", "Move")]),
+        ("File/Misc.", [("COP", "Copy File"), ("FLL", "File Fill")]),
+        ("File/Shift", [("BSL", "Bit Shift Left"), ("BSR", "Bit Shift Right")]),
+        ("Math Conversion", [("BCD_TO", "Convert to Integer"), ("TO_BCD", "Convert to BCD"), ("TRUNC", "Truncate")]),
+        ("Move/Logical",
+        [
+            ("AND", "Bitwise And"), ("BTD", "Bit Field Distribute"), ("CLR", "Clear"), ("MVM", "Masked Move"),
+            ("MOVE", "Move"), ("NOT", "Bitwise Not"), ("OR", "Bitwise Or"), ("XOR", "Bitwise Exclusive Or"),
+        ]),
         ("Program Control",
         [
             ("AFI", "Always False"), ("JMP", "Jump To Label"), ("JSR", "Jump To Subroutine"), ("LBL", "Label"),
             ("NOP", "No Operation"), ("RET", "Return"), ("SBR", "Subroutine"),
         ]),
+        ("Sequencer", [("SQI", "Sequencer Input"), ("SQL", "Sequencer Load"), ("SQO", "Sequencer Output")]),
         ("Timer/Counter",
         [
             ("CTD", "Count Down"), ("CTU", "Count Up"), ("RES", "Reset"), ("RTO", "Retentive Timer On Delay"),

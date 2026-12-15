@@ -18,10 +18,11 @@ PLCSim's own editor is their only editor: it must be complete, not a viewer.
 ## Principles (decided; do not revisit without asking)
 
 1. **Fidelity: documented behavior, exact.** Rockwell does not publish the controller's firmware or compiled program
-   format, so PLCSim models the controller as Rockwell documents it (Logix 5000 instruction help, 1756-RM003, 1756-PM
-   publications): the scan, asynchronous I/O updates at each module's RPI, data types and overflow, prescan, faults,
-   each instruction's behavior. Where documentation is silent, record the question in GAPS.md and ask for a measurement
-   on a real controller. Never fill a gap with a guess presented as fact.
+   format, so PLCSim models the controller as Rockwell documents it (Logix 5000 instruction help, 1756-RM003 and its
+   successor 1756-RM018, 1756-PM publications, 1734-UM001 for the POINT I/O modules): the scan, asynchronous I/O
+   updates at each module's RPI, data types and overflow, prescan, faults, each instruction's behavior. Where
+   documentation is silent, record the question in GAPS.md and ask for a measurement on a real controller. Never fill
+   a gap with a guess presented as fact.
 2. **Logix (Studio 5000), not Micro800.** The lab's controllers are CompactLogix 5370 L1 (1769-L16ER-BB1B) programmed in
    Studio 5000 Logix Designer. Instructions follow Logix semantics (TIMER structures with .EN/.TT/.DN/.PRE/.ACC), not
    IEC function blocks.
@@ -62,13 +63,13 @@ Git:
 
 | Path | Contents |
 | --- | --- |
-| src/PLCSim.Core/Data | `DataType` (atomic and structure types, TIMER and COUNTER layouts), `Tag` (byte-backed values, `DataRef` for a place in a tag, little-endian, bit access), `Operand` (parse and resolve tag references, arrays with tag indexes, bits, members, module tags like `Local:1:I.Data.0`, alias tags), `TagScope` |
+| src/PLCSim.Core/Data | `DataType` (atomic and structure types, TIMER, COUNTER, and CONTROL layouts), `Tag` (byte-backed values, `DataRef` for a place in a tag, little-endian, bit access), `Operand` (parse and resolve tag references, arrays with tag indexes, bits, members, module tags like `Local:1:I.Data.0`, alias tags), `TagScope` |
 | src/PLCSim.Core/Ladder | `Rung` and elements (`InstructionElement`, `BranchElement` with legs), `RungText` (Studio 5000 neutral rung text parser and formatter), `LadderEdit` and `LadderCursor` (editing operations the GUI uses) |
-| src/PLCSim.Core/Instructions | `Instruction` base (Execute with rung-condition-in, Prescan), `ScanContext` (resolve, store with overflow and S:N/S:Z/S:V, faults, per-instruction hidden state), bit, timer/counter, compare, math, advanced math, trigonometry, and program control (JSR/SBR/RET, JMP/LBL) instructions, `Expression` (CPT and CMP expressions: parse, order of operation, evaluate), `InstructionSet` (version 36 mnemonics, with the earlier names converted), `Verifier` (Studio 5000-style verify) |
+| src/PLCSim.Core/Instructions | `Instruction` base (Execute with rung-condition-in, Prescan, pseudo-operands such as a timer's Preset or a sequencer's Position, extra operand checks), `ScanContext` (resolve, store with overflow and S:N/S:Z/S:V, bit-pattern stores, faults, per-instruction hidden state), bit, timer/counter, compare, math, advanced math, trigonometry, move/logical, math conversion, SCP, file (COP, FLL), bit shift, sequencer, and program control (JSR/SBR/RET, JMP/LBL) instructions, `Expression` (CPT and CMP expressions: parse, order of operation, evaluate), `InstructionSet` (version 36 mnemonics, with the earlier names converted), `Verifier` (Studio 5000-style verify) |
 | src/PLCSim.Core/Controller.cs | `Controller` (modes Program/Run/Faulted, prescan, continuous task, simulated microsecond clock with `Advance`, I/O module updates at RPI between scans, major/minor faults, status flags S:FS etc.), `Program` (Scheduled flag), `Routine` |
 | src/PLCSim.Core/ControllerModel.cs | `ControllerModel.L16ER` and its embedded modules |
-| src/PLCSim.Core/IO | `IoModule`, `DiscreteModule` (field bits to and from module tags; placeholder tag layout) |
-| src/PLCSim.Core/Station | 24 V circuit model: `Station` (parts, wires, patch leads, union-find nets, potentials +24/0/floating/short, iterate while relays change), parts (`Supply24`, `Switch`, `Light`, `Relay`, `InputTerminals`, `OutputTerminals`, `JackStrip`, `Fixture`), `LabStation` (the lab station preset with placeholder wiring) |
+| src/PLCSim.Core/IO | `IoModule`, `DiscreteModule` (field bits to and from module tags; placeholder tag layout), `AnalogInputModule` and `AnalogOutputModule` (1734-IE2V and 1734-OE2V with 1734-UM001's data maps and default configuration: scaling, sampling, alarm and clamp status bits) |
+| src/PLCSim.Core/Station | 24 V circuit model: `Station` (parts, wires, patch leads, union-find nets, potentials +24/0/floating/short, iterate while relays change), parts (`Supply24`, `Switch`, `Light`, `Relay`, `InputTerminals`, `OutputTerminals`, `JackStrip`, `Fixture`, `AnalogPanel`), `LabStation` (the lab station preset with placeholder wiring; adds the POINT I/O analog modules to the controller) |
 | src/PLCSim.Core/L5X | `L5xFile` load (tolerant: skips unsupported items with warnings; aliases; task schedule) and save |
 | src/PLCSim.App | Avalonia UI laid out as Studio 5000's window: `MainView` (toolbar and online bar, document tabs for routines and tag lists, station, rung text editor, status bar, overlay for About and notes, task properties panel with scan times, error reporting), `ControllerOrganizer` (project tree), `CrashLog` (session log, crash reports, recovery L5X, stop on a repeating failure), `IWorkStore`/`WorkKeeping` (the browser keeps the open project between visits; set by the host before Avalonia starts), `Toolbox` (searchable instruction categories), `LadderView` (drawing as Studio 5000 does: outputs at the right rail, alias lines, true-instruction bars, (End); hit-testing), `OperandEditor` (popup with tag candidates and tag creation), `StationView` (draws the lab station, interaction, patch leads), `ExampleProject` |
 | src/PLCSim.Desktop, src/PLCSim.Browser | Hosts; each starts `CrashLog`, and the browser sets a local-storage `IWorkStore`. Touching a class with static Avalonia objects (such as `MainView`) before Avalonia starts stops the browser version from running. Every browser build needs the wasm-tools workload; Release is compiled ahead of time (a few minutes) |
@@ -108,15 +109,13 @@ Screenshot harness (and look at the PNGs) after any visual change: the app canno
 
 ## Roadmap (in order unless the maintainer says otherwise)
 
-1. Analog path: the SCP instruction; 1734-IE2V and 1734-OE2V modules with their real tag layout and scaling; the
-   Analog In knob driving an input channel and the 0 to 10 V meter following an output channel.
-2. Replace station placeholders with the real wiring once the wiring list arrives (see GAPS.md "Lab setup"); real
-   module tag names from an exported lab project.
-3. More instructions in the order the labs use them: MVM/AND/OR/XOR/NOT, BSL/BSR, COP/FLL,
-   SQO/SQI, PID (motor speed), then the rest. The Toolbox categories open in the lab photos (Bit, Compare,
-   Compute/Math, Advanced Math, Timer/Counter, Trigonometry) are all simulated.
-4. Editor: drag to move and copy, selecting several rungs or instructions at once, branch extension handles, tag list
-   editing (delete, describe, arrays, program scope, aliases), online editing.
-5. Save patch leads with a project; test a PLCSim-written L5X importing into Studio 5000.
-6. Possibly: Function Block Diagram editor and engine (if the course uses FBD), operator panel (PanelView 800)
+1. Replace station placeholders with the real wiring once the wiring list arrives (see GAPS.md "Lab setup"); real
+   module tag names, slots, and the analog modules' member names and configuration from an exported lab project.
+2. More instructions in the order the labs use them: PID (motor speed), the FIFO and LIFO instructions, then the
+   rest. The Toolbox categories open in the lab photos (Bit, Compare, Compute/Math, Advanced Math, Timer/Counter,
+   Trigonometry) are all simulated.
+3. Editor: drag to move and copy, selecting several rungs or instructions at once, branch extension handles, tag list
+   editing (delete, describe, program scope, aliases), online editing.
+4. Save patch leads with a project; test a PLCSim-written L5X importing into Studio 5000.
+5. Possibly: Function Block Diagram editor and engine (if the course uses FBD), operator panel (PanelView 800)
    simulation, scan-by-scan stepping for teaching.

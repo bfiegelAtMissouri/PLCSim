@@ -11,8 +11,9 @@ using Avalonia.VisualTree;
 
 // Renders the window in a few states and saves each as a PNG: the window as it opens, the About panel, and the example
 // program running with DI 2 pressed (the motor circuit sealed in), the controller tags tab, a toolbox search, the end of
-// the routine, a rung with CMP, MEQ, and CPT, the task properties, JMP, LBL, and JSR, and
-// copy and paste. Add steps here to check new UI.
+// the routine, a rung with CMP, MEQ, and CPT, the task properties, JMP, LBL, and JSR, copy and paste, and the bit
+// shift, sequencer, and masked move boxes with the analog panel's meter following its knob. Add steps here to check
+// new UI.
 string folder = args.Length > 0 ? args[0] : "screenshots";
 Directory.CreateDirectory(folder);
 AppBuilder.Configure<PLCSim.App.App>().UseSkia().WithInterFont()
@@ -82,7 +83,7 @@ Save("5-toolbox-search.png");
 // The end of the routine: the counter rungs and the (End) marker, selected.
 search.Text = "";
 var ladder = window.GetVisualDescendants().OfType<PLCSim.App.LadderView>().First();
-ladder.SelectedRung = 7;
+ladder.SelectedRung = 8;
 var ladderScroll = ladder.FindAncestorOfType<ScrollViewer>()!;
 ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
 Pump(300);
@@ -118,11 +119,11 @@ Pump(300);
 Save("9-program-control.png");
 
 // Copy and paste: the JMP rung copied and pasted above itself, then its XIC copied and pasted after itself.
-ladder.SelectedRung = 8;
+ladder.SelectedRung = 9;
 ladder.EditCursor = null;
 Click("Copy");
 Click("Paste");
-var pastedRung = view.FindDescendantOfType<PLCSim.App.LadderView>()!.Routine!.Rungs[8];
+var pastedRung = view.FindDescendantOfType<PLCSim.App.LadderView>()!.Routine!.Rungs[9];
 ladder.EditCursor = PLCSim.Core.Ladder.LadderCursor.Select(pastedRung, pastedRung.Elements[0]);
 Click("Copy");
 Click("Paste");
@@ -130,3 +131,30 @@ Pump(300);
 ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
 Pump(300);
 Save("10-copy-paste.png");
+
+// A bit shift, a sequencer output, and a masked move, with their tags (an array and two CONTROLs) made first; then
+// Run with the analog panel on and its knob turned, so the meter follows (the example's SCP rung). The JSR rung of
+// step 9 calls its own routine, so it is removed first.
+ladder.Routine!.Rungs.RemoveAll(rung => rung.Text.Contains("JSR", StringComparison.Ordinal));
+var tags = ladder.Controller!.Tags;
+tags.Add(new PLCSim.Core.Data.Tag("Bits", PLCSim.Core.Data.AtomicType.Dint, 2));
+tags.Add(new PLCSim.Core.Data.Tag("Shift", PLCSim.Core.Data.StructType.Control));
+tags.Add(new PLCSim.Core.Data.Tag("Steps", PLCSim.Core.Data.AtomicType.Dint, 4));
+tags.Add(new PLCSim.Core.Data.Tag("Seq", PLCSim.Core.Data.StructType.Control));
+tags.Add(new PLCSim.Core.Data.Tag("Pattern", PLCSim.Core.Data.AtomicType.Dint));
+ladder.SelectedRung = ladder.Routine!.Rungs.Count - 1;
+rungText.Text = "XIC(Start)BSL(Bits[0],Shift,Start,8);";
+Click("Insert as new rung");
+rungText.Text = "XIC(Motor)SQO(Steps[0],16#FF,Pattern,Seq,3,0)MVM(Pattern,16#0F,RunTimer.PRE);";
+Click("Insert as new rung");
+var analogPanel = (PLCSim.Core.Station.AnalogPanel)station.Station!.Part("ANALOG");
+analogPanel.On = true;
+analogPanel.Knob = 0.7;
+Click("Run");
+window.MouseDown(point, MouseButton.Left);
+Pump(300);
+window.MouseUp(point, MouseButton.Left);
+Pump(1000);
+ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
+Pump(300);
+Save("11-shift-sequencer-analog.png");

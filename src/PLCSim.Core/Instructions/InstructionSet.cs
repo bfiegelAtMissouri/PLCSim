@@ -20,6 +20,9 @@ public static class InstructionSet
         new Lim(), new Meq(), new Cmp(), new Mov(), new Clr(),
         Arithmetic.Add(), Arithmetic.Sub(), Arithmetic.Mul(), Arithmetic.Div(), Arithmetic.Mod(),
         UnaryMath.Abs(), UnaryMath.Neg(), UnaryMath.Sqrt(), new Cpt(), new Expt(),
+        new Mvm(), Bitwise.And(), Bitwise.Or(), Bitwise.Xor(), new Not(), new Btd(),
+        new Trunc(), new ToBcd(), new BcdTo(), new Scp(),
+        new Cop(), new Fll(), new BitShift(left: true), new BitShift(left: false), new Sqi(), new Sqo(), new Sql(),
     }.Concat(RealFunction.All()).ToDictionary(instruction => instruction.Mnemonic, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>

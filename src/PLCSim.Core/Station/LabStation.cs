@@ -10,12 +10,41 @@ namespace PLCSim.Core.Station;
 /// a stand, the operator panel, the motor, the analog panel, and three relays in the controller bay), and the desk
 /// modules (a box of selector switches, pushbuttons, and lights, two LabVolt 3201-00 Push Buttons and Lights modules,
 /// and a LabVolt 3205-00 jack box). Which controller points the desk box and the 3205-00 are wired to is not known yet;
-/// the wiring here is a placeholder listed in GAPS.md.
+/// the wiring here is a placeholder listed in GAPS.md. The analog panel's knob drives channel 0 of the 1734-IE2V and its
+/// meter shows channel 0 of the 1734-OE2V, also placeholders.
 /// </summary>
 public static class LabStation
 {
     public const int DeskInputs = 6;
     public const int DeskOutputs = 9;
+
+    /// <summary>The slot of the 1734-IE2V (placeholder: the lab's I/O configuration lists two expansion modules).</summary>
+    public const int AnalogInputSlot = 2;
+
+    /// <summary>The slot of the 1734-OE2V (placeholder).</summary>
+    public const int AnalogOutputSlot = 3;
+
+    /// <summary>
+    /// Adds the station's two POINT I/O analog modules to the controller's expansion I/O, unless it has them already:
+    /// a 1734-IE2V and a 1734-OE2V with the default 50 ms RPI. Their slots and names are placeholders until an exported
+    /// lab project shows them (GAPS.md).
+    /// </summary>
+    public static (AnalogInputModule Input, AnalogOutputModule Output) AddAnalogModules(Controller controller)
+    {
+        var input = controller.Modules.OfType<AnalogInputModule>().FirstOrDefault();
+        if (null == input)
+        {
+            input = new AnalogInputModule("Analog_In", "1734-IE2V", AnalogInputSlot, 2, AnalogLayout.RpiMicroseconds);
+            controller.AddModule(input);
+        }
+        var output = controller.Modules.OfType<AnalogOutputModule>().FirstOrDefault();
+        if (null == output)
+        {
+            output = new AnalogOutputModule("Analog_Out", "1734-OE2V", AnalogOutputSlot, 2, AnalogLayout.RpiMicroseconds);
+            controller.AddModule(output);
+        }
+        return (input, output);
+    }
 
     public static Station Create(Controller controller)
     {
@@ -87,7 +116,8 @@ public static class LabStation
         // Panels drawn but not yet simulated.
         station.Add(new Fixture("HMI", "PanelView 800 2711R-T4T"));
         station.Add(new Fixture("MOTOR", "Motor") { Knob = 0.5 });
-        station.Add(new Fixture("ANALOG", "Analog panel") { Knob = 0.3 });
+        var (analogIn, analogOut) = AddAnalogModules(controller);
+        station.Add(new AnalogPanel("ANALOG", "Analog panel", analogIn, 0, analogOut, 0) { Knob = 0.3 });
         station.Solve();
         return station;
     }

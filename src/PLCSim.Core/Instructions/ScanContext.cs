@@ -146,6 +146,53 @@ public sealed class ScanContext
         };
     }
 
+    /// <summary>The value of an integer operand as 32 bits, converted by sign extension as SQI, SQO, and SQL convert
+    /// SINT and INT tags. Immediate values are 32 bits (16#FFFF_FFFF is -1).</summary>
+    public long GetSignExtended(Operand operand) =>
+        operand.IsConstant ? unchecked((int)(long)operand.Constant!.Value) : Resolve(operand).GetInteger();
+
+    /// <summary>
+    /// An integer operand widened to a DINT by zero extension, as SQI widens a SINT or INT Mask (1756-RM018, SQI): a
+    /// SINT of -1 gives 16#0000_00FF. An immediate value is a DINT already.
+    /// </summary>
+    public long GetZeroExtended(Operand operand)
+    {
+        if (operand.IsConstant)
+        {
+            return unchecked((int)(long)operand.Constant!.Value);
+        }
+        var value = Resolve(operand);
+        long bits = value.GetInteger();
+        return 4 <= value.Type.Size ? bits : bits & ((1L << (8 * value.Type.Size)) - 1);
+    }
+
+    /// <summary>
+    /// Stores a bit pattern in an integer destination, as the logical, masked move, and BCD instructions do: the low
+    /// bits that fit are kept without an overflow, and S:N and S:Z follow the value stored (GAPS.md).
+    /// </summary>
+    public void StoreBits(Operand operand, long bits)
+    {
+        var place = Resolve(operand);
+        place.SetInteger(bits);
+        long stored = place.GetInteger();
+        SetArithmeticFlags(stored < 0, 0 == stored);
+    }
+
+    /// <summary>
+    /// Element <paramref name="index"/> counted from <paramref name="first"/> in the same tag (Array[.POS] for a
+    /// sequencer whose Array operand is Steps[0]). An element past the end of the tag, or before its start, is major
+    /// fault type 4, code 20, as an array subscript out of range is.
+    /// </summary>
+    public DataRef Element(DataRef first, long index)
+    {
+        long offset = first.Offset + index * first.Type.Size;
+        if (offset < 0 || offset + first.Type.Size > first.Buffer.Length)
+        {
+            throw Major(4, 20, $"Element {index} counted from the Array operand is outside the array.");
+        }
+        return new DataRef(first.Buffer, (int)offset, first.Type);
+    }
+
     /// <summary>
     /// Stores a result in a destination tag. A value outside the destination's range keeps only the bits that fit
     /// and sets the overflow status (S:V) with minor fault type 4, code 4. A REAL result stored in an integer is

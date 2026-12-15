@@ -4,16 +4,18 @@
 using PLCSim.Core;
 using PLCSim.Core.Data;
 using PLCSim.Core.Ladder;
+using PLCSim.Core.Station;
 
 namespace PLCSim.App;
 
 /// <summary>The project PLCSim opens with: a start/stop motor circuit, a timer, and a counter on the embedded I/O,
-/// whose points are named by alias tags.</summary>
+/// and the analog panel's knob scaled to its meter, with the I/O points named by alias tags.</summary>
 public static class ExampleProject
 {
     public static Controller Create()
     {
         var controller = new Controller(ControllerModel.L16ER) { Name = "Example" };
+        LabStation.AddAnalogModules(controller);
         controller.Tags.Add(new Tag("Motor", AtomicType.Bool) { Description = "Motor running (sealed in)" });
         controller.Tags.Add(new Tag("RunTimer", StructType.Timer) { Description = "Time the motor has run" });
         controller.Tags.Add(new Tag("Parts", StructType.Counter) { Description = "Parts counted" });
@@ -23,7 +25,8 @@ public static class ExampleProject
         [
             ("Start", "Local:1:I.Data.2"), ("Stop", "Local:1:I.Data.3"), ("PartSensor", "Local:1:I.Data.4"),
             ("ResetCount", "Local:1:I.Data.5"), ("RunLight", "Local:1:O.Data.0"), ("TimeLight", "Local:1:O.Data.1"),
-            ("CountLight", "Local:1:O.Data.5"),
+            ("CountLight", "Local:1:O.Data.5"), ("AnalogIn", $"Local:{LabStation.AnalogInputSlot}:I.Ch0Data"),
+            ("AnalogOut", $"Local:{LabStation.AnalogOutputSlot}:O.Ch0Data"),
         ];
         foreach (var (name, target) in aliases)
         {
@@ -41,6 +44,8 @@ public static class ExampleProject
             ("XIC(PartSensor)ONS(PartOneShot)CTU(Parts,5,0);", "Each press of DI 4 (PartSensor, input 4) counts a part."),
             ("XIC(Parts.DN)OTE(CountLight);", "DO 5 (CountLight, output 5) turns on after 5 parts."),
             ("XIC(ResetCount)RES(Parts);", "DI 5 (ResetCount, input 5) resets the part count."),
+            ("SCP(AnalogIn,0,10000,0,10000,AnalogOut);",
+                "Turn on the analog panel: the Analog Out meter follows the Analog In knob. SCP scales the input channel (0 to 10,000 for 0 to 10 V) to the output channel."),
         ];
         foreach (var (text, comment) in rungs)
         {

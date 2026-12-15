@@ -226,10 +226,10 @@ public sealed class JackStrip : Part
 }
 
 /// <summary>
-/// A part drawn on the station whose electrical behavior is not simulated yet (the operator panel, the motor, and
-/// the analog panel), with switches and knobs the user can still turn.
+/// A part drawn on the station whose electrical behavior is not simulated yet (the operator panel and the motor),
+/// with switches and knobs the user can still turn.
 /// </summary>
-public sealed class Fixture : Part
+public class Fixture : Part
 {
     public Fixture(string id, string label)
         : base(id, label)
@@ -241,4 +241,44 @@ public sealed class Fixture : Part
 
     /// <summary>A knob's position, 0 to 1.</summary>
     public double Knob { get; set; }
+}
+
+/// <summary>
+/// The analog panel: its Analog In knob sets the voltage at an analog input channel, 0 to 10 V across the knob's turn
+/// while the panel's switch is on and 0 V while it is off, and its 0 to 10 V meter shows the voltage of an analog
+/// output channel. Which channels they are wired to, and what the switch powers, are placeholders (GAPS.md).
+/// </summary>
+public sealed class AnalogPanel : Fixture
+{
+    /// <summary>The knob's voltage with the knob turned fully clockwise.</summary>
+    public const double FullScale = 10;
+
+    public AnalogPanel(string id, string label, AnalogInputModule input, int inputChannel, AnalogOutputModule output, int outputChannel)
+        : base(id, label)
+    {
+        Input = input;
+        InputChannel = inputChannel;
+        Output = output;
+        OutputChannel = outputChannel;
+    }
+
+    public AnalogInputModule Input { get; }
+
+    public int InputChannel { get; }
+
+    public AnalogOutputModule Output { get; }
+
+    public int OutputChannel { get; }
+
+    /// <summary>The voltage the knob puts on its input channel.</summary>
+    public double KnobVolts => On ? Knob * FullScale : 0;
+
+    /// <summary>The voltage the meter reads.</summary>
+    public double MeterVolts => Output.FieldVolts[OutputChannel];
+
+    public override bool Update(Station station)
+    {
+        Input.FieldVolts[InputChannel] = KnobVolts;
+        return false;
+    }
 }

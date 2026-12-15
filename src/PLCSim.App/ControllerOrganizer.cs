@@ -70,13 +70,15 @@ public sealed class ControllerOrganizer : UserControl
         tasks.Items.Add(unscheduled);
 
         var embedded = Node("Embedded I/O");
+        var expansion = Node("Expansion I/O");
         foreach (var module in controller.Modules)
         {
-            embedded.Items.Add(Node($"[{module.Slot}] {module.Name}"));
+            (module.IsExpansion ? expansion : embedded).Items.Add(
+                Node(module.IsExpansion ? $"[{module.Slot}] {module.Catalog} {module.Name}" : $"[{module.Slot}] {module.Name}"));
         }
         var controllerNode = Node($"{controller.Model.Catalog} {controller.Name}");
         controllerNode.Items.Add(embedded);
-        controllerNode.Items.Add(Node("Expansion I/O (POINT I/O not simulated yet)"));
+        controllerNode.Items.Add(expansion);
         var io = Node("I/O Configuration");
         io.Items.Add(controllerNode);
 

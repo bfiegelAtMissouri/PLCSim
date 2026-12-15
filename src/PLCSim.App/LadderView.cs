@@ -575,12 +575,16 @@ public sealed class LadderView : Control
     private string DisplayValue(InstructionElement element, int index)
     {
         string text = element.OperandTexts[index];
-        // Timer and counter presets and accumulators show the tag's live values.
-        if (element.Mnemonic is "TON" or "TOF" or "RTO" or "CTU" or "CTD" && index > 0)
+        // Pseudo-operands (a timer's preset and accumulator, a sequencer's length and position) show the structure's
+        // live values.
+        var (structureIndex, members) = InstructionSet.Find(element.Mnemonic)?.PseudoOperands ?? (-1, []);
+        foreach (var (operand, memberName) in members)
         {
-            var structure = Resolve(element.OperandTexts[0]);
-            var member = structure?.Member(1 == index ? "PRE" : "ACC");
-            return member?.GetInteger().ToString(CultureInfo.InvariantCulture) ?? text;
+            if (operand == index && structureIndex < element.OperandTexts.Count)
+            {
+                var member = Resolve(element.OperandTexts[structureIndex])?.Member(memberName);
+                return member?.GetInteger().ToString(CultureInfo.InvariantCulture) ?? text;
+            }
         }
         var place = Resolve(text);
         if (null == place || place.Value.Type is StructType)
@@ -595,7 +599,8 @@ public sealed class LadderView : Control
 
     private bool BitValue(InstructionElement element, string bit)
     {
-        var structure = Resolve(element.OperandTexts.Count > 0 ? element.OperandTexts[0] : "");
+        int structureIndex = Math.Max(0, InstructionSet.Find(element.Mnemonic)?.PseudoOperands.Structure ?? 0);
+        var structure = Resolve(element.OperandTexts.Count > structureIndex ? element.OperandTexts[structureIndex] : "");
         return structure?.Member(bit)?.GetBool() ?? false;
     }
 
@@ -618,8 +623,16 @@ public sealed class LadderView : Control
             "TON" or "TOF" or "RTO" => ["Timer", "Preset", "Accum"],
             "CTU" or "CTD" => ["Counter", "Preset", "Accum"],
             "MOVE" or "ABS" or "NEG" or "SQRT" or "SIN" or "COS" or "TAN" or "ASIN" or "ACOS" or "ATAN" or "LN" or "LOG"
-                => ["Source", "Dest"],
-            "ADD" or "SUB" or "MUL" or "DIV" or "MOD" => ["Source A", "Source B", "Dest"],
+                or "NOT" or "TRUNC" or "TO_BCD" or "BCD_TO" => ["Source", "Dest"],
+            "ADD" or "SUB" or "MUL" or "DIV" or "MOD" or "AND" or "OR" or "XOR" => ["Source A", "Source B", "Dest"],
+            "MVM" => ["Source", "Mask", "Dest"],
+            "BTD" => ["Source", "Source Bit", "Dest", "Dest Bit", "Length"],
+            "SCP" => ["Input", "Input Min", "Input Max", "Scaled Min", "Scaled Max", "Output"],
+            "COP" or "FLL" => ["Source", "Dest", "Length"],
+            "BSL" or "BSR" => ["Array", "Control", "Source Bit", "Length"],
+            "SQI" => ["Array", "Mask", "Source", "Control", "Length", "Position"],
+            "SQO" => ["Array", "Mask", "Dest", "Control", "Length", "Position"],
+            "SQL" => ["Array", "Source", "Control", "Length", "Position"],
             "EXPT" => ["Source X", "Source Y", "Dest"],
             "EQ" or "NE" or "LT" or "LE" or "GT" or "GE" => ["Source A", "Source B"],
             "LIMIT" => ["Low Limit", "Test", "High Limit"],
@@ -641,6 +654,7 @@ public sealed class LadderView : Control
         "TON" or "TOF" or "RTO" => ["EN", "DN"],
         "CTU" => ["CU", "DN"],
         "CTD" => ["CD", "DN"],
+        "BSL" or "BSR" or "SQO" or "SQL" => ["EN", "DN"],
         _ => [],
     };
 

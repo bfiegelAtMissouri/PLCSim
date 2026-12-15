@@ -278,7 +278,6 @@ public class MathTests
         Assert.NotEmpty(VerifyErrors("CPT(N,A > 1);", N, ("A", AtomicType.Dint)));
         Assert.NotEmpty(VerifyErrors("CPT(N,1 + );", N));
         Assert.NotEmpty(VerifyErrors("CPT(N,Missing + 1);", N));
-        Assert.NotEmpty(VerifyErrors("CPT(N,TOD(5));", N));
     }
 
     [Theory]
