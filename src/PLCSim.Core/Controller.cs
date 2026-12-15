@@ -116,6 +116,16 @@ public sealed class Controller
     /// <summary>The number of scans since the controller went to Run.</summary>
     public long ScanCount { get; private set; }
 
+    /// <summary>The time the last scan of the continuous task took, in microseconds, as Studio 5000 shows it in the
+    /// task's properties (Monitor tab). PLCSim takes every scan to last <see cref="ScanMicroseconds"/>.</summary>
+    public long LastScanMicroseconds { get; private set; }
+
+    /// <summary>The longest scan since power-up or the last <see cref="ResetMaxScanTime"/>, in microseconds.</summary>
+    public long MaxScanMicroseconds { get; private set; }
+
+    /// <summary>Clears the maximum scan time, as the Reset button in Studio 5000's task properties does.</summary>
+    public void ResetMaxScanTime() => MaxScanMicroseconds = 0;
+
     internal ScanContext Context { get; }
 
     /// <summary>Raised after each scan, and after each mode change, so a display can update.</summary>
@@ -355,6 +365,8 @@ public sealed class Controller
             return;
         }
         ++ScanCount;
+        LastScanMicroseconds = ScanMicroseconds;
+        MaxScanMicroseconds = Math.Max(MaxScanMicroseconds, LastScanMicroseconds);
         Status.FirstScan = false;
         Changed?.Invoke();
     }

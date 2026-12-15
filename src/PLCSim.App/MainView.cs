@@ -71,6 +71,10 @@ public sealed class MainView : UserControl
     private readonly Border overlay = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x60, 0, 0, 0)) };
     private readonly TextBlock overlayTitle = new() { FontSize = 18, FontWeight = FontWeight.SemiBold };
     private readonly SelectableTextBlock overlayText = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly Border taskOverlay = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x60, 0, 0, 0)) };
+    private readonly TextBlock maxScan = new() { FontFamily = new FontFamily("monospace") };
+    private readonly TextBlock lastScan = new() { FontFamily = new FontFamily("monospace") };
+    private readonly TextBlock scanNote = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(0, 8, 0, 4) };
     private Core.Program currentProgram = null!;
     private Routine currentRoutine = null!;
     private Controller controller = ExampleProject.Create();
@@ -144,6 +148,11 @@ public sealed class MainView : UserControl
         toolbox.ItemChosen += PaletteClicked;
         organizer.RoutineChosen += (program, routine) => OpenDocument(new Document(program, routine));
         organizer.TagsChosen += program => OpenDocument(new Document(program, null));
+        organizer.TaskChosen += () =>
+        {
+            RefreshTaskProperties();
+            taskOverlay.IsVisible = true;
+        };
 
         // Rung text editor.
         var accept = new Button { Content = "Accept rung text" };
@@ -244,7 +253,8 @@ public sealed class MainView : UserControl
                 },
             },
         };
-        Content = new Panel { Children = { root, overlay } };
+        taskOverlay.Child = TaskProperties();
+        Content = new Panel { Children = { root, overlay, taskOverlay } };
 
         Show(controller, fileName);
         DispatcherTimer.Run(Tick, TimeSpan.FromMilliseconds(16));
@@ -407,6 +417,71 @@ public sealed class MainView : UserControl
         RefreshAll();
     }
 
+    /// <summary>
+    /// The continuous task's properties, as Studio 5000 shows them on the Monitor tab of the task's properties: the
+    /// maximum and last scan times, and a button that resets the maximum.
+    /// </summary>
+    private Border TaskProperties()
+    {
+        var reset = new Button { Content = "Reset" };
+        reset.Click += (_, _) =>
+        {
+            controller.ResetMaxScanTime();
+            RefreshTaskProperties();
+        };
+        var close = new Button { Content = "Close", HorizontalAlignment = HorizontalAlignment.Right, IsDefault = true };
+        close.Click += (_, _) => taskOverlay.IsVisible = false;
+        var times = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,Auto"),
+            Margin = new Thickness(0, 6, 0, 0),
+        };
+        void Cell(Control control, int row, int column)
+        {
+            control.Margin = new Thickness(0, 3, 16, 3);
+            control.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetRow(control, row);
+            Grid.SetColumn(control, column);
+            times.Children.Add(control);
+        }
+        Cell(new TextBlock { Text = "Maximum:" }, 0, 0);
+        Cell(maxScan, 0, 1);
+        Cell(reset, 0, 2);
+        Cell(new TextBlock { Text = "Last:" }, 1, 0);
+        Cell(lastScan, 1, 1);
+        return new Border
+        {
+            Background = Brushes.White,
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(18),
+            MaxWidth = 560,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    new TextBlock { Text = "Task Properties - MainTask", FontSize = 18, FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = "Monitor", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 8, 0, 0) },
+                    new TextBlock { Text = "Scan times (elapsed time):" },
+                    times,
+                    scanNote,
+                    close,
+                },
+            },
+        };
+    }
+
+    private void RefreshTaskProperties()
+    {
+        maxScan.Text = $"{controller.MaxScanMicroseconds / 1000.0:F3} ms";
+        lastScan.Text = $"{controller.LastScanMicroseconds / 1000.0:F3} ms";
+        scanNote.Text = $"PLCSim takes every scan of the continuous task to last {controller.ScanMicroseconds / 1000.0:0.###} ms; "
+            + "the time a real scan takes has not been measured yet.";
+    }
+
     private void ShowOverlay(string title, string text)
     {
         overlayTitle.Text = title;
@@ -498,7 +573,11 @@ public sealed class MainView : UserControl
         string fault = controller.MajorFault is { } major
             ? $"Major fault type {major.Type} code {major.Code}: {major.Message} ({major.Where})"
             : controller.MinorFaults.Count > 0 ? $"Minor faults: {controller.MinorFaults.Count}; last: {controller.MinorFaults[^1].Message}" : "";
-        statusText.Text = $"{fileName}   scans: {controller.ScanCount}   time: {controller.Now / 1_000_000.0:F1} s   {fault}";
+        statusText.Text = $"{fileName}   {fault}";
+        if (taskOverlay.IsVisible)
+        {
+            RefreshTaskProperties();
+        }
         int rungs = Routine.Rungs.Count;
         int selected = ladder.SelectedRung;
         rungPosition.Text = activeDocument?.Routine is null ? ""

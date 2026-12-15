@@ -11,7 +11,7 @@ using Avalonia.VisualTree;
 
 // Renders the window in a few states and saves each as a PNG: the window as it opens, the About panel, and the example
 // program running with DI 2 pressed (the motor circuit sealed in), the controller tags tab, a toolbox search, the end of
-// the routine, and a rung with CMP, MEQ, and CPT. Add steps here to check new UI.
+// the routine, a rung with CMP, MEQ, and CPT, and the task properties. Add steps here to check new UI.
 string folder = args.Length > 0 ? args[0] : "screenshots";
 Directory.CreateDirectory(folder);
 AppBuilder.Configure<PLCSim.App.App>().UseSkia().WithInterFont()
@@ -97,3 +97,8 @@ Pump(500);
 ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
 Pump(300);
 Save("7-expressions.png");
+
+// The continuous task's properties (scan times), opened from MainTask in the Controller Organizer.
+window.GetVisualDescendants().OfType<TreeViewItem>().First(item => "MainTask" == item.Header as string).IsSelected = true;
+Pump(300);
+Save("8-task-properties.png");

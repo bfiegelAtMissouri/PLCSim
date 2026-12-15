@@ -34,7 +34,7 @@ The station view draws the lab station from photos. These parts of it are placeh
 
 - Scan time: each scan of the continuous task is taken to last 1 ms. Measure the scan time of typical lab
   programs (the task's scan times in Studio 5000) and the system overhead time slice, and model the time per
-  instruction.
+  instruction. The task properties panel shows this assumed 1 ms as the last and maximum scan time.
 - Instruction timing within a scan: every instruction in a scan sees the time the scan started. I/O updates happen
   between scans, so an input never changes in the middle of a scan as it can on the controller.
 - Input filter delays of the embedded inputs are not modeled.
@@ -111,6 +111,10 @@ are not yet confirmed and need the manual's flow charts or a measurement:
   settle it.
 - Online, PLCSim marks a contact as true from its bit, a coil from its bit, a box without status bits from its rung
   condition, and a timer or counter from its status bits. Compare these marks with Studio 5000 online for each
+  instruction.
+- Task properties: PLCSim shows only the Monitor tab's scan times, opened by clicking MainTask. Studio 5000's dialog
+  (its tabs for type, priority, and watchdog, and how it is opened) has not been compared with the real one.
+- The controller's clock (Studio 5000's Date/Time tab in Controller Properties) is not shown; it waits for the GSV
   instruction.
 - A CPT or CMP expression too long for the instruction's box is cut off in the ladder view (the rung text editor shows
   it whole); how Studio 5000 draws a long expression has not been compared.

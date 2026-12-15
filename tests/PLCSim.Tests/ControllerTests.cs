@@ -235,6 +235,20 @@ public class ControllerTests
     }
 
     [Fact]
+    public void ScanTimesAreKeptUntilTheMaximumIsReset()
+    {
+        var c = Make(["XIC(A)OTE(B);"], ("A", AtomicType.Bool), ("B", AtomicType.Bool));
+        Assert.Equal(0, c.LastScanMicroseconds);
+        c.GoToRun();
+        c.Advance(5000);
+        Assert.Equal(c.ScanMicroseconds, c.LastScanMicroseconds);
+        Assert.Equal(c.ScanMicroseconds, c.MaxScanMicroseconds);
+        c.ResetMaxScanTime();
+        Assert.Equal(0, c.MaxScanMicroseconds);
+        Assert.Equal(c.ScanMicroseconds, c.LastScanMicroseconds);
+    }
+
+    [Fact]
     public void RealToIntegerRoundsHalfToEven()
     {
         var c = Make(["MOVE(2.5,A)MOVE(3.5,B)MOVE(-2.5,D);"], ("A", AtomicType.Dint), ("B", AtomicType.Dint), ("D", AtomicType.Dint));

@@ -32,7 +32,8 @@ is not yet simulated or not yet checked.
   under the new names, as Studio 5000 converts them.
 - A window laid out as Studio 5000 Logix Designer's: a Controller Organizer (tags, tasks, programs, routines, and the
   I/O configuration) at the left, the open routines and tag lists as tabs in the middle, a Toolbox at the right, the
-  controller's status lights and mode at the top, and a status bar with the rung position at the bottom.
+  controller's status lights and mode at the top, and a status bar with the rung position at the bottom. Clicking
+  MainTask shows the task's last and maximum scan times, as the Monitor tab of Studio 5000's task properties does.
 - A graphical ladder editor modeled on Studio 5000's. Rungs are drawn as Studio 5000 draws them: rung numbers in a
   margin, outputs against the right rail, alias tags with the I/O point they stand for in angle brackets, gray
   instruction boxes with their status bits (EN, DN) at the right, and an (End) marker. In Run, the rails turn green and

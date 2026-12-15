@@ -40,12 +40,20 @@ public sealed class ControllerOrganizer : UserControl
     /// <summary>Raised when a set of tags is clicked: a program's, or the controller's (null).</summary>
     public event Action<Core.Program?>? TagsChosen;
 
+    /// <summary>Raised when the continuous task (MainTask) is clicked, to show its properties.</summary>
+    public event Action? TaskChosen;
+
     /// <summary>Builds the tree for a controller's project.</summary>
     public void Show(Controller controller)
     {
         building = true;
         var tasks = Node("Tasks");
-        var mainTask = Node("MainTask");
+        // The task opens a panel, not a tab: clear the selection so a second click opens it again.
+        var mainTask = Node("MainTask", () =>
+        {
+            TaskChosen?.Invoke();
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => tree.SelectedItem = null);
+        });
         var unscheduled = Node("Unscheduled");
         foreach (var program in controller.Programs)
         {
