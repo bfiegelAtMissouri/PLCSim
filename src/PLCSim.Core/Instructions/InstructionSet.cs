@@ -10,6 +10,7 @@ public static class InstructionSet
     {
         new Xic(), new Xio(), new Ote(), new Otl(), new Otu(), new Ons(), new Osr(), new Osf(), new Nop(), new Afi(),
         new Ton(), new Tof(), new Rto(), new Ctu(), new Ctd(), new Res(),
+        new Jsr(), new Sbr(), new Ret(), new Jmp(), new Lbl(),
         new Compare("EQ", "Equal", (a, b) => a == b),
         new Compare("NE", "Not Equal", (a, b) => a != b),
         new Compare("LT", "Less Than", (a, b) => a < b),

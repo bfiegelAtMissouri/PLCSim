@@ -24,12 +24,12 @@ is not yet simulated or not yet checked.
   inputs always give the same results, so tests can check exact timing.
 - Tags: BOOL, SINT, INT, DINT, LINT, REAL, TIMER, and COUNTER, one-dimensional arrays (with tag indexes), bits of
   integers (`Word.3`), and members (`Timer1.DN`). Controller and program scope.
-- Instructions, under the names Logix Designer uses from version 36 on: bit (XIC, XIO, OTE, OTL, OTU, ONS, OSR,
-  OSF), timer and counter (TON, TOF, RTO, CTU, CTD, RES), compare (CMP, EQ, NE, LT, LE, GT, GE, LIMIT, MEQ), compute
-  and math (CPT, ADD, SUB, MUL, DIV, MOD, ABS, NEG, SQRT), advanced math (LOG, LN, EXPT), trigonometry (SIN, COS,
-  TAN, ASIN, ACOS, ATAN), MOVE, CLR, NOP, and AFI. CPT and CMP take expressions with Logix's operators, functions,
-  and order of operation. Rungs written with the earlier names (EQU, GRT, MOV, SQR, XPY, and the others) are read
-  under the new names, as Studio 5000 converts them.
+- Instructions, under the names Logix Designer uses from version 36 on: bit (XIC, XIO, OTE, OTL, OTU, ONS, OSR, OSF),
+  timer and counter (TON, TOF, RTO, CTU, CTD, RES), compare (CMP, EQ, NE, LT, LE, GT, GE, LIMIT, MEQ), compute and math
+  (CPT, ADD, SUB, MUL, DIV, MOD, ABS, NEG, SQRT), advanced math (LOG, LN, EXPT), trigonometry (SIN, COS, TAN, ASIN,
+  ACOS, ATAN), program control (JSR, SBR, RET, JMP, LBL), MOVE, CLR, NOP, and AFI. CPT and CMP take expressions with
+  Logix's operators, functions, and order of operation. Rungs written with the earlier names (EQU, GRT, MOV, SQR, XPY,
+  and the others) are read under the new names, as Studio 5000 converts them.
 - A window laid out as Studio 5000 Logix Designer's: a Controller Organizer (tags, tasks, programs, routines, and the
   I/O configuration) at the left, the open routines and tag lists as tabs in the middle, a Toolbox at the right, the
   controller's status lights and mode at the top, and a status bar with the rung position at the bottom. Clicking
@@ -38,11 +38,11 @@ is not yet simulated or not yet checked.
   margin, outputs against the right rail, alias tags with the I/O point they stand for in angle brackets, gray
   instruction boxes with their status bits (EN, DN) at the right, and an (End) marker. In Run, the rails turn green and
   each true instruction and status bit is marked with green bars, as Studio 5000 shows them online. The Toolbox lists
-  the instructions by category (Common, Bit, Compare, Compute/Math, Move/Logical, Program Control, Timer/Counter) with
-  a search box; click an instruction, a branch, or a place on a wire to select it, then click a Toolbox entry to
-  insert there. Click an operand to type a tag name or number,
-  or pick from the tags that fit; a new name creates the tag. Rungs with errors are marked "e", as in Studio 5000.
-  Delete (or Backspace) deletes the selection, Ctrl+R adds a rung, Ctrl+Z undoes, Ctrl+Y redoes (Cmd on a Mac).
+  the instructions by category (Common, Advanced Math, Bit, Compare, Compute/Math, Move/Logical, Program Control,
+  Timer/Counter, Trigonometry) with a search box; click an instruction, a branch, or a place on a wire to select it,
+  then click a Toolbox entry to insert there. Click an operand to type a tag name or number, or pick from the tags that
+  fit; a new name creates the tag. Rungs with errors are marked "e", as in Studio 5000. Delete (or Backspace) deletes
+  the selection, Ctrl+R adds a rung, Ctrl+Z undoes, Ctrl+Y redoes (Cmd on a Mac).
 - Ladder logic is stored as Studio 5000's rung text (`[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);`), the same text
   Studio 5000's ASCII rung editor and L5X files use, and a selected rung can be edited as text too.
 - Projects open and save as L5X files (Studio 5000's XML export), including alias tags. A project exported from the
@@ -55,6 +55,12 @@ is not yet simulated or not yet checked.
   knobs with the scroll wheel. Patch a lead by clicking one jack and then another; right-click a lead to remove it.
   The 24 V circuit is solved continuously: switches, lights, relay coils and contacts, and the controller's inputs
   and outputs, with a warning for a short circuit. Some of the station's wiring is a placeholder (GAPS.md).
+- The browser version keeps the open project in the browser's storage as it changes, and opens it again on the next
+  visit, so a reload or a closed tab does not lose work. Save L5X still makes a file to take to Studio 5000.
+- An unexpected error does not close PLCSim: the controller goes to Program mode and a report of the error and the last
+  actions is shown. The desktop version also writes a session log, the crash report, and a copy of the open project (an
+  L5X) to PLCSim/logs in the user's local application data folder (on Windows, %LOCALAPPDATA%\PLCSim\logs; on a Mac,
+  ~/Library/Application Support/PLCSim/logs; on Linux, ~/.local/share/PLCSim/logs), keeping the newest 20 of each.
 
 ## Layout
 

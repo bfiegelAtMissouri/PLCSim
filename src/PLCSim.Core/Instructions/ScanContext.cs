@@ -34,6 +34,69 @@ public sealed class ScanContext
     /// <summary>The controller's clock in microseconds.</summary>
     public long Now => Controller.Now;
 
+    /// <summary>True while the controller prescans (going to Run): JMP does not jump and RET does not return.</summary>
+    public bool Prescanning { get; internal set; }
+
+    /// <summary>The label a true JMP named; the routine goes on at the rung with that label after this rung.</summary>
+    internal string? PendingJump { get; set; }
+
+    /// <summary>Set by a true RET: the subroutine ends after this rung.</summary>
+    internal bool Returning { get; set; }
+
+    /// <summary>The values a RET returned, for the JSR that called the subroutine (null when no RET ran).</summary>
+    internal List<PassedValue>? ReturnValues { get; set; }
+
+    /// <summary>The input parameters of the JSR that called the running subroutine, for its SBR (null in a routine
+    /// that no JSR called).</summary>
+    internal List<PassedValue>? CallInputs { get; set; }
+
+    /// <summary>The routine whose rungs are running.</summary>
+    internal Routine? Routine { get; set; }
+
+    /// <summary>How many subroutine calls deep the scan is (0 in a main routine).</summary>
+    internal int CallDepth { get; set; }
+
+    /// <summary>The routines being prescanned, outermost first, so a recursive call is prescanned only once.</summary>
+    internal List<Routine> PrescanStack { get; } = [];
+
+    /// <summary>The value of a parameter operand (JSR input, RET return): an immediate value, a BOOL or number, or the
+    /// bytes of a structure.</summary>
+    internal PassedValue Pass(Operand operand)
+    {
+        if (operand.IsConstant)
+        {
+            return new PassedValue(GetNumber(operand), null);
+        }
+        var place = Resolve(operand);
+        if (place.Type is AtomicType || place.IsBoolean)
+        {
+            return new PassedValue(GetNumber(operand), null);
+        }
+        return new PassedValue(default, place.Buffer.AsSpan(place.Offset, place.Type.Size).ToArray(), place.Type);
+    }
+
+    /// <summary>Copies a passed value into a parameter tag (SBR input, JSR return). A number is stored as an
+    /// instruction stores a result, so the arithmetic status flags follow it; a structure is copied when the tag has
+    /// the same type. Rockwell says only that parameters of different types "may produce unexpected results", so
+    /// PLCSim copies nothing between a number and a structure or between structures of different types (GAPS.md).</summary>
+    internal void Receive(Operand operand, PassedValue value)
+    {
+        var place = Resolve(operand);
+        bool numeric = place.Type is AtomicType || place.IsBoolean;
+        if (null == value.Bytes)
+        {
+            if (numeric)
+            {
+                Store(operand, value.Number);
+            }
+            return;
+        }
+        if (ReferenceEquals(place.Type, value.Type))
+        {
+            value.Bytes.CopyTo(place.Buffer.AsSpan(place.Offset));
+        }
+    }
+
     public DataRef Resolve(Operand operand)
     {
         try
@@ -166,6 +229,10 @@ public sealed class ScanContext
     public T State<T>(InstructionElement element) where T : class, new() =>
         Controller.InstructionState(element) as T ?? (T)Controller.SetInstructionState(element, new T());
 }
+
+/// <summary>A value passed between a JSR and its subroutine: a number (a BOOL passes 0 or 1), or the bytes of a
+/// structure and its type.</summary>
+internal readonly record struct PassedValue(Number Number, byte[]? Bytes, DataType? Type = null);
 
 /// <summary>A number as the controller computes with it: a 64-bit integer, or a REAL (kept as a double while
 /// computing, rounded to single precision when stored).</summary>

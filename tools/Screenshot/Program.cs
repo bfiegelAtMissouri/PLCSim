@@ -11,7 +11,8 @@ using Avalonia.VisualTree;
 
 // Renders the window in a few states and saves each as a PNG: the window as it opens, the About panel, and the example
 // program running with DI 2 pressed (the motor circuit sealed in), the controller tags tab, a toolbox search, the end of
-// the routine, a rung with CMP, MEQ, and CPT, and the task properties. Add steps here to check new UI.
+// the routine, a rung with CMP, MEQ, and CPT, the task properties, JMP, LBL, and JSR, and
+// copy and paste. Add steps here to check new UI.
 string folder = args.Length > 0 ? args[0] : "screenshots";
 Directory.CreateDirectory(folder);
 AppBuilder.Configure<PLCSim.App.App>().UseSkia().WithInterFont()
@@ -102,3 +103,30 @@ Save("7-expressions.png");
 window.GetVisualDescendants().OfType<TreeViewItem>().First(item => "MainTask" == item.Header as string).IsSelected = true;
 Pump(300);
 Save("8-task-properties.png");
+
+// Program control: a JMP over a rung to its LBL, and a JSR box with an input and a return parameter (Program mode,
+// so the JSR does not run).
+window.GetVisualDescendants().OfType<Button>().Last(button => "Close" == button.Content as string).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+Click("Program");
+rungText.Text = "XIC(Start)JMP(Skip);";
+Click("Insert as new rung");
+rungText.Text = "LBL(Skip)JSR(MainRoutine,1,Parts.ACC,RunTimer.PRE);";
+Click("Insert as new rung");
+Pump(300);
+ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
+Pump(300);
+Save("9-program-control.png");
+
+// Copy and paste: the JMP rung copied and pasted above itself, then its XIC copied and pasted after itself.
+ladder.SelectedRung = 8;
+ladder.EditCursor = null;
+Click("Copy");
+Click("Paste");
+var pastedRung = view.FindDescendantOfType<PLCSim.App.LadderView>()!.Routine!.Rungs[8];
+ladder.EditCursor = PLCSim.Core.Ladder.LadderCursor.Select(pastedRung, pastedRung.Elements[0]);
+Click("Copy");
+Click("Paste");
+Pump(300);
+ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
+Pump(300);
+Save("10-copy-paste.png");

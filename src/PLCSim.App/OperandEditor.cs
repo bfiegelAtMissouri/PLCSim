@@ -79,6 +79,10 @@ public sealed class OperandEditor
 
     public Controller? Controller { get; set; }
 
+    /// <summary>True when the operand being edited is a routine or label name, a number, or an expression, so a new
+    /// name does not offer to create a tag.</summary>
+    private bool namesNotTags;
+
     public Core.Program? Program { get; set; }
 
     /// <summary>Raised when an operand is entered: the instruction, the operand's index, the text, and the data type
@@ -90,7 +94,8 @@ public sealed class OperandEditor
         element = instruction;
         index = operandIndex;
         var definition = InstructionSet.Find(instruction.Mnemonic);
-        var kind = definition?.Operands.ElementAtOrDefault(operandIndex) ?? OperandKind.Source;
+        var kind = definition?.OperandsFor(instruction.OperandTexts).ElementAtOrDefault(operandIndex) ?? OperandKind.Source;
+        namesNotTags = kind is OperandKind.Routine or OperandKind.Label or OperandKind.Immediate or OperandKind.Expression;
         title.Text = $"{instruction.Mnemonic} operand {operandIndex + 1}: {Describe(kind, definition)}";
         createType.SelectedItem = DefaultType(kind, definition);
         candidates = () => Candidates(kind, definition);
@@ -111,7 +116,7 @@ public sealed class OperandEditor
     }
 
     private bool IsNewTag(string name) =>
-        null != Controller && Tag.IsValidName(name) && !Operand.TryParseNumber(name, out _, out _)
+        !namesNotTags && null != Controller && Tag.IsValidName(name) && !Operand.TryParseNumber(name, out _, out _)
         && null == Controller.Tags.Find(name) && null == Program?.Tags.Find(name);
 
     private void Accept()
@@ -134,6 +139,10 @@ public sealed class OperandEditor
         OperandKind.Destination => "a numeric tag",
         OperandKind.Integer => "an integer or a SINT, INT, or DINT tag",
         OperandKind.Expression => "an expression, such as (Speed * 2) + Offset",
+        OperandKind.Routine => "the name of a routine in this program",
+        OperandKind.Label => "a label name (letters, numbers, and underscores)",
+        OperandKind.Parameter => "a number, or a BOOL, numeric, or structure tag to pass",
+        OperandKind.ParameterTag => "a BOOL, numeric, or structure tag to receive a value",
         _ => "a number",
     };
 
@@ -149,6 +158,25 @@ public sealed class OperandEditor
     {
         if (null == Controller || OperandKind.Immediate == kind)
         {
+            yield break;
+        }
+        if (OperandKind.Routine == kind)
+        {
+            foreach (var routine in Program?.Routines ?? [])
+            {
+                yield return routine.Name;
+            }
+            yield break;
+        }
+        if (OperandKind.Label == kind)
+        {
+            var labels = (Program?.Routines ?? []).SelectMany(r => r.Rungs).SelectMany(rung => rung.Instructions)
+                .Where(e => "LBL" == e.Mnemonic && 1 == e.OperandTexts.Count && "?" != e.OperandTexts[0])
+                .Select(e => e.OperandTexts[0]).Distinct(StringComparer.OrdinalIgnoreCase);
+            foreach (string label in labels)
+            {
+                yield return label;
+            }
             yield break;
         }
         // Alias tags whose target fits the operand.

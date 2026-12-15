@@ -173,16 +173,18 @@ public sealed class Controller
             {
                 for (int i = 0; i < routine.Rungs.Count; ++i)
                 {
+                    string where = $"{program.Name}/{routine.Name} rung {i}";
                     foreach (var element in routine.Rungs[i].Instructions)
                     {
-                        string where = $"{program.Name}/{routine.Name} rung {i}";
-                        string? error = Verifier.Check(element, program.Tags, Tags);
+                        string? error = Verifier.Check(element, program, Tags);
                         if (null != error)
                         {
                             errors.Add($"{where}: {error}");
                         }
                     }
+                    errors.AddRange(Verifier.CheckPlacement(routine, i).Select(error => $"{where}: {error}"));
                 }
+                errors.AddRange(Verifier.CheckLabels(routine).Select(error => $"{program.Name}/{routine.Name}: {error}"));
             }
         }
         return errors;
@@ -194,11 +196,17 @@ public sealed class Controller
         var errors = new List<string>();
         foreach (var element in rung.Instructions)
         {
-            string? error = Verifier.Check(element, program.Tags, Tags);
+            string? error = Verifier.Check(element, program, Tags);
             if (null != error)
             {
                 errors.Add(error);
             }
+        }
+        var routine = program.Routines.FirstOrDefault(r => r.Rungs.Contains(rung));
+        if (null != routine)
+        {
+            errors.AddRange(Verifier.CheckPlacement(routine, routine.Rungs.IndexOf(rung)));
+            errors.AddRange(Verifier.CheckLabels(routine, rung));
         }
         return errors;
     }
@@ -287,22 +295,54 @@ public sealed class Controller
         }
     }
 
+    /// <summary>Prescans each program's main routine, and through its JSR instructions every subroutine it calls
+    /// (1756-RM003: prescan runs every subroutine regardless of rung condition).</summary>
     private void Prescan()
     {
-        foreach (var program in Programs)
+        Context.Prescanning = true;
+        try
         {
-            Context.Program = program;
-            foreach (var routine in program.Routines)
+            foreach (var program in Programs)
             {
-                for (int i = 0; i < routine.Rungs.Count; ++i)
+                Context.Program = program;
+                if (program.MainRoutine is { } routine)
                 {
-                    Context.Where = $"{program.Name}/{routine.Name} rung {i}";
-                    foreach (var element in routine.Rungs[i].Instructions)
-                    {
-                        element.Definition!.Prescan(Context, element);
-                    }
+                    PrescanSubroutine(program, routine);
                 }
             }
+        }
+        finally
+        {
+            Context.Prescanning = false;
+            Context.PrescanStack.Clear();
+        }
+    }
+
+    /// <summary>Prescans a routine's instructions. A routine already being prescanned (a recursive call) is not
+    /// prescanned again; separate calls to the same routine prescan it each time.</summary>
+    internal void PrescanSubroutine(Program program, Routine routine)
+    {
+        if (Context.PrescanStack.Contains(routine))
+        {
+            return;
+        }
+        Context.PrescanStack.Add(routine);
+        string where = Context.Where;
+        try
+        {
+            for (int i = 0; i < routine.Rungs.Count; ++i)
+            {
+                Context.Where = $"{program.Name}/{routine.Name} rung {i}";
+                foreach (var element in routine.Rungs[i].Instructions)
+                {
+                    element.Definition!.Prescan(Context, element);
+                }
+            }
+        }
+        finally
+        {
+            Context.PrescanStack.RemoveAt(Context.PrescanStack.Count - 1);
+            Context.Where = where;
         }
     }
 
@@ -348,6 +388,11 @@ public sealed class Controller
         {
             return;
         }
+        rungsThisScan = 0;
+        Context.PendingJump = null;
+        Context.Returning = false;
+        Context.CallDepth = 0;
+        Context.CallInputs = null;
         try
         {
             foreach (var program in Programs)
@@ -371,14 +416,83 @@ public sealed class Controller
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// The most rungs one scan may run before PLCSim stops it with a watchdog fault. A JMP back to an earlier rung, or
+    /// a subroutine that calls itself, can keep a scan from ever ending; on a controller the task's watchdog (500 ms by
+    /// default) then faults it. PLCSim does not time instructions, so it counts rungs instead (GAPS.md).
+    /// </summary>
+    public const int RungLimitPerScan = 1_000_000;
+
+    /// <summary>The deepest nesting of subroutine calls PLCSim runs before it stops the scan with a watchdog fault
+    /// (GAPS.md).</summary>
+    public const int CallDepthLimit = 200;
+
+    private int rungsThisScan;
+
+    /// <summary>Runs a routine's rungs in order. After a rung with a true JMP, execution goes on at the rung that
+    /// starts with its label; after a rung with a true RET, the routine ends.</summary>
     private void RunRoutine(Program program, Routine routine)
     {
+        Context.Routine = routine;
         for (int i = 0; i < routine.Rungs.Count; ++i)
         {
+            if (++rungsThisScan > RungLimitPerScan)
+            {
+                throw Watchdog($"the scan ran more than {RungLimitPerScan:N0} rungs (a JMP or JSR loop?)");
+            }
             Context.Where = $"{program.Name}/{routine.Name} rung {i}";
             RunSeries(routine.Rungs[i].Elements, true);
+            if (Context.Returning)
+            {
+                Context.PendingJump = null;
+                return;
+            }
+            if (Context.PendingJump is { } label)
+            {
+                Context.PendingJump = null;
+                int target = Verifier.FindLabel(routine, label);
+                if (target < 0)
+                {
+                    throw Context.Major(4, 42, $"JMP({label}): there is no LBL({label}) in {routine.Name}.");
+                }
+                i = target - 1;
+            }
         }
     }
+
+    /// <summary>Runs a subroutine for a JSR with its input parameters; returns the values its RET returned, or null
+    /// when it ended without a RET.</summary>
+    internal List<PassedValue>? RunSubroutine(Program program, Routine routine, List<PassedValue> inputs)
+    {
+        if (Context.CallDepth >= CallDepthLimit)
+        {
+            throw Watchdog($"subroutines were called more than {CallDepthLimit} deep (a JSR that calls itself?)");
+        }
+        string where = Context.Where;
+        var caller = Context.Routine;
+        var callerInputs = Context.CallInputs;
+        Context.CallInputs = inputs;
+        Context.ReturnValues = null;
+        ++Context.CallDepth;
+        try
+        {
+            RunRoutine(program, routine);
+            return Context.ReturnValues;
+        }
+        finally
+        {
+            --Context.CallDepth;
+            Context.Returning = false;
+            Context.ReturnValues = null;
+            Context.CallInputs = callerInputs;
+            Context.Routine = caller;
+            Context.Where = where;
+        }
+    }
+
+    /// <summary>Major fault type 6, code 1: the task watchdog expired.</summary>
+    private MajorFaultException Watchdog(string why) =>
+        Context.Major(6, 1, $"Task watchdog expired: {why}.");
 
     /// <summary>
     /// Runs elements in series. Every instruction executes, even after the rung condition goes false, so outputs

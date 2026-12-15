@@ -29,6 +29,20 @@ public enum OperandKind
 
     /// <summary>An expression of tags, immediate values, and operators (CPT and CMP).</summary>
     Expression,
+
+    /// <summary>The name of a routine in the same program (JSR).</summary>
+    Routine,
+
+    /// <summary>A label name (JMP and LBL).</summary>
+    Label,
+
+    /// <summary>A value to pass: an immediate value or a BOOL, number, or structure tag (JSR's input parameters and
+    /// RET's return parameters).</summary>
+    Parameter,
+
+    /// <summary>A BOOL, number, or structure tag that receives a passed value (JSR's return parameters and SBR's input
+    /// parameters).</summary>
+    ParameterTag,
 }
 
 /// <summary>
@@ -42,7 +56,12 @@ public abstract class Instruction
     /// <summary>A short name, as the instruction help titles it ("Examine If Closed").</summary>
     public abstract string Title { get; }
 
+    /// <summary>The operands a new instruction has (each written "?" until entered).</summary>
     public abstract OperandKind[] Operands { get; }
+
+    /// <summary>The operands an instruction with these operand texts must have. Most instructions have a fixed list;
+    /// JSR, SBR, and RET take as many parameters as are written.</summary>
+    public virtual OperandKind[] OperandsFor(IReadOnlyList<string> texts) => Operands;
 
     /// <summary>For structure operands: the type they must be.</summary>
     public virtual StructType? StructureType => null;

@@ -295,7 +295,7 @@ public sealed class LadderView : Control
     /// <summary>The top of a box relative to its rung: the rung's wire meets the box at its first operand row.</summary>
     private static double BoxTop(double y) => y + WireY - BoxHeader - BoxRow / 2;
 
-    private static bool IsSymbol(string mnemonic) => mnemonic is "XIC" or "XIO" or "OTE" or "OTL" or "OTU" or "ONS";
+    private static bool IsSymbol(string mnemonic) => mnemonic is "XIC" or "XIO" or "OTE" or "OTL" or "OTU" or "ONS" or "LBL" or "JMP";
 
     // Drawing -----------------------------------------------------------------------------------------------------
 
@@ -402,7 +402,7 @@ public sealed class LadderView : Control
     private void DrawSymbol(DrawingContext context, InstructionElement element, double x, double y, double width, double mid)
     {
         double cx = x + width / 2;
-        bool contact = element.Mnemonic is "XIC" or "XIO" or "ONS";
+        bool contact = element.Mnemonic is "XIC" or "XIO" or "ONS" or "LBL";
         double half = contact ? 8 : 12;
         context.DrawLine(WirePen, new Point(x, mid), new Point(cx - half, mid));
         context.DrawLine(WirePen, new Point(cx + half, mid), new Point(x + width, mid));
@@ -433,12 +433,17 @@ public sealed class LadderView : Control
             {
                 context.DrawLine(SymbolPen, new Point(cx - 6, mid + 9), new Point(cx + 6, mid - 9));
             }
-            if ("ONS" == element.Mnemonic)
+            if (element.Mnemonic is "ONS" or "LBL")
             {
-                var ons = Text("ONS", 9, Ink, Font);
-                context.DrawText(ons, new Point(cx - ons.Width / 2, mid + 12));
+                var name = Text(element.Mnemonic, 9, Ink, Font);
+                context.DrawText(name, new Point(cx - name.Width / 2, mid + 12));
             }
             return;
+        }
+        if ("JMP" == element.Mnemonic)
+        {
+            var jmp = Text("JMP", 9, Ink, Font);
+            context.DrawText(jmp, new Point(cx - jmp.Width / 2, mid + 14));
         }
         context.DrawGeometry(null, SymbolPen, Arc(cx - 4, mid, 11, left: true));
         context.DrawGeometry(null, SymbolPen, Arc(cx + 4, mid, 11, left: false));
@@ -462,7 +467,7 @@ public sealed class LadderView : Control
         context.DrawRectangle(null, BoxPen, new Rect(left, top, BoxWidth, height));
         var title = Text(element.Mnemonic, 12, Ink, Bold);
         context.DrawText(title, new Point(left + 6, top + (BoxHeader - title.Height) / 2));
-        var labels = OperandLabels(element.Mnemonic, element.OperandTexts.Count);
+        var labels = OperandLabels(element);
         for (int i = 0; i < element.OperandTexts.Count; ++i)
         {
             double rowY = top + BoxHeader + BoxRow * i;
@@ -594,9 +599,21 @@ public sealed class LadderView : Control
         return structure?.Member(bit)?.GetBool() ?? false;
     }
 
-    private static string[] OperandLabels(string mnemonic, int count)
+    private static string[] OperandLabels(InstructionElement element)
     {
-        string[] labels = mnemonic switch
+        int count = element.OperandTexts.Count;
+        if ("JSR" == element.Mnemonic)
+        {
+            int inputs = Math.Max(0, Jsr.InputCount(element.OperandTexts));
+            return Enumerable.Range(0, count).Select(i => i switch
+            {
+                0 => "Routine Name",
+                1 => "Input Count",
+                _ when i < 2 + inputs => "Input Par",
+                _ => "Return Par",
+            }).ToArray();
+        }
+        string[] labels = element.Mnemonic switch
         {
             "TON" or "TOF" or "RTO" => ["Timer", "Preset", "Accum"],
             "CTU" or "CTD" => ["Counter", "Preset", "Accum"],
@@ -612,6 +629,8 @@ public sealed class LadderView : Control
             "OSR" or "OSF" => ["Storage Bit", "Output Bit"],
             "RES" => ["Structure"],
             "CLR" => ["Dest"],
+            "SBR" => [.. Enumerable.Repeat("Input Par", count)],
+            "RET" => [.. Enumerable.Repeat("Return Par", count)],
             _ => [],
         };
         return Enumerable.Range(0, count).Select(i => i < labels.Length ? labels[i] : $"Operand {i + 1}").ToArray();

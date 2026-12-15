@@ -6,6 +6,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -69,6 +70,7 @@ public sealed class MainView : UserControl
     private readonly List<Document> documents = [];
     private Document? activeDocument;
     private readonly Border overlay = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x60, 0, 0, 0)) };
+    private readonly Button openLogFolder = new() { Content = "Open log folder", IsVisible = false };
     private readonly TextBlock overlayTitle = new() { FontSize = 18, FontWeight = FontWeight.SemiBold };
     private readonly SelectableTextBlock overlayText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Border taskOverlay = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x60, 0, 0, 0)) };
@@ -79,6 +81,8 @@ public sealed class MainView : UserControl
     private Routine currentRoutine = null!;
     private Controller controller = ExampleProject.Create();
     private string fileName = "Example.L5X";
+    private string? keptL5x;
+    private long nextKeepTicks;
 
     /// <summary>The controller status lights of the online bar.</summary>
     private enum ControllerStatus
@@ -104,9 +108,21 @@ public sealed class MainView : UserControl
         var programButton = new Button { Content = "Program" };
         ToolTip.SetTip(runButton, "Put the controller in Run mode (Studio 5000: Remote Run)");
         ToolTip.SetTip(programButton, "Put the controller in Program mode to edit (Studio 5000: Remote Program)");
-        runButton.Click += (_, _) => Report(controller.GoToRun());
-        programButton.Click += (_, _) => controller.GoToProgram();
-        clearFaults.Click += (_, _) => controller.ClearFaults();
+        runButton.Click += (_, _) =>
+        {
+            CrashLog.Note("run");
+            Report(controller.GoToRun());
+        };
+        programButton.Click += (_, _) =>
+        {
+            CrashLog.Note("program mode");
+            controller.GoToProgram();
+        };
+        clearFaults.Click += (_, _) =>
+        {
+            CrashLog.Note("clear faults");
+            controller.ClearFaults();
+        };
         open.Click += async (_, _) => await OpenAsync();
         save.Click += async (_, _) => await SaveAsync();
         newProject.Click += (_, _) => Show(NewProject(), "Untitled.L5X");
@@ -165,11 +181,20 @@ public sealed class MainView : UserControl
         delete.Click += (_, _) => DeleteRung();
         undoButton.Click += (_, _) => Undo();
         redoButton.Click += (_, _) => Redo();
+        var cutButton = new Button { Content = "Cut" };
+        var copyButton = new Button { Content = "Copy" };
+        var pasteButton = new Button { Content = "Paste" };
+        ToolTip.SetTip(cutButton, "Cut the selected instruction, branch, or rung (Ctrl+X)");
+        ToolTip.SetTip(copyButton, "Copy the selected instruction, branch, or rung (Ctrl+C)");
+        ToolTip.SetTip(pasteButton, "Paste after the selected instruction, or pasted rungs above the selected rung (Ctrl+V)");
+        cutButton.Click += async (_, _) => await CopyAsync(cut: true);
+        copyButton.Click += async (_, _) => await CopyAsync(cut: false);
+        pasteButton.Click += async (_, _) => await PasteAsync();
         var editor = new StackPanel { Spacing = 4, Margin = new Thickness(6) };
         editor.Children.AddRange([
             new TextBlock { Text = "Selected rung as text (Studio 5000's ASCII rung text)", FontWeight = FontWeight.SemiBold },
             rungTextBox, commentBox,
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { accept, insert, delete, new Separator { Width = 12 }, undoButton, redoButton } },
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { accept, insert, delete, new Separator { Width = 12 }, undoButton, redoButton, new Separator { Width = 12 }, cutButton, copyButton, pasteButton } },
             messageText,
         ]);
 
@@ -234,6 +259,8 @@ public sealed class MainView : UserControl
         // available in the browser version).
         var close = new Button { Content = "Close", HorizontalAlignment = HorizontalAlignment.Right, IsDefault = true };
         close.Click += (_, _) => overlay.IsVisible = false;
+        openLogFolder.Click += (_, _) => CrashLog.OpenFolder();
+        var overlayButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { openLogFolder, close } };
         overlay.Child = new Border
         {
             Background = Brushes.White,
@@ -248,7 +275,7 @@ public sealed class MainView : UserControl
                 Children =
                 {
                     Docked(overlayTitle, Dock.Top),
-                    Docked(close, Dock.Bottom),
+                    Docked(overlayButtons, Dock.Bottom),
                     new ScrollViewer { Content = overlayText, Margin = new Thickness(0, 10) },
                 },
             },
@@ -256,7 +283,11 @@ public sealed class MainView : UserControl
         taskOverlay.Child = TaskProperties();
         Content = new Panel { Children = { root, overlay, taskOverlay } };
 
+        CrashLog.ProjectL5x = () => L5xFile.Save(controller);
         Show(controller, fileName);
+        // The example as it opens is not kept: only a change to it, or another project, is the student's work.
+        keptL5x = fileName + "\n" + L5xFile.Save(controller);
+        RestoreWork();
         DispatcherTimer.Run(Tick, TimeSpan.FromMilliseconds(16));
     }
 
@@ -283,6 +314,7 @@ public sealed class MainView : UserControl
 
     private void Show(Controller next, string name)
     {
+        CrashLog.Note($"show project {name}, {next.Programs.Count} programs");
         controller = next;
         fileName = name;
         if (0 == controller.Programs.Count)
@@ -308,6 +340,7 @@ public sealed class MainView : UserControl
     /// <summary>Opens a routine or a tag list in a tab (or goes to its tab if it is open already).</summary>
     private void OpenDocument(Document document)
     {
+        CrashLog.Note($"open tab {DocumentTitle(document)}");
         var existing = documents.FirstOrDefault(d => d == document);
         if (null == existing)
         {
@@ -484,6 +517,7 @@ public sealed class MainView : UserControl
 
     private void ShowOverlay(string title, string text)
     {
+        openLogFolder.IsVisible = false;
         overlayTitle.Text = title;
         overlayText.Text = text;
         overlay.IsVisible = true;
@@ -506,9 +540,10 @@ public sealed class MainView : UserControl
         + "Allen-Bradley, CompactLogix, Logix, and Studio 5000 are trademarks of Rockwell Automation, Inc.; PLCSim is not "
         + "affiliated with or endorsed by Rockwell Automation.");
 
-    /// <summary>Reports an unexpected error instead of closing the app; the controller goes to Program mode so a
-    /// failing scan does not repeat the error every frame.</summary>
-    public void ReportError(Exception exception, string where)
+    /// <summary>Reports an unexpected error instead of closing the app: writes a crash report (with a recovery copy of
+    /// the project on the desktop) and puts the controller in Program mode, so a failing scan does not repeat the error
+    /// every frame. Returns false when the same failure keeps repeating and the caller must stop.</summary>
+    public bool ReportError(Exception exception, string where)
     {
         try
         {
@@ -518,10 +553,18 @@ public sealed class MainView : UserControl
         {
             // Reporting must not fail.
         }
+        var (report, path, mayContinue) = CrashLog.Report(exception, where);
+        string kept = null == path
+            ? "This browser keeps your project; saving it with Save L5X is still a good idea."
+            : $"A crash report and a copy of your project were saved in {CrashLog.Folder} ({Path.GetFileName(path)}).";
+        string next = mayContinue
+            ? "Your project is still open."
+            : "The same error keeps repeating, so the simulation has stopped. Save your project and restart PLCSim.";
         ShowOverlay("Something went wrong",
-            $"PLCSim hit an unexpected error {where}, and the controller was put in Program mode. Your project is still "
-            + "open; saving it now is a good idea.\n\nPlease send this text with a description of what you were doing:\n\n"
-            + $"PLCSim {Version}\n{exception}");
+            $"PLCSim hit an unexpected error {where}, and the controller was put in Program mode. {next} {kept}\n\n"
+            + "Please send this text (or the crash report) with a description of what you were doing:\n\n" + report);
+        openLogFolder.IsVisible = null != path;
+        return mayContinue;
     }
 
     /// <summary>Runs the controller for the real time since the last tick (at most 100 ms, so a pause does not
@@ -539,12 +582,61 @@ public sealed class MainView : UserControl
             station.Solve();
             stationView.Animate(micro / 1_000_000.0);
             RefreshAll();
+            if (now >= nextKeepTicks)
+            {
+                nextKeepTicks = now + KeepInterval * Stopwatch.Frequency;
+                KeepWork();
+            }
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            ReportError(exception, "while running the controller");
+            return ReportError(exception, "while running the controller");
         }
         return true;
+    }
+
+    /// <summary>Seconds between checks for changes to keep in the work store.</summary>
+    private const long KeepInterval = 2;
+
+    /// <summary>Opens the project kept from the last visit, if there is one; a kept project that no longer opens is
+    /// left alone and the example opens instead.</summary>
+    private void RestoreWork()
+    {
+        var kept = WorkKeeping.Store?.Load();
+        if (null == kept)
+        {
+            return;
+        }
+        try
+        {
+            var loaded = L5xFile.Load(kept.Value.L5x, out _);
+            Show(loaded, kept.Value.FileName);
+            keptL5x = fileName + "\n" + kept.Value.L5x;
+            messageText.Foreground = Brushes.DimGray;
+            messageText.Text = $"Your work from your last visit ({fileName}) is open again; this browser keeps it as you "
+                + "work. Save L5X keeps a copy on your computer, and New starts over.";
+        }
+        catch (Exception exception) when (exception is FormatException or System.Xml.XmlException or OperandException or ArgumentException)
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = $"The work kept from your last visit could not be opened ({exception.Message}).";
+        }
+    }
+
+    /// <summary>Keeps the project in the work store when it has changed since it was last kept.</summary>
+    private void KeepWork()
+    {
+        var store = WorkKeeping.Store;
+        if (null == store)
+        {
+            return;
+        }
+        string l5x = L5xFile.Save(controller);
+        string kept = fileName + "\n" + l5x;
+        if (kept != keptL5x && store.Save(l5x, fileName))
+        {
+            keptL5x = kept;
+        }
     }
 
     private void RefreshAll()
@@ -660,6 +752,7 @@ public sealed class MainView : UserControl
 
     private void Undo()
     {
+        CrashLog.Note("undo");
         if (CheckProgramMode() && undo.Count > 0)
         {
             redo.Push(Snapshot());
@@ -669,6 +762,7 @@ public sealed class MainView : UserControl
 
     private void Redo()
     {
+        CrashLog.Note("redo");
         if (CheckProgramMode() && redo.Count > 0)
         {
             undo.Push(Snapshot());
@@ -739,6 +833,7 @@ public sealed class MainView : UserControl
 
     private void PaletteClicked(string item)
     {
+        CrashLog.Note($"toolbox {item}, rung {ladder.SelectedRung}");
         if (!CheckProgramMode())
         {
             return;
@@ -804,6 +899,7 @@ public sealed class MainView : UserControl
 
     private void DeleteSelection()
     {
+        CrashLog.Note($"delete selection, rung {ladder.SelectedRung}");
         if (!CheckProgramMode())
         {
             return;
@@ -828,6 +924,7 @@ public sealed class MainView : UserControl
 
     private void OperandEntered(InstructionElement element, int index, string text, DataType? create)
     {
+        CrashLog.Note($"operand {index} of {element.Mnemonic} set to {text}" + (null == create ? "" : $", creating a {create.Name}"));
         if (!CheckProgramMode())
         {
             return;
@@ -865,6 +962,15 @@ public sealed class MainView : UserControl
             case Key.Z when command:
                 Undo();
                 break;
+            case Key.C when command:
+                _ = CopyAsync(cut: false);
+                break;
+            case Key.X when command:
+                _ = CopyAsync(cut: true);
+                break;
+            case Key.V when command:
+                _ = PasteAsync();
+                break;
             case Key.R when command:
                 if (CheckProgramMode())
                 {
@@ -883,6 +989,7 @@ public sealed class MainView : UserControl
 
     private void EditRungText(bool replace)
     {
+        CrashLog.Note($"{(replace ? "replace" : "insert")} rung text at rung {ladder.SelectedRung}: {rungTextBox.Text}");
         if (!CheckProgramMode())
         {
             return;
@@ -919,8 +1026,143 @@ public sealed class MainView : UserControl
         AfterEdit();
     }
 
+    /// <summary>What was last copied: Studio 5000's rung text, and for whole rungs their comments, which the text
+    /// does not carry. The text also goes to the system clipboard.</summary>
+    private string? copiedText;
+    private List<(string Text, string Comment)>? copiedRungs;
+
+    /// <summary>
+    /// Copies the selected instruction or branch (as its rung text, such as XIC(Start)), or with no instruction
+    /// selected the selected rung (XIC(Start)OTE(Motor);), to PLCSim's clipboard and the system clipboard. Cut also
+    /// deletes it.
+    /// </summary>
+    private async Task CopyAsync(bool cut)
+    {
+        if (cut && !CheckProgramMode())
+        {
+            return;
+        }
+        if (ladder.EditCursor?.Element is { } element)
+        {
+            copiedText = RungText.FormatElements([element]);
+            copiedRungs = null;
+        }
+        else if (ladder.SelectedRung >= 0 && ladder.SelectedRung < Routine.Rungs.Count)
+        {
+            var rung = Routine.Rungs[ladder.SelectedRung];
+            copiedText = rung.Text;
+            copiedRungs = [(rung.Text, rung.Comment)];
+        }
+        else
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = "Select an instruction, a branch, or a rung to copy.";
+            return;
+        }
+        CrashLog.Note($"{(cut ? "cut" : "copy")} {copiedText}");
+        if (cut && null != copiedRungs)
+        {
+            DeleteRung();
+        }
+        else if (cut)
+        {
+            DeleteSelection();
+        }
+        messageText.Foreground = Brushes.DimGray;
+        messageText.Text = $"{(cut ? "Cut" : "Copied")} {copiedText}";
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(copiedText);
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The system clipboard may be unavailable (a browser can refuse it); PLCSim's own copy still pastes.
+        }
+    }
+
+    /// <summary>
+    /// Pastes rung text: whole rungs (text ending in a semicolon) go above the selected rung, or at the end with
+    /// (End) or nothing selected; instructions and branches go after the selected instruction, or at the selected
+    /// place on a wire. The text comes from the system clipboard when it holds rung text, so rungs copied from
+    /// Studio 5000's ASCII editor paste too; otherwise from PLCSim's own copy.
+    /// </summary>
+    private async Task PasteAsync()
+    {
+        if (!CheckProgramMode())
+        {
+            return;
+        }
+        string? text = null;
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            {
+                text = await clipboard.TryGetTextAsync();
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Fall back to PLCSim's own copy.
+        }
+        text = string.IsNullOrWhiteSpace(text) ? copiedText : text.Trim();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = "There is nothing to paste: copy an instruction or a rung first.";
+            return;
+        }
+        CrashLog.Note($"paste {text}");
+        try
+        {
+            if (text.EndsWith(';'))
+            {
+                var rungs = text == copiedText && null != copiedRungs
+                    ? copiedRungs.Select(entry => Rung.Parse(entry.Text, entry.Comment)).ToList()
+                    : RungText.SplitRungs(text).Select(rungText => Rung.Parse(rungText)).ToList();
+                BeginEdit();
+                int index = ladder.SelectedRung >= 0 ? Math.Min(ladder.SelectedRung, Routine.Rungs.Count) : Routine.Rungs.Count;
+                Routine.Rungs.InsertRange(index, rungs);
+                ladder.SelectedRung = index;
+                ladder.EditCursor = null;
+                foreach (var rung in rungs)
+                {
+                    if (0 == controller.VerifyRung(Program, rung).Count)
+                    {
+                        controller.ApplyRungValues(Program, rung);
+                    }
+                }
+                AfterEdit();
+            }
+            else
+            {
+                var elements = RungText.Parse(text);
+                var at = InsertionPoint();
+                if (null == at)
+                {
+                    messageText.Foreground = Brushes.Firebrick;
+                    messageText.Text = "Select a rung, an instruction, or a place on a wire to paste into.";
+                    return;
+                }
+                BeginEdit();
+                ladder.EditCursor = LadderEdit.Paste(at, elements);
+                ladder.SelectedRung = Routine.Rungs.IndexOf(at.Rung);
+                AfterEdit();
+            }
+        }
+        catch (FormatException exception)
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = $"The clipboard does not hold rung text that PLCSim can paste: {exception.Message}";
+        }
+        ladder.Focus();
+    }
+
     private void DeleteRung()
     {
+        CrashLog.Note($"delete rung {ladder.SelectedRung}");
         if (!CheckProgramMode() || ladder.SelectedRung < 0 || ladder.SelectedRung >= Routine.Rungs.Count)
         {
             return;
@@ -934,6 +1176,7 @@ public sealed class MainView : UserControl
 
     private void AddTag()
     {
+        CrashLog.Note($"add tag {newTagName.Text} ({newTagType.SelectedItem})");
         string name = (newTagName.Text ?? "").Trim();
         var type = StructType.Predefined((string)newTagType.SelectedItem!)!;
         var scope = activeDocument?.Program?.Tags ?? controller.Tags;
@@ -1014,5 +1257,6 @@ public sealed class MainView : UserControl
         await using var writer = new StreamWriter(stream);
         await writer.WriteAsync(L5xFile.Save(controller));
         fileName = file.Name;
+        CrashLog.Note($"saved {fileName}");
     }
 }

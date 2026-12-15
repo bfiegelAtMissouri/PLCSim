@@ -21,8 +21,7 @@ public partial class App : Application
         // is not lost.
         Dispatcher.UIThread.UnhandledException += (_, e) =>
         {
-            e.Handled = true;
-            view.ReportError(e.Exception, "in the user interface");
+            e.Handled = view.ReportError(e.Exception, "in the user interface");
         };
         switch (ApplicationLifetime)
         {

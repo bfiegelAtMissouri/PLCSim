@@ -8,7 +8,12 @@ namespace PLCSim.Desktop;
 internal static class Program
 {
     [STAThread]
-    public static void Main(string[] args) => BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    public static void Main(string[] args)
+    {
+        PLCSim.App.CrashLog.Start();
+        PLCSim.App.CrashLog.Note("start, desktop");
+        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
 
     /// <summary>Also used by the visual designer.</summary>
     public static AppBuilder BuildAvaloniaApp() =>

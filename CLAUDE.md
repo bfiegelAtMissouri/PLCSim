@@ -64,14 +64,14 @@ Git:
 | --- | --- |
 | src/PLCSim.Core/Data | `DataType` (atomic and structure types, TIMER and COUNTER layouts), `Tag` (byte-backed values, `DataRef` for a place in a tag, little-endian, bit access), `Operand` (parse and resolve tag references, arrays with tag indexes, bits, members, module tags like `Local:1:I.Data.0`, alias tags), `TagScope` |
 | src/PLCSim.Core/Ladder | `Rung` and elements (`InstructionElement`, `BranchElement` with legs), `RungText` (Studio 5000 neutral rung text parser and formatter), `LadderEdit` and `LadderCursor` (editing operations the GUI uses) |
-| src/PLCSim.Core/Instructions | `Instruction` base (Execute with rung-condition-in, Prescan), `ScanContext` (resolve, store with overflow and S:N/S:Z/S:V, faults, per-instruction hidden state), bit, timer/counter, compare, math, advanced math, and trigonometry instructions, `Expression` (CPT and CMP expressions: parse, order of operation, evaluate), `InstructionSet` (version 36 mnemonics, with the earlier names converted), `Verifier` (Studio 5000-style verify) |
+| src/PLCSim.Core/Instructions | `Instruction` base (Execute with rung-condition-in, Prescan), `ScanContext` (resolve, store with overflow and S:N/S:Z/S:V, faults, per-instruction hidden state), bit, timer/counter, compare, math, advanced math, trigonometry, and program control (JSR/SBR/RET, JMP/LBL) instructions, `Expression` (CPT and CMP expressions: parse, order of operation, evaluate), `InstructionSet` (version 36 mnemonics, with the earlier names converted), `Verifier` (Studio 5000-style verify) |
 | src/PLCSim.Core/Controller.cs | `Controller` (modes Program/Run/Faulted, prescan, continuous task, simulated microsecond clock with `Advance`, I/O module updates at RPI between scans, major/minor faults, status flags S:FS etc.), `Program` (Scheduled flag), `Routine` |
 | src/PLCSim.Core/ControllerModel.cs | `ControllerModel.L16ER` and its embedded modules |
 | src/PLCSim.Core/IO | `IoModule`, `DiscreteModule` (field bits to and from module tags; placeholder tag layout) |
 | src/PLCSim.Core/Station | 24 V circuit model: `Station` (parts, wires, patch leads, union-find nets, potentials +24/0/floating/short, iterate while relays change), parts (`Supply24`, `Switch`, `Light`, `Relay`, `InputTerminals`, `OutputTerminals`, `JackStrip`, `Fixture`), `LabStation` (the lab station preset with placeholder wiring) |
 | src/PLCSim.Core/L5X | `L5xFile` load (tolerant: skips unsupported items with warnings; aliases; task schedule) and save |
-| src/PLCSim.App | Avalonia UI laid out as Studio 5000's window: `MainView` (toolbar and online bar, document tabs for routines and tag lists, station, rung text editor, status bar, overlay for About and notes, task properties panel with scan times, error reporting), `ControllerOrganizer` (project tree), `Toolbox` (searchable instruction categories), `LadderView` (drawing as Studio 5000 does: outputs at the right rail, alias lines, true-instruction bars, (End); hit-testing), `OperandEditor` (popup with tag candidates and tag creation), `StationView` (draws the lab station, interaction, patch leads), `ExampleProject` |
-| src/PLCSim.Desktop, src/PLCSim.Browser | Hosts. Every browser build needs the wasm-tools workload; Release is compiled ahead of time (a few minutes) |
+| src/PLCSim.App | Avalonia UI laid out as Studio 5000's window: `MainView` (toolbar and online bar, document tabs for routines and tag lists, station, rung text editor, status bar, overlay for About and notes, task properties panel with scan times, error reporting), `ControllerOrganizer` (project tree), `CrashLog` (session log, crash reports, recovery L5X, stop on a repeating failure), `IWorkStore`/`WorkKeeping` (the browser keeps the open project between visits; set by the host before Avalonia starts), `Toolbox` (searchable instruction categories), `LadderView` (drawing as Studio 5000 does: outputs at the right rail, alias lines, true-instruction bars, (End); hit-testing), `OperandEditor` (popup with tag candidates and tag creation), `StationView` (draws the lab station, interaction, patch leads), `ExampleProject` |
+| src/PLCSim.Desktop, src/PLCSim.Browser | Hosts; each starts `CrashLog`, and the browser sets a local-storage `IWorkStore`. Touching a class with static Avalonia objects (such as `MainView`) before Avalonia starts stops the browser version from running. Every browser build needs the wasm-tools workload; Release is compiled ahead of time (a few minutes) |
 | tests/PLCSim.Tests | Controller, ladder edit, station, and L5X tests |
 | tools/make_release.sh | Self-contained zips for win-x64, osx-arm64, osx-x64 (app bundle), linux-x64 |
 | tools/Screenshot | Headless Avalonia harness that renders the window to PNG files for checking UI changes |
@@ -84,6 +84,9 @@ Execution model worth knowing before touching the core:
   pass power through.
 - Timers keep a microsecond remainder per instruction (hidden state in `Controller.InstructionState`), so short scans
   do not lose time. Whether the real controller does this is in GAPS.md.
+- JSR runs the subroutine inside the calling rung (`Controller.RunSubroutine`); a true JMP or RET takes effect after
+  its rung finishes (`ScanContext.PendingJump`, `Returning`). A scan stops with a watchdog fault (type 6, code 1) after
+  `RungLimitPerScan` rungs or `CallDepthLimit` nested calls, so a runaway loop cannot hang the app.
 - Pseudo-operands (a timer's preset and accumulator in the rung) are copied into the tag only when entered in the
   editor (`ApplyRungValues`, `ApplyInstructionValues`), not on every verify or run.
 - The GUI runs controller and station on the UI thread: each frame solves the station (inputs in), advances the
@@ -109,10 +112,10 @@ Screenshot harness (and look at the PNGs) after any visual change: the app canno
    Analog In knob driving an input channel and the 0 to 10 V meter following an output channel.
 2. Replace station placeholders with the real wiring once the wiring list arrives (see GAPS.md "Lab setup"); real
    module tag names from an exported lab project.
-3. More instructions in the order the labs use them: JSR/SBR/RET, JMP/LBL, MVM/AND/OR/XOR/NOT, BSL/BSR, COP/FLL,
+3. More instructions in the order the labs use them: MVM/AND/OR/XOR/NOT, BSL/BSR, COP/FLL,
    SQO/SQI, PID (motor speed), then the rest. The Toolbox categories open in the lab photos (Bit, Compare,
    Compute/Math, Advanced Math, Timer/Counter, Trigonometry) are all simulated.
-4. Editor: drag to move and copy, cut/copy/paste of instructions and rungs, branch extension handles, tag list
+4. Editor: drag to move and copy, selecting several rungs or instructions at once, branch extension handles, tag list
    editing (delete, describe, arrays, program scope, aliases), online editing.
 5. Save patch leads with a project; test a PLCSim-written L5X importing into Studio 5000.
 6. Possibly: Function Block Diagram editor and engine (if the course uses FBD), operator panel (PanelView 800)

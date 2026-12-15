@@ -29,7 +29,10 @@ public static class LadderEdit
     {
         var definition = Instructions.InstructionSet.Find(mnemonic)
             ?? throw new ArgumentException($"{mnemonic} is not an instruction PLCSim knows.");
-        return new InstructionElement(definition.Mnemonic, definition.Operands.Select(_ => "?"));
+        // A new JSR passes no parameters: JSR(?,0), as Studio 5000 writes it.
+        return definition is Instructions.Jsr
+            ? new InstructionElement(definition.Mnemonic, ["?", "0"])
+            : new InstructionElement(definition.Mnemonic, definition.Operands.Select(_ => "?"));
     }
 
     /// <summary>Inserts an element at the cursor and selects it.</summary>
@@ -102,6 +105,17 @@ public static class LadderEdit
             return new LadderCursor(at.Rung, parent, index, branch);
         }
         return null;
+    }
+
+    /// <summary>Inserts elements (pasted instructions or branches) at the cursor, in order, and selects the last.</summary>
+    public static LadderCursor Paste(LadderCursor at, IReadOnlyList<RungElement> elements)
+    {
+        var cursor = at;
+        foreach (var element in elements)
+        {
+            cursor = Insert(cursor, element);
+        }
+        return cursor;
     }
 
     /// <summary>Replaces one operand of an instruction.</summary>

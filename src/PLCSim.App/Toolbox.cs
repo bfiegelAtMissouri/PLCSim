@@ -41,7 +41,11 @@ public sealed class Toolbox : UserControl
             ("MUL", "Multiply"), ("NEG", "Negate"), ("SQRT", "Square Root"), ("SUB", "Subtract"),
         ]),
         ("Move/Logical", [("CLR", "Clear"), ("MOVE", "Move")]),
-        ("Program Control", [("AFI", "Always False"), ("NOP", "No Operation")]),
+        ("Program Control",
+        [
+            ("AFI", "Always False"), ("JMP", "Jump To Label"), ("JSR", "Jump To Subroutine"), ("LBL", "Label"),
+            ("NOP", "No Operation"), ("RET", "Return"), ("SBR", "Subroutine"),
+        ]),
         ("Timer/Counter",
         [
             ("CTD", "Count Down"), ("CTU", "Count Up"), ("RES", "Reset"), ("RTO", "Retentive Timer On Delay"),

@@ -13,9 +13,14 @@ namespace PLCSim.Browser;
 /// <summary>The browser version: the main view alone, filling the page.</summary>
 internal static class Program
 {
-    private static Task Main(string[] args) =>
-        AppBuilder.Configure<PLCSim.App.App>()
+    private static Task Main(string[] args)
+    {
+        PLCSim.App.CrashLog.Start();
+        PLCSim.App.CrashLog.Note("start, browser");
+        PLCSim.App.WorkKeeping.Store = new BrowserWorkStore();
+        return AppBuilder.Configure<PLCSim.App.App>()
             .WithInterFont()
             .With(new FontManagerOptions { DefaultFamilyName = "avares://Avalonia.Fonts.Inter/Assets#Inter" })
             .StartBrowserAppAsync("out");
+    }
 }

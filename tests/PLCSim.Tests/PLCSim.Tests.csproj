@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PLCSim.Core\PLCSim.Core.csproj" />
+    <ProjectReference Include="..\..\src\PLCSim.App\PLCSim.App.csproj" />
   </ItemGroup>
 
 </Project>

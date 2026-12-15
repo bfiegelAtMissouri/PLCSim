@@ -8,6 +8,34 @@ namespace PLCSim.Tests;
 public class LadderEditTests
 {
     [Fact]
+    public void ANewJsrPassesNoParameters() =>
+        Assert.Equal("JSR(?,0);", new Rung([LadderEdit.NewInstruction("JSR")]).Text);
+
+    [Fact]
+    public void ACopiedBranchIsWrittenAsRungTextWithoutTheSemicolon()
+    {
+        var rung = Rung.Parse("[XIC(A),XIC(B)]OTE(C);");
+        Assert.Equal("[XIC(A),XIC(B)]", RungText.FormatElements([rung.Elements[0]]));
+    }
+
+    [Fact]
+    public void PastedElementsGoAfterTheSelectedInstructionInOrder()
+    {
+        var rung = Rung.Parse("XIC(A)OTE(B);");
+        var at = LadderCursor.Select(rung, rung.Elements[0])!;
+        var next = LadderEdit.Paste(at, RungText.Parse("XIO(C)[XIC(D),XIC(E)]"));
+        Assert.Equal("XIC(A)XIO(C)[XIC(D),XIC(E)]OTE(B);", rung.Text);
+        Assert.IsType<BranchElement>(next.Element);
+    }
+
+    [Fact]
+    public void PastedTextSplitsIntoRungsAtSemicolonsOutsideParentheses()
+    {
+        Assert.Equal(["XIC(A)OTE(B);", "CPT(X,A;B);", "NOP();"],
+            RungText.SplitRungs("XIC(A)OTE(B);\nCPT(X,A;B); NOP();"));
+    }
+
+    [Fact]
     public void NewInstructionsHaveAQuestionMarkForEachOperand() =>
         Assert.Equal("TON(?,?,?);", new Rung([LadderEdit.NewInstruction("TON")]).Text);
 

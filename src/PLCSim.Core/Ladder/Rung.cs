@@ -205,6 +205,48 @@ public static class RungText
         }
     }
 
+    /// <summary>Elements in neutral text without the closing semicolon, such as "XIC(A)[XIC(B),XIC(C)]", as a copied
+    /// instruction or branch is written.</summary>
+    public static string FormatElements(IEnumerable<RungElement> elements)
+    {
+        var text = new StringBuilder();
+        FormatSeries(elements, text);
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// Splits text holding whole rungs ("XIC(A)OTE(B);XIC(C)OTE(D);", one or more, each ending in a semicolon) into
+    /// rung texts. Semicolons inside parentheses or brackets do not end a rung.
+    /// </summary>
+    public static List<string> SplitRungs(string text)
+    {
+        var rungs = new List<string>();
+        var current = new StringBuilder();
+        int depth = 0;
+        foreach (char c in text)
+        {
+            current.Append(c);
+            if ('(' == c || '[' == c)
+            {
+                ++depth;
+            }
+            else if (')' == c || ']' == c)
+            {
+                --depth;
+            }
+            else if (';' == c && 0 == depth)
+            {
+                rungs.Add(current.ToString().Trim());
+                current.Clear();
+            }
+        }
+        if (current.ToString().Trim().Length > 0)
+        {
+            rungs.Add(current.ToString().Trim());
+        }
+        return rungs;
+    }
+
     public static string Format(Rung rung)
     {
         var text = new StringBuilder();

@@ -26,7 +26,7 @@ The station view draws the lab station from photos. These parts of it are placeh
   and Local:1:O.Data.n, as the lab's Studio 5000 shows. The rest of the tag layout (PLCSim has a Fault DINT and a Data
   DINT in the input tag and a Data DINT in the output tag) and the RPI are placeholders. An export of a lab project
   gives the real tag structure and RPI, and the names, slots, and tags of the two POINT I/O modules.
-- Patch leads are not saved with the project.
+- Patch leads are not saved with the project, and the browser version does not keep them between visits.
 - The lab uses Studio 5000 Logix Designer 38.11. PLCSim does not yet write that SoftwareRevision into a saved L5X;
   an export of a lab project shows the attributes Studio 5000 expects. The controller firmware revision is not known.
 
@@ -41,8 +41,8 @@ The station view draws the lab station from photos. These parts of it are placeh
 - Power cycle: the controller comes back in Program mode with tag values kept. What a power-up does with the
   keyswitch in RUN or REM, and the controller's power-up handler, are not modeled.
 - Online editing (changing rungs in Run) is not supported.
-- Tasks: one continuous task runs every program's main routine. Periodic and event tasks, JSR, and subroutines are
-  not supported.
+- Tasks: one continuous task runs every program's main routine, and the subroutines it calls with JSR. Periodic and
+  event tasks are not supported.
 - Minor faults are recorded with type and code, but the fault log does not have Studio 5000's format, and
   GSV/SSV cannot read it.
 
@@ -82,8 +82,22 @@ are not yet confirmed and need the manual's flow charts or a measurement:
   negative one for DIV and MOD by zero; PLCSim applies this to every instruction, and stores 0 for 0.0 / 0.
 - ADD, SUB, MUL, DIV: whether integer results are computed as DINT and then stored (PLCSim) or in the destination's
   type, and the S:N, S:Z, S:V, and S:C flags after each.
+- JMP and RET: PLCSim finishes the rung that holds a true JMP or RET (instructions after it on the same rung still
+  run) before jumping or returning. The reference says only that execution jumps to the label's rung, and that the rest
+  of the subroutine is not scanned after a RET; check a rung such as JMP(L) followed by OTE(X) on a controller.
+- A runaway JMP loop or JSR recursion: a controller's task watchdog (500 ms by default) ends it with major fault type
+  6, code 1. PLCSim does not time instructions, so it gives the same fault after 1,000,000 rungs in one scan or 200
+  nested subroutine calls. What a controller does when nested calls exhaust its memory has not been checked.
+- A subroutine with no RET, called by a JSR with return parameters: PLCSim leaves the return parameters unchanged.
+  The reference faults a RET with too few return parameters but does not say what happens with no RET at all.
+- JSR, SBR, and RET parameters of different types: Rockwell says only that they "may produce unexpected results".
+  PLCSim converts between numbers (as an instruction stores a result, setting S:N, S:Z, and S:V), copies a structure
+  to a structure of the same type, and copies nothing otherwise. Whole arrays are not passed (a tag with no index
+  passes its first element).
+- Verify does not check that a JMP's label exists (the reference gives major fault type 4, code 42 when it runs), or
+  that a JSR's parameters match the subroutine's SBR and RET.
 - Instructions not yet simulated: all others, including SCP, TRUNC, TO_BCD and BCD_TO (also as the CPT functions TOD
-  and FRD), the bit shifts, file instructions (COP, FLL, FAL), MSG, GSV/SSV, JSR/RET, JMP/LBL, MCR, PID, and the string
+  and FRD), the bit shifts, file instructions (COP, FLL, FAL), MSG, GSV/SSV, TND, MCR, JXR, PID, and the string
   instructions. CMP does not compare strings yet.
 
 ## Data
@@ -121,14 +135,15 @@ are not yet confirmed and need the manual's flow charts or a measurement:
 - The online bar's status lights are simulated: Controller OK goes red on a major fault; Energy Storage OK and I/O OK
   stay on. The mode reads Rem Run or Rem Prog because PLCSim changes mode from the software, which a real controller
   allows only with its keyswitch in REM; the keyswitch is not modeled.
-- Ladder editor: instructions cannot yet be dragged to move or copy them (delete and insert again instead), and
-  there is no cut, copy, and paste of instructions or rungs. Branches are added around one instruction or as an
-  empty branch; extending a branch over more instructions, as Studio 5000's branch handles do, is not supported.
+- Ladder editor: instructions cannot yet be dragged to move or copy them (cut and paste instead). Pasted rungs go above
+  the selected rung and pasted instructions after the selected one; check that Studio 5000 places them the same way.
+  Only one instruction, branch, or rung is copied at a time. Branches are added around one instruction or as an empty
+  branch; extending a branch over more instructions, as Studio 5000's branch handles do, is not supported.
 - Undo covers rung edits only, not tags created or deleted.
 - The tags tabs (Controller Tags, and each program's Parameters and Local Tags) list tags and add new ones; they
   cannot yet edit or delete tags, set descriptions, create arrays, or show program parameters.
-- Subroutines (JSR) do not run yet, so only each scheduled program's main routine runs; any routine can be shown
-  and edited.
+- JSR, SBR, and RET parameters are added and removed in the rung text; the instruction box shows them but cannot add
+  one. The box shows the input count as a row; compare with Studio 5000's JSR box, which may not show it.
 - The browser version has been run in Chrome only (load the example, Run, press a pushbutton). Try it in Safari,
   Firefox, and Edge, including Open L5X and Save L5X, which use the browser's file dialogs.
 
