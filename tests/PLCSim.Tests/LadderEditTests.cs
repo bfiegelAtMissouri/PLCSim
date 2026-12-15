@@ -123,4 +123,55 @@ public class LadderEditTests
         controller.Scan();
         Assert.True(PLCSim.Core.Data.Operand.Parse("C").Resolve(null, controller.Tags).GetBool());
     }
+    [Fact]
+    public void DraggingAnInstructionLaterOnItsWireMovesIt()
+    {
+        var rung = Rung.Parse("XIC(A)XIC(B)OTE(C);");
+        var moved = LadderEdit.Move(LadderCursor.Select(rung, rung.Elements[0])!, new LadderCursor(rung, rung.Elements, 2), copy: false);
+        Assert.Equal("XIC(B)XIC(A)OTE(C);", rung.Text);
+        Assert.Same(rung.Elements[1], moved!.Element);
+    }
+
+    [Fact]
+    public void DraggingAnInstructionIntoABranchLegOfAnotherRungMovesIt()
+    {
+        var from = Rung.Parse("XIC(A)OTE(B);");
+        var to = Rung.Parse("[XIC(C),XIC(D)]OTE(E);");
+        var leg = ((BranchElement)to.Elements[0]).Legs[1];
+        LadderEdit.Move(LadderCursor.Select(from, from.Elements[0])!, new LadderCursor(to, leg, 1), copy: false);
+        Assert.Equal("OTE(B);", from.Text);
+        Assert.Equal("[XIC(C),XIC(D)XIC(A)]OTE(E);", to.Text);
+    }
+
+    [Fact]
+    public void DraggingWithCopyLeavesTheOriginal()
+    {
+        var rung = Rung.Parse("XIC(A)OTE(B);");
+        var copied = LadderEdit.Move(LadderCursor.Select(rung, rung.Elements[1])!, LadderCursor.Select(rung, rung.Elements[1])!, copy: true);
+        Assert.Equal("XIC(A)OTE(B)OTE(B);", rung.Text);
+        Assert.NotSame(rung.Elements[1], copied!.Element);
+    }
+
+    [Fact]
+    public void ABranchCannotBeDroppedIntoItself()
+    {
+        var rung = Rung.Parse("[XIC(A),[XIC(B),XIC(C)]]OTE(D);");
+        var branch = (BranchElement)rung.Elements[0];
+        var inner = ((BranchElement)branch.Legs[1][0]).Legs[0];
+        Assert.Null(LadderEdit.Move(LadderCursor.Select(rung, branch)!, new LadderCursor(rung, inner, 0), copy: false));
+        Assert.Equal("[XIC(A),[XIC(B),XIC(C)]]OTE(D);", rung.Text);
+    }
+
+    [Theory]
+    [InlineData(0, 1, 4, false, "C;D;A;B;", 2)]
+    [InlineData(2, 3, 0, false, "C;D;A;B;", 0)]
+    [InlineData(1, 1, 2, false, "A;B;C;D;", 1)]
+    [InlineData(0, 0, 4, true, "A;B;C;D;A;", 4)]
+    public void SelectedRungsMoveOrCopyAsAGroup(int first, int last, int to, bool copy, string expected, int firstAfter)
+    {
+        var rungs = new[] { "A", "B", "C", "D" }.Select(name => Rung.Parse($"OTE({name});")).ToList();
+        int at = LadderEdit.MoveRungs(rungs, first, last, to, copy);
+        Assert.Equal(expected, string.Concat(rungs.Select(rung => rung.Text.Replace("OTE(", "").Replace(")", ""))));
+        Assert.Equal(firstAfter, at);
+    }
 }

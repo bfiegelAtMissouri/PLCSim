@@ -54,6 +54,10 @@ public enum OperandKind
     /// <summary>Any tag, element, or member: a number, a structure, or an element of an array (COP's and FLL's
     /// Source and Dest).</summary>
     AnyTag,
+
+    /// <summary>An element of a SINT, INT, DINT, REAL, or structure array, the first of those the instruction works
+    /// on (the FIFO of FFL and FFU, the LIFO of LFL and LFU), written with its index: Queue[0].</summary>
+    AnyArray,
 }
 
 /// <summary>

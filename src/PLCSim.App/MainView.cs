@@ -59,6 +59,14 @@ public sealed class MainView : UserControl
     private readonly TextBox newTagName = new() { Watermark = "New tag name", MinWidth = 200 };
     private readonly ComboBox newTagType = new() { ItemsSource = OperandEditor.TypeNames, SelectedIndex = 0, MinWidth = 100 };
     private readonly TextBox newTagLength = new() { Watermark = "elements", Width = 80 };
+    private readonly TextBox newAliasFor = new() { Watermark = "Alias for (optional)", MinWidth = 180 };
+    private readonly TextBlock selectedTagText = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBox tagDescription = new() { Watermark = "Description", MinWidth = 300 };
+    private readonly TextBox tagMember = new() { Watermark = "Member or element, such as .SP or [2]", MinWidth = 240 };
+    private readonly TextBox tagValue = new() { Watermark = "Value", Width = 120 };
+    private readonly Control tagEditor;
+    private bool refreshingTags;
+    private string? shownTagName;
     private readonly Stack<List<(string Text, string Comment)>> undo = new();
     private readonly Stack<List<(string Text, string Comment)>> redo = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -152,14 +160,52 @@ public sealed class MainView : UserControl
             new Separator { Width = 16 }, Faint("No Forces"), Faint("No Edits")]);
         var toolbarBorder = new Border { Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xF1, 0xF6)), BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(0, 0, 0, 1), Child = toolbar };
 
-        // The tags tab: a list of the tags in one scope, with a row to add a tag.
+        // The tags tab: a list of the tags in one scope, the selected tag's description and values, and a row to add
+        // a tag or an alias tag.
         var addTag = new Button { Content = "Add tag" };
         addTag.Click += (_, _) => AddTag();
-        var tagAdder = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 6, 0, 0), Children = { newTagName, newTagType, newTagLength, addTag } };
+        var tagAdder = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 6, 0, 0), Children = { newTagName, newTagType, newTagLength, newAliasFor, addTag } };
+        var setDescription = new Button { Content = "Set description" };
+        setDescription.Click += (_, _) => SetTagDescription();
+        var deleteTag = new Button { Content = "Delete tag" };
+        deleteTag.Click += (_, _) => DeleteTag();
+        var setValue = new Button { Content = "Set value" };
+        setValue.Click += (_, _) => SetTagValue();
+        tagMember.TextChanged += (_, _) => ShowTagValue();
+        tagValue.KeyDown += (_, e) =>
+        {
+            if (Key.Enter == e.Key)
+            {
+                SetTagValue();
+                e.Handled = true;
+            }
+        };
+        tagDescription.KeyDown += (_, e) =>
+        {
+            if (Key.Enter == e.Key)
+            {
+                SetTagDescription();
+                e.Handled = true;
+            }
+        };
+        tagList.SelectionChanged += (_, _) => ShowSelectedTag();
+        tagEditor = new StackPanel
+        {
+            Spacing = 4,
+            Margin = new Thickness(0, 6, 0, 0),
+            IsVisible = false,
+            Children =
+            {
+                selectedTagText,
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { tagDescription, setDescription, deleteTag } },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { tagMember, tagValue, setValue } },
+            },
+        };
         var tagsDock = new DockPanel { Margin = new Thickness(8) };
         DockPanel.SetDock(tagHeader, Dock.Top);
         DockPanel.SetDock(tagAdder, Dock.Bottom);
-        tagsDock.Children.AddRange([tagHeader, tagAdder, tagList]);
+        DockPanel.SetDock(tagEditor, Dock.Bottom);
+        tagsDock.Children.AddRange([tagHeader, tagAdder, tagEditor, tagList]);
         tagsPanel = tagsDock;
 
         toolbox.ItemChosen += PaletteClicked;
@@ -208,6 +254,8 @@ public sealed class MainView : UserControl
             }
         };
         ladder.KeyDown += LadderKeyDown;
+        ladder.ElementDropped += ElementDropped;
+        ladder.RungsDropped += RungsDropped;
         operandEditor = new OperandEditor(ladder);
         operandEditor.Entered += OperandEntered;
         var ladderScroll = new ScrollViewer
@@ -535,8 +583,8 @@ public sealed class MainView : UserControl
         + "  3. Patch the LabVolt modules: click a jack, then another jack. Right-click a lead to remove it.\n"
         + "  4. Open an L5X file exported from Studio 5000 (File > Save As, type L5X). Anything PLCSim cannot run yet is "
         + "listed when the file opens.\n\n"
-        + "Some of the station's wiring is a placeholder until the lab's wiring list is in hand, and only a first set of "
-        + "instructions is simulated. GAPS.md in the repository lists what is not simulated yet.\n\n"
+        + "Some of the station's wiring is a placeholder until it is traced at a lab station, and only part of the "
+        + "instruction set is simulated. GAPS.md in the repository lists what is not simulated yet.\n\n"
         + "PLCSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic). MIT License. "
         + "Allen-Bradley, CompactLogix, Logix, and Studio 5000 are trademarks of Rockwell Automation, Inc.; PLCSim is not "
         + "affiliated with or endorsed by Rockwell Automation.");
@@ -694,9 +742,13 @@ public sealed class MainView : UserControl
             .Concat(scope.Aliases.Select(alias => $"{alias.Key,-16} {"alias",-9} {alias.Value}")));
         if (tagList.ItemsSource is not List<string> old || !old.SequenceEqual(lines))
         {
-            object? selected = tagList.SelectedItem;
+            // Values change while the controller runs: keep the selection on the same tag, by name.
+            string? selected = SelectedTagName;
+            refreshingTags = true;
             tagList.ItemsSource = lines;
-            tagList.SelectedItem = selected;
+            tagList.SelectedIndex = null == selected ? -1 : lines.FindIndex(1, line => line.Split(' ', 2)[0] == selected);
+            refreshingTags = false;
+            ShowTagValue();
         }
     }
 
@@ -713,13 +765,19 @@ public sealed class MainView : UserControl
                 $"PRE {place.Member("PRE")!.Value.GetInteger()} ACC {place.Member("ACC")!.Value.GetInteger()}{Bits(place, "EN", "TT", "DN")}",
             StructType s when s == StructType.Counter =>
                 $"PRE {place.Member("PRE")!.Value.GetInteger()} ACC {place.Member("ACC")!.Value.GetInteger()}{Bits(place, "CU", "CD", "DN", "OV", "UN")}",
+            StructType s when s == StructType.Pid =>
+                $"SP {Real(place, "SP")} PV {Real(place, "PV")} OUT {Real(place, "OUT")}%{Bits(place, "EN", "MO", "SWM", "OLH", "OLL")}",
             AtomicType { Kind: AtomicKind.Real } => place.GetReal().ToString("G7", CultureInfo.InvariantCulture),
             AtomicType => place.GetInteger().ToString(CultureInfo.InvariantCulture),
             _ => "",
         };
         string type = tag.IsArray ? $"{tag.Type.Name}[{tag.Length}]" : tag.Type.Name;
-        return $"{tag.Name,-16} {type,-9} {value}";
+        string description = string.IsNullOrWhiteSpace(tag.Description) ? "" : $"   ({tag.Description.ReplaceLineEndings(" ")})";
+        return $"{tag.Name,-16} {type,-9} {value}{description}";
     }
+
+    private static string Real(DataRef place, string member) =>
+        place.Member(member)!.Value.GetReal().ToString("G5", CultureInfo.InvariantCulture);
 
     /// <summary>The first elements of an array of numbers, as "{1, 0, 5, ...}".</summary>
     private static string ArrayValues(Core.Data.Tag tag, AtomicType type)
@@ -998,6 +1056,12 @@ public sealed class MainView : UserControl
                 ladder.EditCursor = null;
                 ladder.InvalidateVisual();
                 break;
+            case Key.Up when e.KeyModifiers.HasFlag(KeyModifiers.Shift):
+                ladder.ExtendSelection(ladder.SelectedRung - 1);
+                break;
+            case Key.Down when e.KeyModifiers.HasFlag(KeyModifiers.Shift):
+                ladder.ExtendSelection(ladder.SelectedRung + 1);
+                break;
             default:
                 return;
         }
@@ -1050,8 +1114,8 @@ public sealed class MainView : UserControl
 
     /// <summary>
     /// Copies the selected instruction or branch (as its rung text, such as XIC(Start)), or with no instruction
-    /// selected the selected rung (XIC(Start)OTE(Motor);), to PLCSim's clipboard and the system clipboard. Cut also
-    /// deletes it.
+    /// selected the selected rungs (XIC(Start)OTE(Motor);, one rung to a line), to PLCSim's clipboard and the system
+    /// clipboard. Cut also deletes them.
     /// </summary>
     private async Task CopyAsync(bool cut)
     {
@@ -1064,11 +1128,11 @@ public sealed class MainView : UserControl
             copiedText = RungText.FormatElements([element]);
             copiedRungs = null;
         }
-        else if (ladder.SelectedRung >= 0 && ladder.SelectedRung < Routine.Rungs.Count)
+        else if (ladder.SelectedRungs is var (first, last))
         {
-            var rung = Routine.Rungs[ladder.SelectedRung];
-            copiedText = rung.Text;
-            copiedRungs = [(rung.Text, rung.Comment)];
+            var rungs = Routine.Rungs.GetRange(first, last - first + 1);
+            copiedText = string.Join(Environment.NewLine, rungs.Select(rung => rung.Text));
+            copiedRungs = rungs.Select(rung => (rung.Text, rung.Comment)).ToList();
         }
         else
         {
@@ -1177,26 +1241,74 @@ public sealed class MainView : UserControl
         ladder.Focus();
     }
 
+    /// <summary>Deletes the selected rungs (one, or several selected with Shift).</summary>
     private void DeleteRung()
     {
-        CrashLog.Note($"delete rung {ladder.SelectedRung}");
-        if (!CheckProgramMode() || ladder.SelectedRung < 0 || ladder.SelectedRung >= Routine.Rungs.Count)
+        ladder.EditCursor = null;
+        CrashLog.Note($"delete rungs {ladder.SelectedRungs}");
+        if (!CheckProgramMode() || ladder.SelectedRungs is not var (first, last))
         {
             return;
         }
         BeginEdit();
-        Routine.Rungs.RemoveAt(ladder.SelectedRung);
-        ladder.SelectedRung = Math.Min(ladder.SelectedRung, Routine.Rungs.Count - 1);
+        Routine.Rungs.RemoveRange(first, last - first + 1);
+        ladder.SelectedRung = Math.Min(first, Routine.Rungs.Count - 1);
+        AfterEdit();
+    }
+
+    /// <summary>An instruction or branch dragged to a place on a wire: moved there, or copied with Ctrl (Command).</summary>
+    private void ElementDropped(LadderCursor from, LadderCursor to, bool copy)
+    {
+        CrashLog.Note($"{(copy ? "copy" : "move")} {RungText.FormatElements([from.Element!])} by dragging");
+        if (!CheckProgramMode())
+        {
+            return;
+        }
+        BeginEdit();
+        var moved = LadderEdit.Move(from, to, copy);
+        if (null == moved)
+        {
+            undo.Pop();
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = "A branch cannot be dropped onto one of its own legs.";
+            return;
+        }
+        ladder.SelectedRung = Routine.Rungs.IndexOf(moved.Rung);
+        ladder.EditCursor = moved;
+        AfterEdit();
+    }
+
+    /// <summary>Rungs dragged by their numbers to stand before another rung: moved, or copied with Ctrl (Command).</summary>
+    private void RungsDropped(int first, int last, int to, bool copy)
+    {
+        CrashLog.Note($"{(copy ? "copy" : "move")} rungs {first} to {last} before rung {to} by dragging");
+        if (!CheckProgramMode())
+        {
+            return;
+        }
+        BeginEdit();
+        int at = LadderEdit.MoveRungs(Routine.Rungs, first, last, to, copy);
+        ladder.SelectedRung = at;
         ladder.EditCursor = null;
+        if (last > first)
+        {
+            ladder.ExtendSelection(at + last - first);
+        }
         AfterEdit();
     }
 
     private void AddTag()
     {
-        CrashLog.Note($"add tag {newTagName.Text} ({newTagType.SelectedItem}, {newTagLength.Text})");
+        CrashLog.Note($"add tag {newTagName.Text} ({newTagType.SelectedItem}, {newTagLength.Text}, alias for {newAliasFor.Text})");
         string name = (newTagName.Text ?? "").Trim();
         var type = StructType.Predefined((string)newTagType.SelectedItem!)!;
         var scope = activeDocument?.Program?.Tags ?? controller.Tags;
+        string target = (newAliasFor.Text ?? "").Trim();
+        if (target.Length > 0)
+        {
+            AddAlias(scope, name, target);
+            return;
+        }
         string lengthText = (newTagLength.Text ?? "").Trim();
         int length = 0;
         if (lengthText.Length > 0
@@ -1218,6 +1330,143 @@ public sealed class MainView : UserControl
             messageText.Foreground = Brushes.Firebrick;
             messageText.Text = exception.Message;
         }
+    }
+
+    /// <summary>Adds an alias tag, a second name for another tag or part of one (Start for Local:1:I.Data.2). The
+    /// target must already exist, as Studio 5000 requires.</summary>
+    private void AddAlias(TagScope scope, string name, string target)
+    {
+        try
+        {
+            Operand.Parse(target).Resolve(activeDocument?.Program?.Tags, controller.Tags);
+            scope.AddAlias(name, target);
+            newTagName.Text = "";
+            newAliasFor.Text = "";
+            AfterEdit();
+            RefreshTags();
+        }
+        catch (Exception exception) when (exception is ArgumentException or OperandException)
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = exception.Message;
+        }
+    }
+
+    /// <summary>The scope of the open tags tab.</summary>
+    private TagScope TagTabScope => activeDocument?.Program?.Tags ?? controller.Tags;
+
+    /// <summary>The name of the tag selected in the tag list, or null (the first row is the column headings).</summary>
+    private string? SelectedTagName =>
+        tagList.SelectedIndex > 0 && tagList.SelectedItem is string line ? line.Split(' ', 2)[0] : null;
+
+    /// <summary>Shows the selected tag's description and value, and the members a structure has.</summary>
+    private void ShowSelectedTag()
+    {
+        if (refreshingTags)
+        {
+            return;
+        }
+        string? name = SelectedTagName;
+        tagEditor.IsVisible = null != name;
+        if (null == name || name == shownTagName)
+        {
+            shownTagName = name;
+            return;
+        }
+        shownTagName = name;
+        var tag = TagTabScope.Find(name);
+        string? aliasFor = TagTabScope.FindAlias(name);
+        tagDescription.IsEnabled = null != tag;
+        tagDescription.Text = tag?.Description ?? "";
+        string what = null != aliasFor ? $"{name}, alias for {aliasFor}" : $"{name} ({tag!.Type.Name}{(tag.IsArray ? $"[{tag.Length}]" : "")})";
+        string members = tag?.Type is StructType structure
+            ? "  Members: " + string.Join(", ", structure.Members.Where(m => !m.Hidden).Select(m => "." + m.Name))
+            : tag is { IsArray: true } ? $"  Elements: [0] to [{tag.Length - 1}]" : "";
+        selectedTagText.Text = what + members;
+        tagMember.Text = "";
+        ShowTagValue();
+    }
+
+    /// <summary>The place the selected tag and the member box name, or null with the reason in the message line.</summary>
+    private DataRef? SelectedPlace(out string? problem)
+    {
+        problem = null;
+        string? name = SelectedTagName;
+        if (null == name)
+        {
+            return null;
+        }
+        string member = (tagMember.Text ?? "").Trim();
+        if (TagTabScope.Find(name) is { IsArray: true } && !member.StartsWith('['))
+        {
+            problem = "Choose an element of the array, such as [0].";
+            return null;
+        }
+        try
+        {
+            var place = Operand.Parse(name + member).Resolve(activeDocument?.Program?.Tags, controller.Tags);
+            if (place.Type is not AtomicType)
+            {
+                problem = $"A {place.Type.Name} has no single value: choose one of its members.";
+                return null;
+            }
+            return place;
+        }
+        catch (OperandException exception)
+        {
+            problem = exception.Message;
+            return null;
+        }
+    }
+
+    private void ShowTagValue()
+    {
+        if (SelectedPlace(out _) is { } place && !tagValue.IsFocused)
+        {
+            tagValue.Text = place.Format();
+        }
+        else if (!tagValue.IsFocused)
+        {
+            tagValue.Text = "";
+        }
+    }
+
+    /// <summary>Sets a value of the selected tag, as Studio 5000's Monitor Tags view does, in either mode.</summary>
+    private void SetTagValue()
+    {
+        CrashLog.Note($"set {SelectedTagName}{tagMember.Text} to {tagValue.Text}");
+        var place = SelectedPlace(out string? problem);
+        problem ??= place?.SetFromText(tagValue.Text ?? "");
+        messageText.Foreground = null == problem ? Brushes.DarkGreen : Brushes.Firebrick;
+        messageText.Text = problem ?? $"{SelectedTagName}{(tagMember.Text ?? "").Trim()} is {place?.Format()}.";
+        RefreshTags();
+    }
+
+    private void SetTagDescription()
+    {
+        if (SelectedTagName is { } name && TagTabScope.Find(name) is { } tag)
+        {
+            CrashLog.Note($"describe tag {name}");
+            tag.Description = (tagDescription.Text ?? "").Trim();
+            RefreshTags();
+        }
+    }
+
+    /// <summary>Deletes the selected tag (Program mode only). Rungs that use it then show verify errors.</summary>
+    private void DeleteTag()
+    {
+        if (SelectedTagName is not { } name || !CheckProgramMode())
+        {
+            return;
+        }
+        CrashLog.Note($"delete tag {name}");
+        TagTabScope.Remove(name);
+        tagList.SelectedIndex = -1;
+        shownTagName = null;
+        AfterEdit();
+        RefreshTags();
+        messageText.Foreground = Brushes.DarkGreen;
+        messageText.Text = $"Deleted {name}. Rungs that use it no longer verify until a tag of that name is created.";
     }
 
     private void Report(List<string> errors)

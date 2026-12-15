@@ -209,6 +209,9 @@ internal static class Verifier
                 ? null
                 : "must be an element of a DINT array, such as Bits[0]",
             OperandKind.AnyTag => place.IsBit ? "must be a tag, element, or member, not one bit" : null,
+            OperandKind.AnyArray => IsArrayElement(operand, program, controller) && !place.IsBoolean
+                ? null
+                : "must be an element of a SINT, INT, DINT, REAL, or structure array, such as Queue[0]",
             OperandKind.Integer => place.Type is AtomicType { Kind: AtomicKind.Sint or AtomicKind.Int or AtomicKind.Dint }
                 && !place.IsBoolean
                 ? null

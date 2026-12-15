@@ -48,12 +48,13 @@ public sealed class UnaryMath(string mnemonic, string title, Func<long, long> in
 
 /// <summary>
 /// A math function with Source and Dest that always computes a REAL result (SIN, COS, TAN in radians; ASIN, ACOS,
-/// ATAN giving radians; LN; LOG). A source outside the function's valid range (LN and LOG: greater than 0; ASIN and
-/// ACOS: -1 to 1; SIN, COS, and TAN: -205887.4 to 205887.4) sets the overflow status and leaves Dest unchanged; what
-/// the controller stores in Dest then is in GAPS.md.
+/// ATAN giving radians; LN; LOG). ASIN or ACOS of a source outside -1 to 1 stores NaN in Dest (1756-RM018, ASIN and
+/// ACOS), which sets the overflow status. Any other source outside the function's valid range (LN and LOG: greater
+/// than 0; SIN, COS, and TAN: -205887.4 to 205887.4, from 1756-RM003) sets the overflow status and leaves Dest
+/// unchanged; what the controller stores in Dest then is in GAPS.md.
 /// </summary>
-public sealed class RealFunction(string mnemonic, string title, Func<double, double> function, Func<double, bool> valid)
-    : Instruction
+public sealed class RealFunction(string mnemonic, string title, Func<double, double> function, Func<double, bool> valid,
+    bool storeNaN = false) : Instruction
 {
     private const double TrigonometricLimit = 205887.4;
 
@@ -69,6 +70,11 @@ public sealed class RealFunction(string mnemonic, string title, Func<double, dou
             return false;
         }
         double source = context.GetNumber(element.Operands[0]).AsReal;
+        if (!valid(source) && storeNaN)
+        {
+            context.Store(element.Operands[1], Number.FromReal(double.NaN));
+            return true;
+        }
         if (!valid(source))
         {
             context.Overflow($"{element.Operands[0].Text} ({source}) is outside the range {Mnemonic} accepts");
@@ -87,8 +93,8 @@ public sealed class RealFunction(string mnemonic, string title, Func<double, dou
         new("SIN", "Sine", Math.Sin, Trigonometric),
         new("COS", "Cosine", Math.Cos, Trigonometric),
         new("TAN", "Tangent", Math.Tan, Trigonometric),
-        new("ASIN", "Arcsine", Math.Asin, Unit),
-        new("ACOS", "Arccosine", Math.Acos, Unit),
+        new("ASIN", "Arcsine", Math.Asin, Unit, storeNaN: true),
+        new("ACOS", "Arccosine", Math.Acos, Unit, storeNaN: true),
         new("ATAN", "Arctangent", Math.Atan, _ => true),
         new("LN", "Natural Log", Math.Log, x => x > 0),
         new("LOG", "Log Base 10", Math.Log10, x => x > 0),
@@ -155,7 +161,8 @@ public sealed class Meq : Instruction
     }
 }
 
-/// <summary>CPT (Dest, Expression): evaluates the expression and stores the result in Dest when the rung is true.</summary>
+/// <summary>CPT (Dest, Expression): evaluates the expression and stores the result in Dest when the rung is true. A
+/// REAL Dest makes the whole expression REAL (1756-RM018, CPT), so CPT(Ratio, 7/2) stores 3.5.</summary>
 public sealed class Cpt : Instruction
 {
     public override string Mnemonic => "CPT";
@@ -169,7 +176,7 @@ public sealed class Cpt : Instruction
         {
             return false;
         }
-        var result = element.Expression!.Evaluate(context, out string? overflow);
+        var result = element.Expression!.Evaluate(context, out string? overflow, context.Resolve(element.Operands[0]).IsReal);
         context.Store(element.Operands[0], result);
         if (null != overflow)
         {

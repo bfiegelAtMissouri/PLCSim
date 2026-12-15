@@ -4,9 +4,10 @@ What PLCSim does not yet simulate, or simulates without having been checked on a
 would close it. "Measure" means running a test program on a lab 1769-L16ER-BB1B; "export" means a project exported
 from Studio 5000 as L5X.
 
-## Lab setup (waiting on the station's wiring list and an exported project)
+## Lab setup (waiting on an exported project and a trace of the station's wiring)
 
-The station view draws the lab station from photos. These parts of it are placeholders until the wiring is known:
+The station view draws the lab station from photos. There is no wiring list for the station, so these parts of it
+stay placeholders until the wiring is traced at a station (which terminal each lead goes to):
 
 - The desk box: DI 0 to DI 5 are wired from +24 V to inputs 0 to 5, and DO 0 to DO 8 from outputs 0 to 8 to 0 V.
 - The LabVolt 3205-00: its red jack is +24 V, its black jack 0 V, jacks 1 to 4 go to inputs 8 to 11, and jacks 5 to 8
@@ -64,43 +65,49 @@ The station view draws the lab station from photos. These parts of it are placeh
 
 ## Instructions
 
-Each instruction follows the Logix 5000 instruction help (Studio 5000 Logix Designer online help and publication
-1756-RM003). The compare, compute, advanced math, trigonometry, move/logical, math conversion, and file instructions
-follow the 2008 edition of 1756-RM003 (RM003K); the bit shift and sequencer instructions follow its successor,
-1756-RM018 (November 2026), whose flow charts are clearer. 1756-RM018 no longer lists CompactLogix 5370 controllers
-among those it covers, so where the two editions differ, PLCSim assumes the 1769-L16ER behaves as the newer one says;
-checking the other instructions against 1756-RM018 is still to do. These details are not yet confirmed and need the
-manual's flow charts or a measurement:
+Each instruction follows the Logix 5000 General Instructions reference: the 2008 edition of 1756-RM003 (RM003K) and
+its successor, 1756-RM018 (November 2026), whose flow charts are clearer. The timer, counter, bit shift, sequencer,
+FIFO, LIFO, and PID instructions follow 1756-RM018; the others were written from 1756-RM003 and then checked against
+1756-RM018. 1756-RM018 no longer lists CompactLogix 5370 controllers among those it covers, so where the two editions
+differ, PLCSim assumes the 1769-L16ER behaves as the newer one says, except where the lab's Studio 5000 shows
+otherwise (it does not offer the 1756-RM018 instructions ATAN2, IsINF, and IsNAN for the 1769-L16ER). These details
+are not yet confirmed and need a measurement:
 
-- TON and RTO: whether .ACC stops at the value it reached (PLCSim) or is limited to .PRE when the timer finishes.
 - Timers: PLCSim keeps the fraction of a millisecond left over at each execution, so timers do not lose time with
-  short scans. Measure a TON with a 1000 ms preset at a sub-millisecond scan time.
-- TOF prescan: .ACC set to .PRE and the status bits cleared.
-- RTO prescan: .EN and .TT cleared, .ACC and .DN kept.
+  short scans. 1756-RM018 says only that .ACC grows by the time since the last execution. Measure a TON with a 1000 ms
+  preset at a sub-millisecond scan time.
 - CTU and CTD: prescan sets .CU (.CD) so a true rung does not count on the first scan; .OV and .UN on wrapping.
-- ONS, OSR, and OSF prescan values of the storage and output bits.
 - REAL to integer conversion rounds to the nearest integer with ties to even.
 - DIV and MOD into a REAL destination: the reference's DIV example gives a REAL quotient from integer sources, and
   PLCSim does this for DIV and SQRT; whether MOD, ADD, SUB, and MUL do the same is not stated.
-- CMP order of operation: the 2008 reference ranks comparisons above + and - (so A + B > C would compare B with C
-  first), while the version 37 help's CMP table has AND at seventh place, which suggests comparisons moved. PLCSim
-  evaluates + and - before comparisons and comparisons before AND. The version 38 help's CMP table would settle it.
-- CPT and CMP data types: PLCSim computes the whole expression as REAL when any operand is a REAL or a REAL-only
-  function (SIN, COS, TAN, ASN, ACS, ATN, LN, LOG) appears, and otherwise as DINT, wrapping each result to 32 bits and
-  setting S:V on overflow. Not confirmed: whether the type is chosen per operation instead, how AND, OR, XOR, and NOT
-  treat REAL values (PLCSim rounds them to DINT), what a division by zero inside an expression gives (PLCSim uses the
-  dividend, as DIV does), and how DEG and RAD round with integers (PLCSim truncates).
-- A source outside the valid range of LN or LOG (0 or less), ASIN or ACOS (outside -1 to 1), or SIN, COS, or TAN
-  (beyond 205887.4): the reference says only that the source must be in range (and for LN and LOG that S:V is set).
-  PLCSim sets S:V and leaves the destination unchanged. EXPT with a negative X and a fractional Y is a minor fault;
-  PLCSim also leaves the destination unchanged.
+- CPT and CMP data types: as 1756-RM018 says, PLCSim computes the whole expression as REAL when any operand is a REAL,
+  when the expression uses SIN, COS, TAN, ASIN, ACOS, ATAN, LN, LOG, DEG, or RAD, or (CPT) when the Dest is a REAL;
+  otherwise as DINT, wrapping each result to 32 bits and setting S:V on overflow. Not confirmed: how AND, OR, XOR, and
+  NOT treat REAL values (PLCSim rounds them to DINT), and what a division by zero inside an expression gives (PLCSim
+  uses the dividend, as DIV does).
+- Immediate values in expressions: 1756-RM018's data conversion notes say that for a 5x70 controller (the
+  1769-L16ER is a CompactLogix 5370) Logix Designer interprets the literal 2 as a REAL, where a 5x80 controller takes
+  it as a DINT. If that applies to CPT and CMP, CPT(DintTag, 7 / 2) on the lab controller gives 4 (3.5 rounded), not
+  3 as PLCSim computes. Check it on a controller.
+- CMP operators: 1756-RM018 adds &&, ||, ^^, and ! (logical AND, OR, XOR, and NOT) and the functions ATAN2, IsINF,
+  and IsNAN to CMP expressions. The lab's Studio 5000 does not offer the ATAN2, IsINF, and IsNAN instructions for the
+  1769-L16ER, so PLCSim leaves all of these out. Enter CMP(A > 1 && B > 1) in Studio 5000 version 38 with the lab
+  controller to see whether the logical operators are accepted.
+- ASIN or ACOS of a source outside -1 to 1 stores NaN in the destination, as 1756-RM018 says; PLCSim also sets S:V,
+  as for any result with no finite value. LN or LOG of 0 or less is a minor fault (1756-RM018); PLCSim sets S:V and
+  leaves the destination unchanged. SIN, COS, and TAN accept -205887.4 to 205887.4 in 1756-RM003; 1756-RM018 gives no
+  limit. PLCSim keeps the limit, setting S:V and leaving the destination unchanged beyond it. EXPT with a negative X
+  and a fractional Y is a minor fault; PLCSim also leaves the destination unchanged.
 - EXPT with integer operands: PLCSim computes with integers and truncates a fractional result (2 ** -1 gives 0), and
   wraps a result outside the DINT range with S:V set.
 - ABS and NEG of -2147483648: PLCSim wraps (the result stays -2147483648) and sets S:V.
 - A REAL result with no finite value stored in an integer: the reference gives -1 for a positive result and 0 for a
   negative one for DIV and MOD by zero; PLCSim applies this to every instruction, and stores 0 for 0.0 / 0.
 - ADD, SUB, MUL, DIV: whether integer results are computed as DINT and then stored (PLCSim) or in the destination's
-  type, and the S:N, S:Z, S:V, and S:C flags after each.
+  type. S:C: 1756-RM018 says only ADD and SUB with integers affect it, on "a carry or borrow that tries to use bits
+  that are outside of the data type". PLCSim sets it for ADD when the two values added as unsigned 32-bit numbers
+  exceed 32 bits, and for SUB when Source B, as an unsigned 32-bit number, is larger than Source A. Check ADD(-1,1,Dint)
+  and SUB(18,25,Dint) on a controller, and ADD(100,100,SintTag) for the width.
 - JMP and RET: PLCSim finishes the rung that holds a true JMP or RET (instructions after it on the same rung still
   run) before jumping or returning. The reference says only that execution jumps to the label's rung, and that the rest
   of the subroutine is not scanned after a RET; check a rung such as JMP(L) followed by OTE(X) on a controller.
@@ -118,14 +125,14 @@ manual's flow charts or a measurement:
 - AND, OR, XOR, NOT, MVM, and TO_BCD into a SINT or INT keep the low bits of the 32-bit result without an overflow,
   and set S:N and S:Z from the value stored (S:V and S:C cleared). The reference says only that the arithmetic status
   flags "are affected"; check AND(16#0F00,16#00FF,SintTag) on a controller.
-- TO_BCD with a Source above 99,999,999: the reference's flow chart sets S:V; PLCSim also records minor fault type 4,
-  code 4 and leaves Dest unchanged. BCD_TO with a digit above 9 (16#00A0): the reference does not say; PLCSim counts
-  the digit at its value (16#00A0 gives 100). The same goes for the CPT functions TOD and FRD.
+- TO_BCD with a Source of 0 to 99,999,999 that has more digits than a SINT or INT Dest holds (TO_BCD(150,SintTag)):
+  1756-RM018 gives 16#99 for a SINT only for a Source above 99,999,999. PLCSim keeps the low bits (16#50) without an
+  overflow. Check it on a controller.
 - SCP is in neither 1756-RM003 (2008) nor 1756-RM018. PLCSim uses the straight-line formula that descriptions of SCP
   give, Output = (Input - Input Min) x (Scaled Max - Scaled Min) / (Input Max - Input Min) + Scaled Min, without
   limiting the Output, computed as REAL and rounded into an integer Output. With Input Min equal to Input Max it sets
   S:V and leaves Output unchanged. The version 38 help for SCP would confirm the formula, the data types, and that case.
-- COP and FLL: a Length of 0 or less copies nothing; COP with a REAL Length rounds it. When COP's Source ends before
+- COP and FLL: a Length of 0 or less copies nothing. When COP's Source ends before
   the copy does, the reference calls the rest "unpredictable"; PLCSim stops at the end of the Source tag. FLL converts a
   REAL Source to an integer by rounding, ties to even, as other instructions store.
 - The CONTROL's bit numbers (.EN 31, .EU 30, .DN 29, .EM 28, .ER 27, .UL 26, .IN 25, .FD 24) are not in either
@@ -138,14 +145,35 @@ manual's flow charts or a measurement:
   controllers only, and the manual does not say what a CompactLogix 5370 does; PLCSim gives major fault type 4, code
   20, as an array index out of range is. SQI with .POS equal to the array's size (one past its end) is not covered by
   the flow chart's ".POS > size of array" check; PLCSim gives the same major fault.
-- Instructions not yet simulated: all others, including the FIFO and LIFO instructions (FFL, FFU, LFL, LFU), FAL,
-  FSC, CPS, SWPB, MSG, GSV/SSV, TND, MCR, JXR, PID, and the string instructions. CMP does not compare strings yet.
+- FFL, FFU, LFL, and LFU follow 1756-RM018's flow charts, which test for a .LEN of less than 0 in some places and of
+  0 or less in others; PLCSim treats a .LEN of 0 or less, or a .POS below 0, as an empty and full stack (.EM and .DN
+  set) and moves nothing. LFU's chart in 1756-RM018 adds 1 to .POS on an unload, which contradicts its own
+  description; PLCSim follows the 2008 reference (subtract 1 from .POS, move Array[.POS] to Dest, clear that element).
+  A Length longer than the array is major fault type 4, code 20, as for the sequencers.
+- PID: 1756-RM018 gives the equations but not the units the controller computes in. PLCSim works in percent of the
+  PV span (.MINS to .MAXS), so KP is in percent of output per percent of error, and scales .OUT to the CV through
+  .MINCV and .MAXCV. Check with a P-only loop (KP 1, SP 50, PV 40 on a 0 to 100 span gives OUT 10).
+- PID details that the reference leaves open, with what PLCSim does:
+  - The derivative smoothing filter (.NDF clear) is not modeled; the derivative is always unfiltered.
+  - Anti-reset windup: the integral grows only until the output reaches .MAXO or .MINO. .OLH and .OLL report an
+    output the equation asked for beyond a limit, before the integral was held back.
+  - Both manual modes also limit the output to .MINO to .MAXO.
+  - Within the deadband the output holds its last value; an integer CV is not forced to 0 there.
+  - The negative deviation alarm (.DVNA) sets when PV - SP is below .DVN, so .DVN is a negative number (default
+    -100); 1756-RM018 does not give its sign.
+  - The PID tag's byte layout, the order of its members, and the default values of a new tag (.MAXS, .MAXO, .MAXI,
+    .MAXCV, .MAXTIE, .PVH, and .DVP 100; .DVN -100; .UPD 1; the rest 0) are PLCSim's own. An export of a lab project
+    with a PID tag gives the real defaults. .CTL's bit numbers come from 1756-RM018.
+  - PLCSim's PID box shows the Setpoint, Process Variable, and Output % below the operands; compare with Studio 5000's
+    PID box.
+- Instructions not yet simulated: all others, including FAL, FSC, CPS, SWPB, MSG, GSV/SSV, TND, MCR, JXR, and the
+  string instructions. CMP does not compare strings yet.
 
 ## Data
 
 - Data types: STRING, user-defined types, multidimensional arrays, and produced and consumed tags are not
   supported; an L5X file with them opens without those tags. Alias tags are supported, but an alias cannot be
-  indexed (Alias[2]), and aliases cannot be created or changed in PLCSim's tag list yet.
+  indexed (Alias[2]), and the tag list cannot point an existing alias somewhere else (delete it and add it again).
 - Tag names may be up to 40 characters (letters, digits, and single underscores).
 
 ## Files
@@ -176,17 +204,22 @@ manual's flow charts or a measurement:
 - The online bar's status lights are simulated: Controller OK goes red on a major fault; Energy Storage OK and I/O OK
   stay on. The mode reads Rem Run or Rem Prog because PLCSim changes mode from the software, which a real controller
   allows only with its keyswitch in REM; the keyswitch is not modeled.
-- Ladder editor: instructions cannot yet be dragged to move or copy them (cut and paste instead). Pasted rungs go above
-  the selected rung and pasted instructions after the selected one; check that Studio 5000 places them the same way.
-  Only one instruction, branch, or rung is copied at a time. Branches are added around one instruction or as an empty
-  branch; extending a branch over more instructions, as Studio 5000's branch handles do, is not supported.
-- Undo covers rung edits only, not tags created or deleted.
-- The tags tabs (Controller Tags, and each program's Parameters and Local Tags) list tags and add new ones; they cannot
-  yet edit or delete tags, set descriptions, or show program parameters. Module tags (Local:1:I, Local:2:I) are not
-  listed.
-- The Toolbox categories File/Misc., File/Shift, Math Conversion, and Sequencer, and SCP's place under Compute/Math,
-  are not in the lab photos; compare them with Studio 5000 version 38's Toolbox.
-- The BSL, BSR, SQO, and SQL boxes show .EN and .DN at their right; compare with Studio 5000's boxes.
+- Ladder editor: pasted rungs go above the selected rung and pasted instructions after the selected one; dragged
+  rungs go above the rung they are dropped on, and dragged instructions at the place on the wire, or after the
+  instruction, they are dropped on. Check that Studio 5000 places them the same way, and that Ctrl copies when
+  dragging. Several rungs can be selected (Shift with a click or an arrow key), but only one instruction or branch at
+  a time. Branches are added around one instruction or as an empty branch; extending a branch over more
+  instructions, as Studio 5000's branch handles do, is not supported.
+- Undo covers rung edits only, not tags created, deleted, described, or set.
+- The tags tabs (Controller Tags, and each program's Parameters and Local Tags) list tags, add tags and alias tags,
+  delete them (in Program mode), set descriptions, and set any value, member, or element. They cannot rename a tag,
+  change its type, or show program parameters, and module tags (Local:1:I, Local:2:I) are not listed. Studio 5000
+  edits tags in a grid (Monitor Tags and Edit Tags); PLCSim uses a list with a row of fields below it.
+- The Toolbox categories File/Shift, Sequencer, and Special are in the lab photos, closed; File/Misc., Math
+  Conversions, and Move/Logical are also there. What each holds, and SCP's place under Compute/Math, come from
+  1756-RM018; compare them with Studio 5000 version 38's Toolbox opened.
+- The BSL, BSR, SQO, and SQL boxes show .EN and .DN at their right; FFL and LFL show .EN, .DN, and .EM, and FFU and
+  LFU .EU, .DN, and .EM. Compare with Studio 5000's boxes.
 - JSR, SBR, and RET parameters are added and removed in the rung text; the instruction box shows them but cannot add
   one. The box shows the input count as a row; compare with Studio 5000's JSR box, which may not show it.
 - The browser version has been run in Chrome only (load the example, Run, press a pushbutton). Try it in Safari,

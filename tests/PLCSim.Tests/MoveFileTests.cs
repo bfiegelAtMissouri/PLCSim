@@ -158,6 +158,17 @@ public class MoveFileTests
     }
 
     [Fact]
+    public void ToBcdOfASourceAboveEightDigitsFillsDestWithNines()
+    {
+        var c = Run("TO_BCD(100000000,D)TO_BCD(100000000,I)TO_BCD(100000000,S);",
+            Dint("D"), ("I", AtomicType.Int, 0), ("S", AtomicType.Sint, 0));
+        Assert.Equal(unchecked((int)0x9999_9999), Int(c, "D"));
+        Assert.Equal(unchecked((short)0x9999), Int(c, "I"));
+        Assert.Equal(unchecked((sbyte)0x99), Int(c, "S"));
+        Assert.True(c.Status.V);
+    }
+
+    [Fact]
     public void ToBcdOfANegativeSourceIsAMinorFaultAndClearsDest()
     {
         var c = Make(["TO_BCD(-5,B);"], Dint("B"));
@@ -253,6 +264,16 @@ public class MoveFileTests
         var c = Run("FLL(16#1234_5678,S[0],3)FLL(2.0,I[0],2);", ("S", AtomicType.Sint, 4), ("I", AtomicType.Int, 2));
         Assert.Equal([0x78L, 0x78, 0x78, 0], Enumerable.Range(0, 4).Select(i => Int(c, $"S[{i}]")));
         Assert.Equal(2, Int(c, "I[1]"));
+    }
+
+    [Fact]
+    public void CopAndFllTakeTheirLengthFromATag()
+    {
+        var c = Make(["FLL(7,A[0],N)COP(A[0],B[0],N);"], Dint("A", 4), Dint("B", 4), ("N", AtomicType.Int, 0));
+        Set(c, "N", 2);
+        Start(c);
+        c.Scan();
+        Assert.Equal([7L, 7, 0, 0], Enumerable.Range(0, 4).Select(i => Int(c, $"B[{i}]")));
     }
 
     [Fact]
@@ -357,6 +378,137 @@ public class MoveFileTests
         Assert.NotEmpty(VerifyErrors("BSL(D,C,In,8);", Dint("D"), Control("C"), ("In", AtomicType.Bool, 0)));
         Assert.NotEmpty(VerifyErrors("BSL(D[0],T,In,8);", Dint("D", 2), ("T", StructType.Timer, 0), ("In", AtomicType.Bool, 0)));
         Assert.Empty(VerifyErrors("BSL(D[0],C,In,8);", Dint("D", 2), Control("C"), ("In", AtomicType.Bool, 0)));
+    }
+
+    // FIFO and LIFO -------------------------------------------------------------------------------------------
+
+    private static Controller Stack(string load, string unload, int elements = 3)
+    {
+        var c = Make([$"XIC(Load){load};", $"XIC(Unload){unload};"], ("Load", AtomicType.Bool, 0), ("Unload", AtomicType.Bool, 0),
+            Dint("Q", elements), Dint("In"), Dint("Out"), Control("C"));
+        Start(c);
+        c.Scan();
+        return c;
+    }
+
+    private static void Pulse(Controller c, string bit)
+    {
+        At(c, bit).SetBool(true);
+        c.Scan();
+        At(c, bit).SetBool(false);
+        c.Scan();
+    }
+
+    private static void Push(Controller c, long value)
+    {
+        Set(c, "In", value);
+        Pulse(c, "Load");
+    }
+
+    [Fact]
+    public void FflLoadsAtTheEndOnceForEachFalseToTrueRungUntilFull()
+    {
+        var c = Stack("FFL(In,Q[0],C,3,0)", "FFU(Q[0],Out,C,3,0)");
+        Assert.True(Bit(c, "C.EM"));
+        Push(c, 10);
+        Assert.False(Bit(c, "C.EM"));
+        Push(c, 20);
+        Set(c, "In", 30);
+        At(c, "Load").SetBool(true);
+        c.Scan();
+        c.Scan();
+        Assert.Equal(3, Int(c, "C.POS"));
+        Assert.True(Bit(c, "C.DN"));
+        At(c, "Load").SetBool(false);
+        c.Scan();
+        Push(c, 40);
+        Assert.Equal(3, Int(c, "C.POS"));
+        Assert.Equal([10L, 20L, 30L], Enumerable.Range(0, 3).Select(i => Int(c, $"Q[{i}]")));
+    }
+
+    [Fact]
+    public void FfuUnloadsTheFirstElementAndMovesTheRestDown()
+    {
+        var c = Stack("FFL(In,Q[0],C,3,0)", "FFU(Q[0],Out,C,3,0)");
+        Push(c, 10);
+        Push(c, 20);
+        Push(c, 30);
+        Pulse(c, "Unload");
+        Assert.Equal(10, Int(c, "Out"));
+        Assert.Equal(2, Int(c, "C.POS"));
+        Assert.False(Bit(c, "C.DN"));
+        Assert.Equal([20L, 30L, 30L], Enumerable.Range(0, 3).Select(i => Int(c, $"Q[{i}]")));
+        Pulse(c, "Unload");
+        Pulse(c, "Unload");
+        Assert.Equal(30, Int(c, "Out"));
+        Assert.True(Bit(c, "C.EM"));
+        Pulse(c, "Unload");
+        Assert.Equal(0, Int(c, "Out"));
+        Assert.Equal(0, Int(c, "C.POS"));
+    }
+
+    [Fact]
+    public void LfuUnloadsTheLastElementLoadedAndClearsIt()
+    {
+        var c = Stack("LFL(In,Q[0],C,3,0)", "LFU(Q[0],Out,C,3,0)");
+        Push(c, 1);
+        Push(c, 2);
+        Pulse(c, "Unload");
+        Assert.Equal(2, Int(c, "Out"));
+        Assert.Equal(1, Int(c, "C.POS"));
+        Assert.Equal(0, Int(c, "Q[1]"));
+        Pulse(c, "Unload");
+        Assert.Equal(1, Int(c, "Out"));
+        Assert.True(Bit(c, "C.EM"));
+        Pulse(c, "Unload");
+        Assert.Equal(0, Int(c, "Out"));
+    }
+
+    [Fact]
+    public void PrescanSetsTheEnableBitsSoATrueFirstScanDoesNotLoadOrUnload()
+    {
+        var c = Run("FFL(5,Q[0],C,3,0)FFU(Q[0],Out,C,3,0);", Dint("Q", 3), Dint("Out"), Control("C"));
+        Assert.Equal(0, Int(c, "C.POS"));
+        Assert.True(Bit(c, "C.EN"));
+        Assert.True(Bit(c, "C.EU"));
+    }
+
+    [Fact]
+    public void FflConvertsTheSourceToTheFifosType()
+    {
+        var c = Make(["XIC(Load)FFL(R,Q[0],C,3,0);"], ("Load", AtomicType.Bool, 0), ("Q", AtomicType.Int, 3), ("R", AtomicType.Real, 0), Control("C"));
+        At(c, "R").SetReal(2.5f);
+        Start(c);
+        c.Scan();
+        Pulse(c, "Load");
+        Assert.Equal(2, Int(c, "Q[0]"));
+    }
+
+    [Fact]
+    public void AFifoWithAnInvalidLengthOrPositionIsBothEmptyAndFull()
+    {
+        var c = Run("FFL(5,Q[0],C,0,0);", Dint("Q", 3), Control("C"));
+        Assert.True(Bit(c, "C.EM"));
+        Assert.True(Bit(c, "C.DN"));
+    }
+
+    [Fact]
+    public void FfuWithALengthPastTheArrayIsMajorFault4Code20()
+    {
+        var c = Stack("FFL(In,Q[0],C,5,0)", "FFU(Q[0],Out,C,5,0)");
+        Push(c, 1);
+        Pulse(c, "Unload");
+        Assert.Equal(ControllerMode.Faulted, c.Mode);
+        Assert.Equal((4, 20), (c.MajorFault!.Type, c.MajorFault.Code));
+    }
+
+    [Fact]
+    public void FifoOperandsMustBeAnArrayElementAndMatchingValues()
+    {
+        Assert.NotEmpty(VerifyErrors("FFL(5,Q,C,3,0);", Dint("Q"), Control("C")));
+        Assert.NotEmpty(VerifyErrors("FFL(T,Q[0],C,3,0);", Dint("Q", 3), ("T", StructType.Timer, 0), Control("C")));
+        Assert.Empty(VerifyErrors("FFL(T,Q[0],C,3,0);", ("Q", StructType.Timer, 3), ("T", StructType.Timer, 0), Control("C")));
+        Assert.Empty(VerifyErrors("FFU(Q[0],R,C,3,0);", Dint("Q", 3), ("R", AtomicType.Real, 0), Control("C")));
     }
 
     // Sequencers ----------------------------------------------------------------------------------------------

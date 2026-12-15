@@ -21,6 +21,9 @@ namespace PLCSim.App;
 /// right, and an (End) marker after the last rung. Online, Studio 5000 does not color the rung's wires: it marks each
 /// true instruction with green bars on either side, and each status bit that is on, and PLCSim does the same. Clicking
 /// selects a rung, an instruction, a branch, or a place on a wire to insert at; clicking an operand asks to edit it.
+/// Shift with a click selects the rungs from the last one selected to the one clicked. Dragging an instruction or a
+/// branch to a place on a wire moves it there, and dragging rungs by their numbers moves them; holding Ctrl (Command
+/// on a Mac) when dropping copies instead.
 /// </summary>
 public sealed class LadderView : Control
 {
@@ -65,6 +68,10 @@ public sealed class LadderView : Control
     private static readonly IPen BoxPen = new Pen(new SolidColorBrush(Color.FromRgb(0xB4, 0xB4, 0xB4)), 1);
     private static readonly IPen SeparatorPen = new Pen(new SolidColorBrush(Color.FromRgb(0xE4, 0xE4, 0xE4)), 1);
     private static readonly IPen SelectionPen = new Pen(Selection, 2);
+    private static readonly IPen DropPen = new Pen(Selection, 4);
+
+    /// <summary>How far the pointer must move with the button down before a press becomes a drag.</summary>
+    private const double DragThreshold = 6;
 
     /// <summary>A place on the drawing that a click can select, with what it selects.</summary>
     private abstract record Hit(Rect Area);
@@ -76,6 +83,13 @@ public sealed class LadderView : Control
     private readonly List<Hit> hits = [];
     private int drawingRung;
     private DrawingContext? context;
+    private int selectedRung = -1;
+    private int selectionAnchor = -1;
+    private Point pressPoint;
+    private Hit? dragSource;
+    private bool dragging;
+    private Hit? dropTarget;
+    private int deferredSelect = -1;
 
     public LadderView()
     {
@@ -88,8 +102,59 @@ public sealed class LadderView : Control
 
     public Routine? Routine { get; set; }
 
-    /// <summary>The selected rung; the number of rungs when the (End) marker is selected; or -1.</summary>
-    public int SelectedRung { get; set; } = -1;
+    /// <summary>The selected rung; the number of rungs when the (End) marker is selected; or -1. Setting it selects that
+    /// rung alone.</summary>
+    public int SelectedRung
+    {
+        get => selectedRung;
+        set
+        {
+            selectedRung = value;
+            selectionAnchor = value;
+        }
+    }
+
+    /// <summary>The whole rungs selected, first to last (Shift with a click selects several), or null when an
+    /// instruction or a place on a wire is selected, or no rung is.</summary>
+    public (int First, int Last)? SelectedRungs
+    {
+        get
+        {
+            int count = Routine?.Rungs.Count ?? 0;
+            if (null != EditCursor || selectedRung < 0 || selectedRung >= count)
+            {
+                return null;
+            }
+            int anchor = selectionAnchor >= 0 && selectionAnchor < count ? selectionAnchor : selectedRung;
+            return (Math.Min(anchor, selectedRung), Math.Max(anchor, selectedRung));
+        }
+    }
+
+    /// <summary>Extends the selection of whole rungs from the anchor to <paramref name="rung"/> (Shift with a click, or
+    /// Shift with an arrow key).</summary>
+    public void ExtendSelection(int rung)
+    {
+        int count = Routine?.Rungs.Count ?? 0;
+        if (rung < 0 || rung >= count)
+        {
+            return;
+        }
+        if (selectionAnchor < 0 || selectionAnchor >= count || null != EditCursor)
+        {
+            selectionAnchor = Math.Clamp(selectedRung, 0, count - 1);
+        }
+        selectedRung = rung;
+        EditCursor = null;
+        InvalidateVisual();
+        SelectionChanged?.Invoke(rung, null);
+    }
+
+    /// <summary>Raised when an instruction or branch is dropped on a place on a wire: from, to, and whether to copy.</summary>
+    public event Action<LadderCursor, LadderCursor, bool>? ElementDropped;
+
+    /// <summary>Raised when selected rungs are dropped before another rung (or the (End) marker): first, last, the
+    /// index to put them before, and whether to copy.</summary>
+    public event Action<int, int, int, bool>? RungsDropped;
 
     /// <summary>The selected element or insertion point on the selected rung, or null when the whole rung is selected.</summary>
     public LadderCursor? EditCursor { get; set; }
@@ -127,6 +192,29 @@ public sealed class LadderView : Control
         // the rung around it.
         var hit = hits.Where(h => h.Area.Contains(point)).OrderBy(h => h.Area.Width * h.Area.Height).FirstOrDefault();
         var rungs = Routine?.Rungs;
+        pressPoint = point;
+        dragging = false;
+        dropTarget = null;
+        deferredSelect = -1;
+        int rungCount = rungs?.Count ?? 0;
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && RungOf(hit) is int clicked && clicked < rungCount)
+        {
+            ExtendSelection(clicked);
+            dragSource = null;
+            return;
+        }
+        // A press on an instruction or branch, or on a selected rung's number, may become a drag.
+        dragSource = hit switch
+        {
+            ElementHit => hit,
+            RungHit rungHit when point.X < Gutter && rungHit.Rung < rungCount => hit,
+            _ => null,
+        };
+        if (dragSource is RungHit pressed && SelectedRungs is var (first, last) && pressed.Rung >= first && pressed.Rung <= last)
+        {
+            deferredSelect = pressed.Rung; // keep the selected rungs, to drag them together; a click selects this one
+            return;
+        }
         switch (hit)
         {
             case OperandHit operand when null != rungs:
@@ -146,6 +234,72 @@ public sealed class LadderView : Control
                 Select(-1, null);
                 break;
         }
+    }
+
+    private static int? RungOf(Hit? hit) => hit switch
+    {
+        OperandHit h => h.Rung,
+        ElementHit h => h.Rung,
+        InsertHit h => h.Rung,
+        RungHit h => h.Rung,
+        _ => null,
+    };
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (null == dragSource || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+        var point = e.GetPosition(this);
+        if (!dragging && Math.Abs(point.X - pressPoint.X) + Math.Abs(point.Y - pressPoint.Y) < DragThreshold)
+        {
+            return;
+        }
+        dragging = true;
+        var under = hits.Where(h => h.Area.Contains(point)).OrderBy(h => h.Area.Width * h.Area.Height);
+        dropTarget = dragSource is RungHit
+            ? under.OfType<RungHit>().FirstOrDefault()
+            : under.FirstOrDefault(h => h is InsertHit || (h is ElementHit target && !ReferenceEquals(target.Element, ((ElementHit)dragSource).Element)));
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        var source = dragSource;
+        var target = dropTarget;
+        bool wasDragging = dragging;
+        dragSource = null;
+        dropTarget = null;
+        dragging = false;
+        if (!wasDragging && deferredSelect >= 0)
+        {
+            Select(deferredSelect, null);
+        }
+        deferredSelect = -1;
+        if (!wasDragging || null == target || Routine is not { } routine)
+        {
+            InvalidateVisual();
+            return;
+        }
+        bool copy = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        var rungs = routine.Rungs;
+        switch (source, target)
+        {
+            case (ElementHit from, InsertHit to):
+                ElementDropped?.Invoke(LadderCursor.Select(rungs[from.Rung], from.Element)!, new LadderCursor(rungs[to.Rung], to.Series, to.Index), copy);
+                break;
+            case (ElementHit from, ElementHit to):
+                ElementDropped?.Invoke(LadderCursor.Select(rungs[from.Rung], from.Element)!, LadderCursor.Select(rungs[to.Rung], to.Element)!, copy);
+                break;
+            case (RungHit from, RungHit to):
+                var (first, last) = SelectedRungs is var (f, l) && from.Rung >= f && from.Rung <= l ? (f, l) : (from.Rung, from.Rung);
+                RungsDropped?.Invoke(first, last, to.Rung, copy);
+                break;
+        }
+        InvalidateVisual();
     }
 
     private void Select(int rung, LadderCursor? cursor)
@@ -179,7 +333,7 @@ public sealed class LadderView : Control
             double body = Math.Max(h, CellHeight);
             var rungArea = new Rect(0, y - RungGap / 2, Bounds.Width, commentHeight + body + RungGap);
             hits.Add(new RungHit(rungArea, i));
-            if (i == SelectedRung)
+            if (i == SelectedRung || (SelectedRungs is var (first, last) && i >= first && i <= last))
             {
                 context.FillRectangle(SelectedRungFill, rungArea);
             }
@@ -219,6 +373,24 @@ public sealed class LadderView : Control
         var railPen = new Pen(Online ? Live : RailIdle, RailWidth);
         context.DrawLine(railPen, new Point(LeftRail - RailWidth / 2, top), new Point(LeftRail - RailWidth / 2, y - RungGap / 2));
         context.DrawLine(railPen, new Point(right + RailWidth / 2, top), new Point(right + RailWidth / 2, y - RungGap / 2));
+
+        // Where a drag would drop: a bar at the place on the wire, after the instruction, or above the rung.
+        if (dragging && null != dropTarget)
+        {
+            var area = dropTarget.Area;
+            switch (dropTarget)
+            {
+                case RungHit:
+                    context.DrawLine(DropPen, new Point(0, area.Top), new Point(Bounds.Width, area.Top));
+                    break;
+                case ElementHit:
+                    context.DrawLine(DropPen, area.TopRight, area.BottomRight);
+                    break;
+                default:
+                    context.DrawLine(DropPen, new Point(area.Center.X, area.Top), new Point(area.Center.X, area.Bottom));
+                    break;
+            }
+        }
     }
 
     private static double CommentHeight(Rung rung) =>
@@ -288,7 +460,7 @@ public sealed class LadderView : Control
             return (CellWidth, CellHeight);
         }
         double boxWidth = BoxLead + BoxWidth + (StatusBits(instruction.Mnemonic).Length > 0 ? StatusStub : BoxLead);
-        double boxBottom = BoxTop(0) + BoxHeader + BoxRow * instruction.OperandTexts.Count + 10;
+        double boxBottom = BoxTop(0) + BoxHeader + BoxRow * (instruction.OperandTexts.Count + DisplayRowCount(instruction.Mnemonic)) + 10;
         return (boxWidth, Math.Max(CellHeight, boxBottom));
     }
 
@@ -459,7 +631,8 @@ public sealed class LadderView : Control
     {
         double left = x + BoxLead;
         double top = BoxTop(y);
-        double height = BoxHeader + BoxRow * element.OperandTexts.Count + 4;
+        var display = DisplayRows(element);
+        double height = BoxHeader + BoxRow * (element.OperandTexts.Count + display.Length) + 4;
         var bits = StatusBits(element.Mnemonic);
         context.DrawLine(WirePen, new Point(x, mid), new Point(left, mid));
         context.FillRectangle(BoxFill, new Rect(left, top, BoxWidth, height));
@@ -477,6 +650,14 @@ public sealed class LadderView : Control
             var text = Text(value, 12, "?" == element.OperandTexts[i] ? ErrorBrush : Ink, Font, BoxWidth - 78);
             context.DrawText(text, new Point(left + BoxWidth - 8 - text.Width, rowY + (BoxRow - text.Height) / 2));
             hits.Add(new OperandHit(new Rect(left + 70, rowY, BoxWidth - 72, BoxRow), drawingRung, element, i));
+        }
+        for (int i = 0; i < display.Length; ++i)
+        {
+            double rowY = top + BoxHeader + BoxRow * (element.OperandTexts.Count + i);
+            var name = Text(display[i].Label, 11, Faint, Font);
+            context.DrawText(name, new Point(left + 6, rowY + (BoxRow - name.Height) / 2));
+            var text = Text(display[i].Value, 12, Ink, Font, BoxWidth - 78);
+            context.DrawText(text, new Point(left + BoxWidth - 8 - text.Width, rowY + (BoxRow - text.Height) / 2));
         }
         double boxRight = left + BoxWidth;
         if (0 == bits.Length)
@@ -633,6 +814,11 @@ public sealed class LadderView : Control
             "SQI" => ["Array", "Mask", "Source", "Control", "Length", "Position"],
             "SQO" => ["Array", "Mask", "Dest", "Control", "Length", "Position"],
             "SQL" => ["Array", "Source", "Control", "Length", "Position"],
+            "PID" => ["PID", "Process Variable", "Tieback", "Control Variable", "PID Master Loop", "Inhold Bit", "Inhold Value"],
+            "FFL" => ["Source", "FIFO", "Control", "Length", "Position"],
+            "FFU" => ["FIFO", "Dest", "Control", "Length", "Position"],
+            "LFL" => ["Source", "LIFO", "Control", "Length", "Position"],
+            "LFU" => ["LIFO", "Dest", "Control", "Length", "Position"],
             "EXPT" => ["Source X", "Source Y", "Dest"],
             "EQ" or "NE" or "LT" or "LE" or "GT" or "GE" => ["Source A", "Source B"],
             "LIMIT" => ["Low Limit", "Test", "High Limit"],
@@ -649,12 +835,32 @@ public sealed class LadderView : Control
         return Enumerable.Range(0, count).Select(i => i < labels.Length ? labels[i] : $"Operand {i + 1}").ToArray();
     }
 
+    /// <summary>
+    /// The rows a box shows below its operands that are not operands: PID's Setpoint, Process Variable, and Output %,
+    /// which Studio 5000 shows from the PID tag (1756-RM018: display only). Each shows "0.0" offline.
+    /// </summary>
+    private static int DisplayRowCount(string mnemonic) => "PID" == mnemonic ? 3 : 0;
+
+    private (string Label, string Value)[] DisplayRows(InstructionElement element)
+    {
+        if (0 == DisplayRowCount(element.Mnemonic))
+        {
+            return [];
+        }
+        var pid = Resolve(element.OperandTexts.Count > 0 ? element.OperandTexts[0] : "");
+        string Value(string member) => (pid?.Type == StructType.Pid ? pid.Value.Member(member)!.Value.GetReal() : 0)
+            .ToString("0.0###", CultureInfo.InvariantCulture);
+        return [("Setpoint", Value("SP")), ("Process Variable", Value("PV")), ("Output %", Value("OUT"))];
+    }
+
     private static string[] StatusBits(string mnemonic) => mnemonic switch
     {
         "TON" or "TOF" or "RTO" => ["EN", "DN"],
         "CTU" => ["CU", "DN"],
         "CTD" => ["CD", "DN"],
         "BSL" or "BSR" or "SQO" or "SQL" => ["EN", "DN"],
+        "FFL" or "LFL" => ["EN", "DN", "EM"],
+        "FFU" or "LFU" => ["EU", "DN", "EM"],
         _ => [],
     };
 

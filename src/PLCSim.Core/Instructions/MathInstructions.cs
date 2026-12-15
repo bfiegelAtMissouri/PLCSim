@@ -101,7 +101,7 @@ public sealed class Clr : Instruction
 /// destination receives as -1 (positive) or 0 (negative), as 1756-RM003 tabulates.
 /// </remarks>
 public sealed class Arithmetic(string mnemonic, string title, Func<long, long, long?> integer, Func<double, double, double> real,
-    bool realIntoRealDest = false) : Instruction
+    bool realIntoRealDest = false, Func<long, long, bool>? carry = null) : Instruction
 {
     public override string Mnemonic => mnemonic;
     public override string Title => title;
@@ -131,6 +131,10 @@ public sealed class Arithmetic(string mnemonic, string title, Func<long, long, l
             return true;
         }
         StoreDint(context, dest, result.Value, Mnemonic);
+        if (null != carry && carry(a.Integer, b.Integer))
+        {
+            context.Controller.Status.C = true;
+        }
         return true;
     }
 
@@ -146,9 +150,18 @@ public sealed class Arithmetic(string mnemonic, string title, Func<long, long, l
         }
     }
 
-    public static Arithmetic Add() => new("ADD", "Add", (a, b) => a + b, (a, b) => a + b);
+    /// <summary>
+    /// ADD with integer operands sets S:C on a carry out of the most significant bit (1756-RM018, Math status flags),
+    /// taken here as bit 31 of the DINT the sum is computed in: the two values added as unsigned 32-bit numbers exceed
+    /// 32 bits (GAPS.md).
+    /// </summary>
+    public static Arithmetic Add() => new("ADD", "Add", (a, b) => a + b, (a, b) => a + b,
+        carry: (a, b) => (ulong)unchecked((uint)a) + unchecked((uint)b) > uint.MaxValue);
 
-    public static Arithmetic Sub() => new("SUB", "Subtract", (a, b) => a - b, (a, b) => a - b);
+    /// <summary>SUB with integer operands sets S:C on a borrow (1756-RM018, Monitor Status Flags): Source B, as an
+    /// unsigned 32-bit number, is larger than Source A (GAPS.md).</summary>
+    public static Arithmetic Sub() => new("SUB", "Subtract", (a, b) => a - b, (a, b) => a - b,
+        carry: (a, b) => unchecked((uint)a) < unchecked((uint)b));
 
     public static Arithmetic Mul() => new("MUL", "Multiply", (a, b) => a * b, (a, b) => a * b);
 

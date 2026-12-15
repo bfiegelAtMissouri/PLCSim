@@ -18,6 +18,13 @@ public sealed class Tag
         Type = type;
         Length = length;
         Data = new byte[type.Size * Math.Max(1, length)];
+        if (type is StructType { Defaults: { } defaults })
+        {
+            for (int i = 0; i < Math.Max(1, length); ++i)
+            {
+                defaults(new DataRef(Data, i * type.Size, type));
+            }
+        }
     }
 
     /// <summary>A system or module tag (S:FS, Local:1:I), whose name is not a valid user tag name.</summary>
@@ -27,6 +34,13 @@ public sealed class Tag
         Type = type;
         Length = length;
         Data = new byte[type.Size * Math.Max(1, length)];
+        if (type is StructType { Defaults: { } defaults })
+        {
+            for (int i = 0; i < Math.Max(1, length); ++i)
+            {
+                defaults(new DataRef(Data, i * type.Size, type));
+            }
+        }
     }
 
     public string Name { get; }
@@ -167,4 +181,59 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
     /// <summary>A member of a structure value by name, or null when the type has no such member.</summary>
     public DataRef? Member(string name) =>
         Type is StructType structure && structure.Find(name) is { } member ? Member(member) : null;
+
+    /// <summary>The value as the tag list shows it: 0 or 1, an integer, or a REAL; empty for a structure.</summary>
+    public string Format() =>
+        IsBoolean ? (GetBool() ? "1" : "0")
+        : IsReal ? GetReal().ToString("G7", System.Globalization.CultureInfo.InvariantCulture)
+        : Type is AtomicType ? GetInteger().ToString(System.Globalization.CultureInfo.InvariantCulture)
+        : "";
+
+    /// <summary>
+    /// Sets the value from text typed in the tag list, as Studio 5000's Value column takes it: 0 or 1 for a BOOL; for
+    /// an integer, a decimal value in the type's range or a radix value (2#, 8#, 16#) that fits its bits; any number
+    /// for a REAL. Returns why the text was refused, or null when the value was set.
+    /// </summary>
+    public string? SetFromText(string text)
+    {
+        if (Type is not AtomicType atomic)
+        {
+            return $"A {Type.Name} has no single value: choose one of its members or elements.";
+        }
+        string trimmed = text.Trim();
+        bool radix = trimmed.Contains('#', StringComparison.Ordinal);
+        if (!Operand.TryParseNumber(trimmed, out double value, out bool isReal))
+        {
+            return $"\"{trimmed}\" is not a number.";
+        }
+        if (IsBoolean)
+        {
+            if (isReal || value is not (0 or 1))
+            {
+                return "A BOOL is 0 or 1.";
+            }
+            SetBool(1 == value);
+            return null;
+        }
+        if (IsReal)
+        {
+            SetReal((float)value);
+            return null;
+        }
+        if (isReal)
+        {
+            return $"{atomic.Name} values are whole numbers.";
+        }
+        long integer = (long)value;
+        int bits = atomic.Bits;
+        long min = bits >= 64 ? long.MinValue : -(1L << (bits - 1));
+        long max = bits >= 64 ? long.MaxValue : (1L << (bits - 1)) - 1;
+        long largestPattern = bits >= 64 ? long.MaxValue : (1L << bits) - 1;
+        if (radix ? integer < 0 || integer > largestPattern : integer < min || integer > max)
+        {
+            return $"{atomic.Name} values are {min} to {max}.";
+        }
+        SetInteger(integer);
+        return null;
+    }
 }

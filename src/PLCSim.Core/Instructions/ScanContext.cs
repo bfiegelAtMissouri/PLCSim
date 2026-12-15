@@ -269,6 +269,13 @@ public sealed class ScanContext
         Controller.AddMinorFault(new Fault(4, 4, $"Arithmetic overflow: {message}.", Where, Now));
     }
 
+    /// <summary>Records a minor fault (S:MINOR set) without stopping the scan.</summary>
+    public void Minor(int type, int code, string message)
+    {
+        Controller.Status.MinorFault = true;
+        Controller.AddMinorFault(new Fault(type, code, message, Where, Now));
+    }
+
     public MajorFaultException Major(int type, int code, string message) =>
         new(new Fault(type, code, message, Where, Now));
 

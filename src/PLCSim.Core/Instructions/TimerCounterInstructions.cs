@@ -43,6 +43,37 @@ public abstract class TimerInstruction : Instruction
         }
     }
 
+    /// <summary>
+    /// The true-rung flow chart TON and RTO share (1756-RM018): a negative .PRE or .ACC faults; .TT is set; a done
+    /// timer (or one paused by a program setting .DN) clears .TT and restarts its time; a timer not yet enabled starts
+    /// timing; otherwise the time since the last execution is added to .ACC, and once .ACC reaches .PRE, .TT is cleared
+    /// and .DN set. .EN is set in every case.
+    /// </summary>
+    protected static void Time(ScanContext context, InstructionElement element, TimerView t)
+    {
+        Check(context, t);
+        t.Tt.SetBool(true);
+        if (t.Dn.GetBool())
+        {
+            t.Tt.SetBool(false);
+            Start(context, element);
+        }
+        else if (!t.En.GetBool())
+        {
+            Start(context, element);
+        }
+        else
+        {
+            Accumulate(context, element, t);
+            if (t.Acc.GetInteger() >= t.Pre.GetInteger())
+            {
+                t.Tt.SetBool(false);
+                t.Dn.SetBool(true);
+            }
+        }
+        t.En.SetBool(true);
+    }
+
     /// <summary>Starts timing from now.</summary>
     protected static void Start(ScanContext context, InstructionElement element)
     {
@@ -72,7 +103,6 @@ public sealed class Ton : TimerInstruction
     public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
     {
         var t = View(context, element);
-        Check(context, t);
         if (!rungIn)
         {
             t.En.SetBool(false);
@@ -81,30 +111,7 @@ public sealed class Ton : TimerInstruction
             t.Acc.SetInteger(0);
             return false;
         }
-        if (!t.En.GetBool())
-        {
-            // The first true execution starts timing.
-            t.En.SetBool(true);
-            Start(context, element);
-        }
-        else if (!t.Dn.GetBool())
-        {
-            Accumulate(context, element, t);
-        }
-        else
-        {
-            // Done (or paused by a program setting .DN): the time keeps its start so a cleared .DN resumes.
-            Start(context, element);
-        }
-        if (t.Acc.GetInteger() >= t.Pre.GetInteger())
-        {
-            t.Dn.SetBool(true);
-            t.Tt.SetBool(false);
-        }
-        else
-        {
-            t.Tt.SetBool(!t.Dn.GetBool());
-        }
+        Time(context, element, t);
         return true;
     }
 
@@ -127,7 +134,6 @@ public sealed class Tof : TimerInstruction
     public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
     {
         var t = View(context, element);
-        Check(context, t);
         if (rungIn)
         {
             t.En.SetBool(true);
@@ -136,25 +142,28 @@ public sealed class Tof : TimerInstruction
             t.Acc.SetInteger(0);
             return true;
         }
-        if (t.En.GetBool())
+        // The false-rung flow chart (1756-RM018): time only while .DN is still set, starting on the first false scan.
+        Check(context, t);
+        t.Tt.SetBool(true);
+        if (!t.Dn.GetBool())
         {
-            // The first false execution starts timing.
-            t.En.SetBool(false);
+            t.Tt.SetBool(false);
             Start(context, element);
-            if (t.Dn.GetBool())
-            {
-                t.Tt.SetBool(true);
-            }
         }
-        else if (t.Dn.GetBool())
+        else if (t.En.GetBool())
+        {
+            Start(context, element);
+        }
+        else
         {
             Accumulate(context, element, t);
+            if (t.Acc.GetInteger() >= t.Pre.GetInteger())
+            {
+                t.Tt.SetBool(false);
+                t.Dn.SetBool(false);
+            }
         }
-        if (t.Dn.GetBool() && t.Acc.GetInteger() >= t.Pre.GetInteger())
-        {
-            t.Dn.SetBool(false);
-            t.Tt.SetBool(false);
-        }
+        t.En.SetBool(false);
         return false;
     }
 
@@ -178,35 +187,13 @@ public sealed class Rto : TimerInstruction
     public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
     {
         var t = View(context, element);
-        Check(context, t);
         if (!rungIn)
         {
             t.En.SetBool(false);
             t.Tt.SetBool(false);
             return false;
         }
-        if (!t.En.GetBool())
-        {
-            t.En.SetBool(true);
-            Start(context, element);
-        }
-        else if (!t.Dn.GetBool())
-        {
-            Accumulate(context, element, t);
-        }
-        else
-        {
-            Start(context, element);
-        }
-        if (t.Acc.GetInteger() >= t.Pre.GetInteger())
-        {
-            t.Dn.SetBool(true);
-            t.Tt.SetBool(false);
-        }
-        else
-        {
-            t.Tt.SetBool(!t.Dn.GetBool());
-        }
+        Time(context, element, t);
         return true;
     }
 
@@ -254,7 +241,11 @@ public abstract class CounterInstruction : Instruction
             acc.SetInteger(next);
         }
         edge.SetBool(rungIn);
-        counter.Member("DN")!.Value.SetBool(acc.GetInteger() >= counter.Member("PRE")!.Value.GetInteger());
+        // .DN follows .ACC only while neither .OV nor .UN is set (1756-RM018, CTU and CTD flow charts).
+        if (!counter.Member("OV")!.Value.GetBool() && !counter.Member("UN")!.Value.GetBool())
+        {
+            counter.Member("DN")!.Value.SetBool(acc.GetInteger() >= counter.Member("PRE")!.Value.GetInteger());
+        }
         return rungIn;
     }
 

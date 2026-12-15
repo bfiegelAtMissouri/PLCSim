@@ -42,8 +42,12 @@ public sealed class Toolbox : UserControl
             ("SUB", "Subtract"),
         ]),
         ("File/Misc.", [("COP", "Copy File"), ("FLL", "File Fill")]),
-        ("File/Shift", [("BSL", "Bit Shift Left"), ("BSR", "Bit Shift Right")]),
-        ("Math Conversion", [("BCD_TO", "Convert to Integer"), ("TO_BCD", "Convert to BCD"), ("TRUNC", "Truncate")]),
+        ("File/Shift",
+        [
+            ("BSL", "Bit Shift Left"), ("BSR", "Bit Shift Right"), ("FFL", "FIFO Load"), ("FFU", "FIFO Unload"),
+            ("LFL", "LIFO Load"), ("LFU", "LIFO Unload"),
+        ]),
+        ("Math Conversions", [("BCD_TO", "Convert to Integer"), ("TO_BCD", "Convert to BCD"), ("TRUNC", "Truncate")]),
         ("Move/Logical",
         [
             ("AND", "Bitwise And"), ("BTD", "Bit Field Distribute"), ("CLR", "Clear"), ("MVM", "Masked Move"),
@@ -55,6 +59,7 @@ public sealed class Toolbox : UserControl
             ("NOP", "No Operation"), ("RET", "Return"), ("SBR", "Subroutine"),
         ]),
         ("Sequencer", [("SQI", "Sequencer Input"), ("SQL", "Sequencer Load"), ("SQO", "Sequencer Output")]),
+        ("Special", [("PID", "Proportional Integral Derivative")]),
         ("Timer/Counter",
         [
             ("CTD", "Count Down"), ("CTU", "Count Up"), ("RES", "Reset"), ("RTO", "Retentive Timer On Delay"),

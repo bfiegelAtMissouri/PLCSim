@@ -118,6 +118,81 @@ public static class LadderEdit
         return cursor;
     }
 
+    /// <summary>
+    /// Moves an element (an instruction, or a branch with everything on it) to a place on a wire, as dragging it in
+    /// Studio 5000 does, or with <paramref name="copy"/> puts a copy there and leaves the element where it was. The
+    /// place may be on another rung. Returns the cursor selecting the element at its new place, or null when the
+    /// place is inside the branch being moved, where it cannot go.
+    /// </summary>
+    public static LadderCursor? Move(LadderCursor from, LadderCursor to, bool copy)
+    {
+        if (from.Element is not { } element || SeriesOf(from.Rung.Elements, element) is not { } source)
+        {
+            return null;
+        }
+        if (element is BranchElement branch && branch.Legs.Any(leg => ReferenceEquals(leg, to.Series) || null != FindSeries(leg, to.Series)))
+        {
+            return null;
+        }
+        int index = Math.Clamp(to.InsertIndex, 0, to.Series.Count);
+        if (copy)
+        {
+            var clone = RungText.Parse(RungText.FormatElements([element]))[0];
+            to.Series.Insert(index, clone);
+            return new LadderCursor(to.Rung, to.Series, index, clone);
+        }
+        int at = source.IndexOf(element);
+        if (ReferenceEquals(source, to.Series) && at < index)
+        {
+            --index;
+        }
+        source.RemoveAt(at);
+        to.Series.Insert(index, element);
+        return new LadderCursor(to.Rung, to.Series, index, element);
+    }
+
+    /// <summary>
+    /// Moves rungs <paramref name="first"/> to <paramref name="last"/> so they stand before the rung at
+    /// <paramref name="to"/> (the number of rungs puts them at the end), or with <paramref name="copy"/> puts copies
+    /// there. Returns the index of the first moved or copied rung.
+    /// </summary>
+    public static int MoveRungs(List<Rung> rungs, int first, int last, int to, bool copy)
+    {
+        to = Math.Clamp(to, 0, rungs.Count);
+        int count = last - first + 1;
+        if (copy)
+        {
+            var copies = rungs.GetRange(first, count).Select(rung => Rung.Parse(rung.Text, rung.Comment)).ToList();
+            rungs.InsertRange(to, copies);
+            return to;
+        }
+        if (to >= first && to <= last + 1)
+        {
+            return first;
+        }
+        var moving = rungs.GetRange(first, count);
+        rungs.RemoveRange(first, count);
+        if (to > last)
+        {
+            to -= count;
+        }
+        rungs.InsertRange(to, moving);
+        return to;
+    }
+
+    /// <summary>A series inside another (a leg of a branch somewhere on it), or null.</summary>
+    private static List<RungElement>? FindSeries(List<RungElement> within, List<RungElement> series)
+    {
+        foreach (var leg in within.OfType<BranchElement>().SelectMany(branch => branch.Legs))
+        {
+            if (ReferenceEquals(leg, series) || FindSeries(leg, series) is not null)
+            {
+                return leg;
+            }
+        }
+        return null;
+    }
+
     /// <summary>Replaces one operand of an instruction.</summary>
     public static void SetOperand(InstructionElement element, int index, string text) =>
         element.OperandTexts[index] = string.IsNullOrWhiteSpace(text) ? "?" : text.Trim();

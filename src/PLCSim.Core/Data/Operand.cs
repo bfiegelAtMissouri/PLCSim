@@ -52,6 +52,7 @@ public sealed class TagScope
 
     public Tag? Find(string name) => tags.GetValueOrDefault(name);
 
+    /// <summary>Deletes a tag or an alias tag. Rungs that use it then fail to verify until it is created again.</summary>
     public bool Remove(string name)
     {
         if (tags.Remove(name, out var tag))
@@ -59,7 +60,7 @@ public sealed class TagScope
             order.Remove(tag);
             return true;
         }
-        return false;
+        return aliases.Remove(name);
     }
 }
 

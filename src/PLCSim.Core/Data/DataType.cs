@@ -65,17 +65,21 @@ public sealed class AtomicType : DataType
 /// 29 of its first DINT), so it has a bit number as well as a byte offset.</summary>
 public sealed record Member(string Name, DataType Type, int Offset, int Bit = -1, bool Hidden = false);
 
-/// <summary>A structure: TIMER, COUNTER, CONTROL, or a user-defined type.</summary>
+/// <summary>A structure: TIMER, COUNTER, CONTROL, PID, or a user-defined type.</summary>
 public sealed class StructType : DataType
 {
     private readonly Dictionary<string, Member> byName;
 
-    public StructType(string name, int size, IReadOnlyList<Member> members)
+    public StructType(string name, int size, IReadOnlyList<Member> members, Action<DataRef>? defaults = null)
         : base(name, size)
     {
         Members = members;
+        Defaults = defaults;
         byName = members.ToDictionary(member => member.Name, StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>Sets the values a new tag of this type starts with, when they are not all 0.</summary>
+    public Action<DataRef>? Defaults { get; }
 
     public IReadOnlyList<Member> Members { get; }
 
@@ -129,6 +133,51 @@ public sealed class StructType : DataType
         new("POS", AtomicType.Dint, 8),
     });
 
+    /// <summary>The PID structure's REAL members, in the order 1756-RM018 lists them, after the .CTL DINT.</summary>
+    public static readonly string[] PidReals =
+    [
+        "SP", "KP", "KI", "KD", "BIAS", "MAXS", "MINS", "DB", "SO", "MAXO", "MINO", "UPD", "PV", "ERR", "OUT", "PVH", "PVL",
+        "DVP", "DVN", "PVDB", "DVDB", "MAXI", "MINI", "TIE", "MAXCV", "MINCV", "MINTIE", "MAXTIE",
+    ];
+
+    /// <summary>The number of REAL elements in the PID structure's .DATA member, the instruction's working values.</summary>
+    public const int PidDataLength = 17;
+
+    /// <summary>The byte offset of the PID structure's .DATA[0].</summary>
+    public static readonly int PidDataOffset = 4 + 4 * PidReals.Length;
+
+    /// <summary>
+    /// PID, used by the PID instruction (1756-RM018): .CTL, a DINT whose bits are the status and configuration bits
+    /// (.EN 31, .CT 30, .CL 29, .PVT 28, .DOE 27, .SWM 26, .CA 25, .MO 24, .PE 23, .NDF 22, .NOBC 21, .NOZC 20, .INI 15,
+    /// .SPOR 14, .OLL 13, .OLH 12, .EWD 11, .DVNA 10, .DVPA 9, .PVLA 8, .PVHA 7), then the REAL members, then .DATA, 17
+    /// REALs of working values. The byte layout after .CTL is PLCSim's, and so are the values a new PID tag starts with
+    /// (GAPS.md): the scaling ranges and output limits 0 to 100, a 1 second loop update time, and alarm limits that do
+    /// not trip in that range.
+    /// </summary>
+    public static readonly StructType Pid = new("PID", 4 + 4 * (PidReals.Length + PidDataLength),
+        [
+            new("CTL", AtomicType.Dint, 0),
+            .. new (string Name, int Bit)[]
+            {
+                ("EN", 31), ("CT", 30), ("CL", 29), ("PVT", 28), ("DOE", 27), ("SWM", 26), ("CA", 25), ("MO", 24),
+                ("PE", 23), ("NDF", 22), ("NOBC", 21), ("NOZC", 20), ("INI", 15), ("SPOR", 14), ("OLL", 13), ("OLH", 12),
+                ("EWD", 11), ("DVNA", 10), ("DVPA", 9), ("PVLA", 8), ("PVHA", 7),
+            }.Select(b => new Member(b.Name, AtomicType.Bool, 0, b.Bit)),
+            .. PidReals.Select((name, i) => new Member(name, AtomicType.Real, 4 + 4 * i)),
+            .. Enumerable.Range(0, PidDataLength).Select(i => new Member($"DATA{i}", AtomicType.Real, PidDataOffset + 4 * i, Hidden: true)),
+        ],
+        place =>
+        {
+            foreach (var (name, value) in new (string, float)[]
+            {
+                ("MAXS", 100), ("MAXO", 100), ("UPD", 1), ("PVH", 100), ("DVP", 100), ("DVN", -100), ("MAXI", 100),
+                ("MAXCV", 100), ("MAXTIE", 100),
+            })
+            {
+                place.Member(name)!.Value.SetReal(value);
+            }
+        });
+
     /// <summary>The built-in types by name.</summary>
     public static DataType? Predefined(string name) => name.ToUpperInvariant() switch
     {
@@ -141,6 +190,7 @@ public sealed class StructType : DataType
         "TIMER" => Timer,
         "COUNTER" => Counter,
         "CONTROL" => Control,
+        "PID" => Pid,
         _ => null,
     };
 }

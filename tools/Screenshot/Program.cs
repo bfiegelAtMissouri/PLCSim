@@ -12,8 +12,9 @@ using Avalonia.VisualTree;
 // Renders the window in a few states and saves each as a PNG: the window as it opens, the About panel, and the example
 // program running with DI 2 pressed (the motor circuit sealed in), the controller tags tab, a toolbox search, the end of
 // the routine, a rung with CMP, MEQ, and CPT, the task properties, JMP, LBL, and JSR, copy and paste, and the bit
-// shift, sequencer, and masked move boxes with the analog panel's meter following its knob. Add steps here to check
-// new UI.
+// shift, sequencer, and masked move boxes with the analog panel's meter following its knob, the PID and FIFO boxes,
+// the tag editor setting a PID setpoint, several rungs selected, and a rung and an instruction being dragged. Add steps
+// here to check new UI.
 string folder = args.Length > 0 ? args[0] : "screenshots";
 Directory.CreateDirectory(folder);
 AppBuilder.Configure<PLCSim.App.App>().UseSkia().WithInterFont()
@@ -134,8 +135,8 @@ Save("10-copy-paste.png");
 
 // A bit shift, a sequencer output, and a masked move, with their tags (an array and two CONTROLs) made first; then
 // Run with the analog panel on and its knob turned, so the meter follows (the example's SCP rung). The JSR rung of
-// step 9 calls its own routine, so it is removed first.
-ladder.Routine!.Rungs.RemoveAll(rung => rung.Text.Contains("JSR", StringComparison.Ordinal));
+// step 9 calls its own routine, so it is removed first, with the JMP rungs that jump to its label.
+ladder.Routine!.Rungs.RemoveAll(rung => rung.Text.Contains("JSR", StringComparison.Ordinal) || rung.Text.Contains("JMP", StringComparison.Ordinal));
 var tags = ladder.Controller!.Tags;
 tags.Add(new PLCSim.Core.Data.Tag("Bits", PLCSim.Core.Data.AtomicType.Dint, 2));
 tags.Add(new PLCSim.Core.Data.Tag("Shift", PLCSim.Core.Data.StructType.Control));
@@ -158,3 +159,73 @@ Pump(1000);
 ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
 Pump(300);
 Save("11-shift-sequencer-analog.png");
+
+// A PID loop and a FIFO load, then the controller tags tab with the PID tag selected and its setpoint entered.
+Click("Program");
+tags.Add(new PLCSim.Core.Data.Tag("Loop", PLCSim.Core.Data.StructType.Pid));
+tags.Add(new PLCSim.Core.Data.Tag("Level", PLCSim.Core.Data.AtomicType.Real));
+tags.Add(new PLCSim.Core.Data.Tag("Drive", PLCSim.Core.Data.AtomicType.Real));
+tags.Add(new PLCSim.Core.Data.Tag("Queue", PLCSim.Core.Data.AtomicType.Dint, 5));
+tags.Add(new PLCSim.Core.Data.Tag("Fifo", PLCSim.Core.Data.StructType.Control));
+ladder.SelectedRung = ladder.Routine!.Rungs.Count - 1;
+rungText.Text = "PID(Loop,Level,0,Drive,0,0,0);";
+Click("Insert as new rung");
+rungText.Text = "XIC(Start)FFL(Pattern,Queue[0],Fifo,5,0);";
+Click("Insert as new rung");
+ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
+Pump(300);
+Save("12-pid-fifo.png");
+window.GetVisualDescendants().OfType<TreeViewItem>().First(item => "Controller Tags" == item.Header as string).IsSelected = true;
+Pump(300);
+var tagRows = window.GetVisualDescendants().OfType<ListBox>().First(list => list.ItemsSource is List<string>);
+tagRows.SelectedIndex = ((List<string>)tagRows.ItemsSource!).FindIndex(line => line.StartsWith("Loop ", StringComparison.Ordinal));
+Pump(200);
+window.GetVisualDescendants().OfType<TextBox>().First(box => (box.Watermark ?? "").StartsWith("Member", StringComparison.Ordinal)).Text = ".SP";
+window.GetVisualDescendants().OfType<TextBox>().First(box => "Value" == box.Watermark).Text = "40";
+Click("Set value");
+window.GetVisualDescendants().OfType<TextBox>().First(box => "Description" == box.Watermark).Text = "Tank level loop";
+Click("Set description");
+Pump(300);
+Save("13-tag-editing.png");
+
+// Several rungs selected with Shift, then rung 0 dragged by its number to stand before rung 2 (printed before and
+// after).
+window.GetVisualDescendants().OfType<TreeViewItem>().First(item => "MainRoutine (main)" == item.Header as string).IsSelected = true;
+Pump(300);
+ladderScroll.Offset = new Vector(0, 0);
+Pump(200);
+ladder.SelectedRung = 1;
+ladder.ExtendSelection(3);
+Pump(200);
+Save("14-rungs-selected.png");
+string Order() => string.Join(" | ", ladder.Routine!.Rungs.Take(4).Select(rung => rung.Text.Length > 24 ? rung.Text[..24] : rung.Text));
+Console.WriteLine("before drag: " + Order());
+ladder.SelectedRung = 0;
+Pump(100);
+var grab = ladder.TranslatePoint(new Point(30, 40), window)!.Value;
+var drop = ladder.TranslatePoint(new Point(30, 420), window)!.Value;
+window.MouseDown(grab, MouseButton.Left);
+Pump(50);
+window.MouseMove(new Point(grab.X, grab.Y + 60), RawInputModifiers.LeftMouseButton);
+window.MouseMove(drop, RawInputModifiers.LeftMouseButton);
+Pump(200);
+Save("15-dragging-rung.png");
+window.MouseUp(drop, MouseButton.Left);
+Pump(200);
+Console.WriteLine("after drag:  " + Order());
+
+// An instruction dragged: rung 0's contact (centered at 388, 143 in the window) dropped on its coil (1092, 143), so
+// it moves to after the coil (printed before and after; Undo puts it back).
+Console.WriteLine("rung 0 before instruction drag: " + ladder.Routine!.Rungs[0].Text);
+var contactPoint = new Point(388, 143);
+var coilPoint = new Point(1092, 143);
+window.MouseDown(contactPoint, MouseButton.Left);
+window.MouseMove(new Point(contactPoint.X + 40, contactPoint.Y), RawInputModifiers.LeftMouseButton);
+window.MouseMove(coilPoint, RawInputModifiers.LeftMouseButton);
+Pump(100);
+Save("16-dragging-instruction.png");
+window.MouseUp(coilPoint, MouseButton.Left);
+Pump(100);
+Console.WriteLine("rung 0 after instruction drag:  " + ladder.Routine!.Rungs[0].Text);
+Click("Undo");
+Console.WriteLine("rung 0 after Undo:              " + ladder.Routine!.Rungs[0].Text);

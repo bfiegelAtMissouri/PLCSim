@@ -18,7 +18,8 @@ public sealed class Cop : Instruction
 {
     public override string Mnemonic => "COP";
     public override string Title => "Copy File";
-    public override OperandKind[] Operands => [OperandKind.AnyTag, OperandKind.AnyTag, OperandKind.Source];
+    /// <summary>Length is a SINT, INT, or DINT, immediate or tag (1756-RM018, COP).</summary>
+    public override OperandKind[] Operands => [OperandKind.AnyTag, OperandKind.AnyTag, OperandKind.Integer];
     public override bool IsOutput => true;
 
     public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
@@ -29,8 +30,7 @@ public sealed class Cop : Instruction
         }
         var source = context.Resolve(element.Operands[0]);
         var dest = context.Resolve(element.Operands[1]);
-        var length = context.GetNumber(element.Operands[2]);
-        long elements = length.IsReal ? (long)Math.Round(length.Real, MidpointRounding.ToEven) : length.Integer;
+        long elements = context.GetSignExtended(element.Operands[2]);
         long bytes = Math.Min(Math.Max(0, elements) * dest.Type.Size, dest.Buffer.Length - dest.Offset);
         for (long i = 0; i < bytes && source.Offset + i < source.Buffer.Length; ++i)
         {
@@ -44,13 +44,14 @@ public sealed class Cop : Instruction
 /// FLL (Source, Dest, Length): fills Length elements starting at Dest with Source. A SINT, INT, DINT, or REAL Dest
 /// receives Source converted to its type (an integer keeps the low bits that fit: a DINT 16#1234_5678 fills a SINT
 /// with 16#78); a structure Dest is filled with Source's bytes, repeated, unconverted. The fill stops at the end of
-/// the Dest array or tag without a fault; arithmetic status flags are not affected (1756-RM003, FLL).
+/// the Dest array or tag without a fault; arithmetic status flags are not affected (1756-RM003, FLL). Length is a SINT,
+/// INT, or DINT, immediate or tag (1756-RM018, FLL).
 /// </summary>
 public sealed class Fll : Instruction
 {
     public override string Mnemonic => "FLL";
     public override string Title => "File Fill";
-    public override OperandKind[] Operands => [OperandKind.Source, OperandKind.AnyTag, OperandKind.Immediate];
+    public override OperandKind[] Operands => [OperandKind.Source, OperandKind.AnyTag, OperandKind.Integer];
     public override bool IsOutput => true;
 
     public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
@@ -61,7 +62,7 @@ public sealed class Fll : Instruction
         }
         var sourceOperand = element.Operands[0];
         var dest = context.Resolve(element.Operands[1]);
-        long elements = (long)element.Operands[2].Constant!.Value;
+        long elements = context.GetSignExtended(element.Operands[2]);
         long end = Math.Min(dest.Offset + Math.Max(0, elements) * dest.Type.Size, dest.Buffer.Length);
         if (dest.Type is AtomicType atomic && !dest.IsBit)
         {

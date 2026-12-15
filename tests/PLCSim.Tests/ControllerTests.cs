@@ -176,6 +176,68 @@ public class ControllerTests
         Assert.InRange(Int(c, "T1.ACC"), 0, 2);
     }
 
+    private static void SetInt(Controller controller, string operand, long value) =>
+        Operand.Parse(operand).Resolve(null, controller.Tags).SetInteger(value);
+
+    [Fact]
+    public void ANegativeTimerPresetFaultsOnlyWhenTheTimerTimes()
+    {
+        var c = Make(["XIC(Go)TON(T1,1000,0);"], ("Go", AtomicType.Bool), ("T1", StructType.Timer));
+        c.GoToRun();
+        SetInt(c, "T1.PRE", -5);
+        c.Scan();
+        Assert.Equal(ControllerMode.Run, c.Mode); // a false rung resets a TON without checking .PRE
+        Set(c, "Go", true);
+        c.Scan();
+        Assert.Equal(ControllerMode.Faulted, c.Mode);
+        Assert.Equal(4, c.MajorFault!.Type);
+        Assert.Equal(34, c.MajorFault.Code);
+    }
+
+    [Fact]
+    public void TofChecksItsPresetOnlyOnAFalseRung()
+    {
+        var c = Make(["XIC(Go)TOF(T1,1000,0);"], ("Go", AtomicType.Bool), ("T1", StructType.Timer));
+        Set(c, "Go", true);
+        c.GoToRun();
+        SetInt(c, "T1.PRE", -5);
+        c.Scan();
+        Assert.Equal(ControllerMode.Run, c.Mode);
+        Set(c, "Go", false);
+        c.Scan();
+        Assert.Equal(ControllerMode.Faulted, c.Mode);
+        Assert.Equal(34, c.MajorFault!.Code);
+    }
+
+    [Fact]
+    public void ATimerWithAZeroPresetIsDoneOnTheSecondTrueScan()
+    {
+        // The first true scan only starts timing; .DN is set after time is accumulated (1756-RM018 TON flow chart).
+        var c = Make(["XIC(Go)TON(T1,0,0);"], ("Go", AtomicType.Bool), ("T1", StructType.Timer));
+        c.GoToRun();
+        c.Scan();
+        Set(c, "Go", true);
+        c.Scan();
+        Assert.True(Bool(c, "T1.TT"));
+        Assert.False(Bool(c, "T1.DN"));
+        c.Scan();
+        Assert.True(Bool(c, "T1.DN"));
+        Assert.False(Bool(c, "T1.TT"));
+    }
+
+    [Fact]
+    public void CounterDoneIsHeldWhileOverflowIsSet()
+    {
+        var c = Make(["XIC(Pulse)CTU(C1,10,2147483647);"], ("Pulse", AtomicType.Bool), ("C1", StructType.Counter));
+        c.GoToRun();
+        c.Scan();
+        Assert.True(Bool(c, "C1.DN"));
+        Set(c, "Pulse", true);
+        c.Scan();
+        Assert.True(Bool(c, "C1.OV"));
+        Assert.True(Bool(c, "C1.DN")); // .ACC is now below .PRE, but .DN keeps its value while .OV is set
+    }
+
     [Fact]
     public void CtuCountsRisingEdgesButNotTheFirstScan()
     {
@@ -267,6 +329,44 @@ public class ControllerTests
         c.GoToRun();
         c.Scan();
         Assert.Equal(unchecked((int)0x80000008), Int(c, "Word"));
+    }
+
+    [Theory]
+    [InlineData("SINT", "-128", null, -128)]
+    [InlineData("SINT", "128", "SINT values are -128 to 127.", 0)]
+    [InlineData("SINT", "16#FF", null, -1)]
+    [InlineData("INT", "16#1_0000", "INT values are -32768 to 32767.", 0)]
+    [InlineData("DINT", "2.5", "DINT values are whole numbers.", 0)]
+    [InlineData("DINT", "abc", "\"abc\" is not a number.", 0)]
+    [InlineData("BOOL", "1", null, 1)]
+    [InlineData("BOOL", "2", "A BOOL is 0 or 1.", 0)]
+    public void TagValuesAreTypedAsStudio5000TakesThem(string type, string text, string? problem, long stored)
+    {
+        var tag = new Tag("T", StructType.Predefined(type)!);
+        Assert.Equal(problem, tag.Ref.SetFromText(text));
+        Assert.Equal(stored, tag.Ref.IsBoolean ? (tag.Ref.GetBool() ? 1 : 0) : tag.Ref.GetInteger());
+    }
+
+    [Fact]
+    public void ARealTagTakesAnyNumberAndAPidMemberCanBeSet()
+    {
+        var pid = new Tag("Loop", StructType.Pid);
+        var kp = pid.Ref.Member("KP")!.Value;
+        Assert.Null(kp.SetFromText("1.5e1"));
+        Assert.Equal("15", kp.Format());
+        Assert.NotNull(pid.Ref.SetFromText("1"));
+    }
+
+    [Fact]
+    public void RemovingAnAliasTagLeavesItsTarget()
+    {
+        var scope = new TagScope();
+        scope.Add(new Tag("Motor", AtomicType.Bool));
+        scope.AddAlias("Pump", "Motor");
+        Assert.True(scope.Remove("Pump"));
+        Assert.Null(scope.FindAlias("Pump"));
+        Assert.NotNull(scope.Find("Motor"));
+        Assert.False(scope.Remove("Pump"));
     }
 
     [Fact]

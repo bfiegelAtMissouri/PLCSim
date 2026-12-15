@@ -30,9 +30,10 @@ is not yet simulated or not yet checked.
   timer and counter (TON, TOF, RTO, CTU, CTD, RES), compare (CMP, EQ, NE, LT, LE, GT, GE, LIMIT, MEQ), compute and math
   (CPT, ADD, SUB, MUL, DIV, MOD, ABS, NEG, SQRT), advanced math (LOG, LN, EXPT), trigonometry (SIN, COS, TAN, ASIN,
   ACOS, ATAN), move and logical (MOVE, MVM, BTD, CLR, AND, OR, XOR, NOT), math conversion (TRUNC, TO_BCD, BCD_TO), SCP,
-  file (COP, FLL), bit shift (BSL, BSR), sequencer (SQI, SQO, SQL), program control (JSR, SBR, RET, JMP, LBL), NOP, and
-  AFI. CPT and CMP take expressions with Logix's operators, functions, and order of operation. Rungs written with the
-  earlier names (EQU, GRT, MOV, SQR, XPY, and the others) are read under the new names, as Studio 5000 converts them.
+  file (COP, FLL), bit shift (BSL, BSR), FIFO and LIFO (FFL, FFU, LFL, LFU), sequencer (SQI, SQO, SQL), PID with its PID
+  data type, program control (JSR, SBR, RET, JMP, LBL), NOP, and AFI. CPT and CMP take expressions with Logix's
+  operators, functions, and order of operation. Rungs written with the earlier names (EQU, GRT, MOV, SQR, XPY, and the
+  others) are read under the new names, as Studio 5000 converts them.
 - A window laid out as Studio 5000 Logix Designer's: a Controller Organizer (tags, tasks, programs, routines, and the
   I/O configuration) at the left, the open routines and tag lists as tabs in the middle, a Toolbox at the right, the
   controller's status lights and mode at the top, and a status bar with the rung position at the bottom. Clicking
@@ -42,11 +43,15 @@ is not yet simulated or not yet checked.
   instruction boxes with their status bits (EN, DN) at the right, and an (End) marker. In Run, the rails turn green and
   each true instruction and status bit is marked with green bars, as Studio 5000 shows them online. The Toolbox lists
   the instructions by category (Common, Advanced Math, Bit, Compare, Compute/Math, File/Misc., File/Shift, Math
-  Conversion, Move/Logical, Program Control, Sequencer, Timer/Counter, Trigonometry) with a search box; click an
-  instruction, a branch, or a place on a wire to select it, then click a Toolbox entry to insert there. Click an operand
-  to type a tag name or number, or pick from the tags that fit; a new name creates the tag, and a new name with an index
-  (`Bits[0]`) creates an array. Rungs with errors are marked "e", as in Studio 5000. Delete (or Backspace) deletes the
-  selection, Ctrl+R adds a rung, Ctrl+Z undoes, Ctrl+Y redoes (Cmd on a Mac).
+  Conversions, Move/Logical, Program Control, Sequencer, Special, Timer/Counter, Trigonometry) with a search box; click
+  an instruction, a branch, or a place on a wire to select it, then click a Toolbox entry to insert there. Click an
+  operand to type a tag name or number, or pick from the tags that fit; a new name creates the tag, and a new name with
+  an index (`Bits[0]`) creates an array. Rungs with errors are marked "e", as in Studio 5000. Delete (or Backspace)
+  deletes the selection, Ctrl+R adds a rung, Ctrl+Z undoes, Ctrl+Y redoes (Cmd on a Mac). Shift with a click or an arrow
+  key selects several rungs, to copy, cut, or delete together. Drag an instruction or a branch to a place on a wire to
+  move it, or drag rungs by their numbers; hold Ctrl (Cmd) when dropping to copy instead.
+- Tag lists for the controller and each program: add tags and alias tags, delete them, give them descriptions, and set
+  any value, member, or array element (a PID loop's setpoint and gains, for example), in Program or Run mode.
 - Ladder logic is stored as Studio 5000's rung text (`[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);`), the same text
   Studio 5000's ASCII rung editor and L5X files use, and a selected rung can be edited as text too.
 - Projects open and save as L5X files (Studio 5000's XML export), including alias tags. A project exported from the

@@ -64,6 +64,18 @@ public class MathTests
     public void MnemonicsRenamedInVersion36AreReadUnderTheirNewNames(string old, string current) =>
         Assert.Equal(current + ";", Rung.Parse(old + ";").Text);
 
+    [Theory]
+    [InlineData("ADD(-1,1,N);", true)]
+    [InlineData("ADD(5,6,N);", false)]
+    [InlineData("SUB(18,25,N);", true)]
+    [InlineData("SUB(25,18,N);", false)]
+    [InlineData("MUL(-1,-1,N);", false)]
+    public void AddAndSubtractSetTheCarryFlagOnACarryOrBorrow(string rung, bool carry) =>
+        Assert.Equal(carry, Run(rung, N).Status.C);
+
+    [Fact]
+    public void RealAdditionDoesNotSetTheCarryFlag() => Assert.False(Run("ADD(-1.0,1,R);", R).Status.C);
+
     [Fact]
     public void IntegerDivideByZeroStoresSourceAWithAMinorFault()
     {
@@ -165,9 +177,11 @@ public class MathTests
     }
 
     [Fact]
-    public void ArcSineOutsideMinusOneToOneSetsTheOverflowStatus()
+    public void ArcSineAndArcCosineOutsideMinusOneToOneStoreNotANumber()
     {
-        var c = Run("ASIN(2,R);", R);
+        var c = Run("ASIN(2,R)ACOS(-1.5,S);", R, ("S", AtomicType.Real));
+        Assert.True(float.IsNaN(Real(c, "R")));
+        Assert.True(float.IsNaN(Real(c, "S")));
         Assert.True(c.Status.V);
     }
 
@@ -243,12 +257,16 @@ public class MathTests
         Assert.Equal(expected, Int(Run($"CPT(N,{expression});", N), "N"));
 
     [Fact]
-    public void ComputeUsesRealArithmeticWhenAnyOperandIsReal()
+    public void ComputeUsesRealArithmeticWhenAnyOperandOrTheDestIsReal()
     {
-        var c = Run("CPT(R,7 / 2)CPT(S,7 / 2 + Zero);", R, ("S", AtomicType.Real), ("Zero", AtomicType.Real));
-        Assert.Equal(3f, Real(c, "R"));
-        Assert.Equal(3.5f, Real(c, "S"));
+        var c = Run("CPT(N,7 / 2 + Zero)CPT(R,7 / 2);", N, R, ("Zero", AtomicType.Real));
+        Assert.Equal(4, Int(c, "N")); // 3.5 rounded to even
+        Assert.Equal(3.5f, Real(c, "R"));
     }
+
+    [Fact]
+    public void DegreesAndRadiansMakeTheExpressionReal() =>
+        Assert.Equal(157, Int(Run("CPT(N,RAD(90) * 100);", N), "N"));
 
     [Fact]
     public void ComputeWithTrigonometryIsReal()
@@ -287,6 +305,8 @@ public class MathTests
     [InlineData("A >= 3 OR B < 0", false)]
     [InlineData("A", true)]
     [InlineData("A - 2", false)]
+    [InlineData("A = 2 AND 2", true)] // comparisons come after AND: A = (2 AND 2)
+    [InlineData("B = 1 + 2", true)]
     public void CompareIsTrueWhenItsExpressionIs(string expression, bool expected)
     {
         var controller = new Controller(ControllerModel.L16ER);

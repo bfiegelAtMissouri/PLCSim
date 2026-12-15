@@ -35,7 +35,7 @@ public sealed class OperandEditor
     private Func<IEnumerable<string>>? candidates;
 
     /// <summary>The data types a new tag can have.</summary>
-    public static readonly string[] TypeNames = ["BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER", "CONTROL"];
+    public static readonly string[] TypeNames = ["BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER", "CONTROL", "PID"];
 
     public OperandEditor(Control target)
     {
@@ -183,6 +183,7 @@ public sealed class OperandEditor
         OperandKind.IntegerTag => "a SINT, INT, or DINT tag",
         OperandKind.Array => "the first element of a DINT array, such as Bits[0]",
         OperandKind.AnyTag => "a tag, array element, or member",
+        OperandKind.AnyArray => "the first element of an array, such as Queue[0]",
         _ => "a number",
     };
 
@@ -239,7 +240,7 @@ public sealed class OperandEditor
                 OperandKind.Bit => target.IsBoolean,
                 OperandKind.Structure => target.Type is StructType && (target.Type == definition?.StructureType
                     || (definition is Res && Res.Resets(target.Type))),
-                OperandKind.Array => false,
+                OperandKind.Array or OperandKind.AnyArray => false,
                 OperandKind.AnyTag => !target.IsBit,
                 OperandKind.Integer or OperandKind.IntegerTag => target.Type is AtomicType { IsInteger: true } && !target.IsBoolean,
                 _ => target.Type is AtomicType && !target.IsBoolean,
@@ -254,13 +255,14 @@ public sealed class OperandEditor
         {
             if (tag.IsArray)
             {
-                if ((OperandKind.Array == kind && tag.Type == AtomicType.Dint) || OperandKind.AnyTag == kind)
+                if ((OperandKind.Array == kind && tag.Type == AtomicType.Dint) || OperandKind.AnyTag == kind
+                    || (OperandKind.AnyArray == kind && tag.Type != AtomicType.Bool))
                 {
                     yield return $"{tag.Name}[0]";
                 }
                 continue;
             }
-            if (OperandKind.Array == kind)
+            if (OperandKind.Array == kind || OperandKind.AnyArray == kind)
             {
                 continue;
             }

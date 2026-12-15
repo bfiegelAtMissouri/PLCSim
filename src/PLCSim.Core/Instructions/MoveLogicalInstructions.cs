@@ -182,6 +182,10 @@ public static class Bcd
     /// <summary>The largest value TO_BCD converts: eight decimal digits.</summary>
     public const long Largest = 99_999_999;
 
+    /// <summary>What TO_BCD stores for a Source above 99,999,999: 16#9999_9999, of which a SINT or INT Dest keeps
+    /// 16#99 or 16#9999 (1756-RM018, TO_BCD).</summary>
+    public const long AllNines = 0x9999_9999;
+
     /// <summary>A value of 0 to 99,999,999 as BCD, four bits per decimal digit (1234 gives 16#1234).</summary>
     public static long From(long value)
     {
@@ -211,8 +215,9 @@ public static class Bcd
 
 /// <summary>
 /// TO_BCD (TOD before version 36) (Source, Dest): converts Source (0 to 99,999,999) to BCD. A negative Source is a
-/// minor fault (type 4, code 4) that clears Dest; a Source above 99,999,999 sets S:V. A SINT or INT source converts by
-/// zero-fill; arithmetic status flags are affected (1756-RM003, TOD).
+/// minor fault (type 4, code 4) that clears Dest; a Source above 99,999,999 is the same minor fault and fills Dest with
+/// nines (16#9999_9999 in a DINT, 16#9999 in an INT, 16#99 in a SINT) (1756-RM018, TO_BCD). A SINT or INT source
+/// converts by zero-fill; arithmetic status flags are affected (1756-RM003, TOD).
 /// </summary>
 public sealed class ToBcd : Instruction
 {
@@ -235,7 +240,7 @@ public sealed class ToBcd : Instruction
         }
         else if (source > Bcd.Largest)
         {
-            // The reference's flow chart sets S:V and does not say what Dest gets; PLCSim leaves it (GAPS.md).
+            context.StoreBits(element.Operands[1], Bcd.AllNines);
             context.Overflow($"{element.Operands[0].Text} ({source}) is more than 99,999,999 in TO_BCD");
         }
         else

@@ -9,15 +9,20 @@ namespace PLCSim.Core.Instructions;
 /// <summary>
 /// An expression in a CPT or CMP instruction, such as <c>(Speed * 2) + Offset</c> or <c>Level &gt;= 50</c>. The
 /// operators, functions, and order of operation are those of the Logix 5000 General Instructions reference
-/// (1756-RM003, CPT and CMP): parentheses first, then functions (ABS, ACS, ASN, ATN, COS, DEG, FRD, LN, LOG, RAD, SIN,
-/// SQR, TAN, TOD, TRN, also under their version 36 names ACOS, ASIN, ATAN, BCD_TO, SQRT, TO_BCD, TRUNC), then <c>**</c>, then negation and NOT,
-/// then <c>*</c>, <c>/</c>, and MOD, then <c>+</c> and <c>-</c>, then AND, XOR, and OR. Operations of equal order are
-/// performed from left to right. Comparisons (<c>=</c>, <c>&lt;&gt;</c>, <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>,
-/// <c>&gt;=</c>) are allowed in CMP only; where they fall in the order is in GAPS.md.
+/// (1756-RM018, CPT and CMP): parentheses first, then functions (ABS, ACOS, ASIN, ATAN, COS, DEG, BCD_TO, LN, LOG,
+/// RAD, SIN, SQRT, TAN, TO_BCD, TRUNC, also under their names before version 36: ACS, ASN, ATN, FRD, SQR, TOD, TRN),
+/// then <c>**</c>, then negation and NOT, then <c>*</c>, <c>/</c>, and MOD, then <c>+</c> and <c>-</c>, then AND, XOR,
+/// and OR, and last (CMP only) the comparisons <c>=</c>, <c>&lt;&gt;</c>, <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>, and
+/// <c>&gt;=</c>. Operations of equal order are performed from left to right. The operators RM018 lists that the
+/// lab's controller does not offer (ATAN2, IsINF, IsNAN, and the logical <c>&amp;&amp;</c>, <c>||</c>, <c>^^</c>,
+/// <c>!</c>) are left out (GAPS.md).
 /// </summary>
 public sealed class Expression
 {
-    private static readonly HashSet<string> RealFunctions = ["ACS", "ACOS", "ASN", "ASIN", "ATN", "ATAN", "COS", "LN", "LOG", "SIN", "TAN"];
+    /// <summary>Functions that make the whole expression REAL (1756-RM018, CPT and CMP: SIN, COS, TAN, ASIN, ACOS,
+    /// ATAN, LN, LOG, DEG, RAD).</summary>
+    private static readonly HashSet<string> RealFunctions =
+        ["ACS", "ACOS", "ASN", "ASIN", "ATN", "ATAN", "COS", "DEG", "LN", "LOG", "RAD", "SIN", "TAN"];
 
     private static readonly HashSet<string> Functions =
     [
@@ -42,9 +47,6 @@ public sealed class Expression
     /// <summary>The tags and immediate values in the expression, left to right.</summary>
     public IReadOnlyList<Operand> Operands { get; }
 
-    /// <summary>True when the expression holds a comparison (at its top level), so it gives a true or false value.</summary>
-    public bool IsComparison => root is Binary { Operator: "=" or "<>" or "<" or "<=" or ">" or ">=" };
-
     /// <summary>Parses an expression. Comparisons are accepted only when <paramref name="allowComparisons"/> is
     /// true (CMP).</summary>
     public static Expression Parse(string text, bool allowComparisons)
@@ -55,15 +57,16 @@ public sealed class Expression
     }
 
     /// <summary>
-    /// Evaluates the expression. As the reference's data conversion rules say, when any operand is a REAL every
-    /// operand converts to REAL; otherwise the expression is computed with DINT values. Functions that only give REAL
-    /// results (the trigonometric functions, LN, and LOG) also make the expression REAL. An integer result outside the
+    /// Evaluates the expression. Every operand converts to REAL when any operand is a REAL, when the expression uses
+    /// SIN, COS, TAN, ASIN, ACOS, ATAN, LN, LOG, DEG, or RAD, or (CPT) when the destination is a REAL
+    /// (<paramref name="realDestination"/>), as 1756-RM018 says for CPT and CMP; otherwise the expression is computed
+    /// with DINT values. An integer result outside the
     /// DINT range, a division by zero, or a REAL result that is not a number sets the overflow status after the result
     /// is stored (<paramref name="overflow"/> receives the reason).
     /// </summary>
-    public Number Evaluate(ScanContext context, out string? overflow)
+    public Number Evaluate(ScanContext context, out string? overflow, bool realDestination = false)
     {
-        bool real = usesRealFunction;
+        bool real = usesRealFunction || realDestination;
         var values = new Dictionary<Operand, Number>(ReferenceEqualityComparer.Instance);
         foreach (var operand in Operands)
         {
@@ -122,7 +125,7 @@ public sealed class Expression
             {
                 throw new OperandException("The expression is empty.");
             }
-            var node = Or();
+            var node = Comparison();
             if (position < tokens.Count)
             {
                 throw new OperandException($"Unexpected \"{tokens[position]}\" in the expression.");
@@ -142,15 +145,10 @@ public sealed class Expression
             return false;
         }
 
-        private Node Or() => LeftToRight(Xor, "OR");
-
-        private Node Xor() => LeftToRight(And, "XOR");
-
-        private Node And() => LeftToRight(Comparison, "AND");
-
+        /// <summary>The comparisons, last in the order of operation (1756-RM018, CMP), and allowed in CMP only.</summary>
         private Node Comparison()
         {
-            var node = Additive();
+            var node = Or();
             while (Peek is "=" or "<>" or "<" or "<=" or ">" or ">=")
             {
                 if (!allowComparisons)
@@ -158,10 +156,16 @@ public sealed class Expression
                     throw new OperandException($"A comparison ({Peek}) is allowed in CMP, not in CPT.");
                 }
                 string op = tokens[position++];
-                node = new Binary(op, node, Additive());
+                node = new Binary(op, node, Or());
             }
             return node;
         }
+
+        private Node Or() => LeftToRight(Xor, "OR");
+
+        private Node Xor() => LeftToRight(And, "XOR");
+
+        private Node And() => LeftToRight(Additive, "AND");
 
         private Node Additive() => LeftToRight(Multiplicative, "+", "-");
 
@@ -177,6 +181,7 @@ public sealed class Expression
             {
                 return new Unary("NOT", Negation());
             }
+
             return Power();
         }
 
@@ -196,7 +201,7 @@ public sealed class Expression
             if ("(" == token)
             {
                 ++position;
-                var inner = Or();
+                var inner = Comparison();
                 Expect(")");
                 return inner;
             }
@@ -205,7 +210,7 @@ public sealed class Expression
             {
                 ++position;
                 Expect("(");
-                var argument = Or();
+                var argument = Comparison();
                 Expect(")");
                 return new Call(upper, argument);
             }
@@ -288,8 +293,7 @@ public sealed class Expression
                         ++i;
                     }
                 }
-                else if (text[i..].StartsWith("**", StringComparison.Ordinal) || text[i..].StartsWith("<>", StringComparison.Ordinal)
-                    || text[i..].StartsWith("<=", StringComparison.Ordinal) || text[i..].StartsWith(">=", StringComparison.Ordinal))
+                else if (new[] { "**", "<>", "<=", ">=" }.Any(pair => text[i..].StartsWith(pair, StringComparison.Ordinal)))
                 {
                     i += 2;
                 }
@@ -314,14 +318,14 @@ public sealed class Expression
 
         private void Report(string problem) => Problem ??= problem;
 
-        /// <summary>TOD in an expression: as the TO_BCD instruction, a value outside 0 to 99,999,999 is an overflow
-        /// (PLCSim gives 0 for it).</summary>
+        /// <summary>TO_BCD in an expression: as the TO_BCD instruction, a value outside 0 to 99,999,999 is an overflow,
+        /// giving 0 for a negative value and 16#9999_9999 for one too large.</summary>
         private long BcdOf(long value)
         {
             if (value is < 0 or > Bcd.Largest)
             {
-                Report($"TOD({value.ToString(CultureInfo.InvariantCulture)}) is outside 0 to 99,999,999");
-                return 0;
+                Report($"TO_BCD({value.ToString(CultureInfo.InvariantCulture)}) is outside 0 to 99,999,999");
+                return value < 0 ? 0 : unchecked((int)Bcd.AllNines);
             }
             return Bcd.From(value);
         }
