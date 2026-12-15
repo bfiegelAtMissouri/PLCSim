@@ -71,11 +71,12 @@ Git:
 | src/PLCSim.Core/Station | 24 V circuit model: `Station` (parts, wires, patch leads, union-find nets, potentials +24/0/floating/short, iterate while relays change), parts (`Supply24`, `Switch`, `Light`, `Relay`, `InputTerminals`, `OutputTerminals`, `JackStrip`, `Fixture`), `LabStation` (the lab station preset with placeholder wiring) |
 | src/PLCSim.Core/L5X | `L5xFile` load (tolerant: skips unsupported items with warnings; aliases; task schedule) and save |
 | src/PLCSim.App | Avalonia UI laid out as Studio 5000's window: `MainView` (toolbar and online bar, document tabs for routines and tag lists, station, rung text editor, status bar, overlay for About and notes, task properties panel with scan times, error reporting), `ControllerOrganizer` (project tree), `Toolbox` (searchable instruction categories), `LadderView` (drawing as Studio 5000 does: outputs at the right rail, alias lines, true-instruction bars, (End); hit-testing), `OperandEditor` (popup with tag candidates and tag creation), `StationView` (draws the lab station, interaction, patch leads), `ExampleProject` |
-| src/PLCSim.Desktop, src/PLCSim.Browser | Hosts. Browser builds but has not been run; release AOT needs the wasm-tools workload |
+| src/PLCSim.Desktop, src/PLCSim.Browser | Hosts. Every browser build needs the wasm-tools workload; Release is compiled ahead of time (a few minutes) |
 | tests/PLCSim.Tests | Controller, ladder edit, station, and L5X tests |
 | tools/make_release.sh | Self-contained zips for win-x64, osx-arm64, osx-x64 (app bundle), linux-x64 |
 | tools/Screenshot | Headless Avalonia harness that renders the window to PNG files for checking UI changes |
 | .github/workflows/release.yml | Hand-started release (Actions > Release > Run workflow): tests, build, pre-release |
+| .github/workflows/web.yml | Hand-started GitHub Pages deploy of the browser version (Actions > Web > Run workflow) |
 
 Execution model worth knowing before touching the core:
 - A rung runs every element in series even after the condition goes false (outputs on false rungs are written
@@ -96,6 +97,7 @@ dotnet test --project tests/PLCSim.Tests
 dotnet run --project src/PLCSim.Desktop
 dotnet run --project tools/Screenshot -- /tmp/plcsim-shots   # renders PNGs of the window offscreen
 tools/make_release.sh 2026.1214.0830 out                     # the four release zips
+dotnet publish src/PLCSim.Browser -c Release -o out/web      # the browser site, in out/web/wwwroot
 ```
 
 Avalonia's build telemetry host may be unreachable in sandboxes; the resulting warnings are harmless. Use the

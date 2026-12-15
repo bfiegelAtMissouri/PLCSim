@@ -1,0 +1,56 @@
+# Builds the browser version of PLCSim and publishes it on GitHub Pages. Like the release workflow, it runs only when
+# started by hand (Actions > Web > Run workflow). The repository's Pages source must be set to GitHub Actions
+# (Settings > Pages > Build and deployment > Source).
+name: Web
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_tests:
+        description: Run the test suite before publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Install the WebAssembly build tools
+        run: dotnet workload install wasm-tools
+
+      - name: Test
+        if: ${{ inputs.run_tests }}
+        run: dotnet test --project tests/PLCSim.Tests
+
+      - name: Build
+        run: dotnet publish src/PLCSim.Browser -c Release -o out/web
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out/web/wwwroot
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

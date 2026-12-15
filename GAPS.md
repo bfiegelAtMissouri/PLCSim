@@ -129,7 +129,8 @@ are not yet confirmed and need the manual's flow charts or a measurement:
   cannot yet edit or delete tags, set descriptions, create arrays, or show program parameters.
 - Subroutines (JSR) do not run yet, so only each scheduled program's main routine runs; any routine can be shown
   and edited.
-- The browser version builds but has not been run.
+- The browser version has been run in Chrome only (load the example, Run, press a pushbutton). Try it in Safari,
+  Firefox, and Edge, including Open L5X and Save L5X, which use the browser's file dialogs.
 
 ## Programming languages
 

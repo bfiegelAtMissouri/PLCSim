@@ -78,6 +78,17 @@ dotnet test --project tests/PLCSim.Tests
 
 The build's version is the date and time of the build (YYYY.MMDD.HHMM).
 
+The browser version needs the WebAssembly build tools, installed once (with sudo on macOS and Linux):
+
+```
+dotnet workload install wasm-tools
+dotnet publish src/PLCSim.Browser -c Release -o out/web
+```
+
+The site is the `out/web/wwwroot` folder, which any web server can host; to try it, serve that folder (for example
+`python3 -m http.server` from inside it) and open the address it prints. Release builds are compiled ahead of time to
+WebAssembly, which takes a few minutes.
+
 ## Releases
 
 Releases are built by hand, so they use GitHub Actions minutes only when wanted: on GitHub, open Actions > Release >
@@ -88,6 +99,9 @@ build (a pre-release unless that box is cleared). The same script builds the zip
 ```
 tools/make_release.sh 2026.1214.0830 out
 ```
+
+The browser version is published on GitHub Pages the same way: Actions > Web > Run workflow builds it and replaces
+the site. Before the first run, set Settings > Pages > Build and deployment > Source to GitHub Actions.
 
 ## License
 
