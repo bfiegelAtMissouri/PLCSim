@@ -231,9 +231,9 @@ public class StationTests
     }
 
     [Fact]
-    public void ScpCanCarryTheKnobToTheMeter()
+    public void ARungCanCarryTheKnobToTheMeter()
     {
-        var (controller, station) = Make("SCP(Local:2:I.Ch0Data,0,10000,0,5000,Local:3:O.Ch0Data);");
+        var (controller, station) = Make("CPT(Local:3:O.Ch0Data,Local:2:I.Ch0Data / 2);");
         var panel = (AnalogPanel)station.Part("ANALOG");
         panel.On = true;
         panel.Knob = 0.8;

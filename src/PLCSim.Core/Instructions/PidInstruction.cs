@@ -38,7 +38,7 @@ namespace PLCSim.Core.Instructions;
 public sealed class Pid : Instruction
 {
     public override string Mnemonic => "PID";
-    public override string Title => "Proportional Integral Derivative";
+    public override string Title => "PID";
     public override OperandKind[] Operands =>
     [
         OperandKind.Structure, OperandKind.Source, OperandKind.Source, OperandKind.Destination, OperandKind.Parameter,

@@ -185,6 +185,15 @@ public class MathTests
         Assert.True(c.Status.V);
     }
 
+    [Fact]
+    public void DegreesMultipliesBy180OverPiAndRadiansByPiOver180()
+    {
+        var c = Run("DEG(3.14159265,R)RAD(90,S)DEG(1,N);", R, ("S", AtomicType.Real), N);
+        Assert.Equal(180f, Real(c, "R"), 3);
+        Assert.Equal((float)(Math.PI / 2), Real(c, "S"), 5);
+        Assert.Equal(57, Int(c, "N"));
+    }
+
     [Theory]
     [InlineData("EXPT(2,10,N);", 1024)]
     [InlineData("EXPT(5,0,N);", 1)]

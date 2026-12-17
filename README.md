@@ -29,11 +29,11 @@ is not yet simulated or not yet checked.
 - Instructions, under the names Logix Designer uses from version 36 on: bit (XIC, XIO, OTE, OTL, OTU, ONS, OSR, OSF),
   timer and counter (TON, TOF, RTO, CTU, CTD, RES), compare (CMP, EQ, NE, LT, LE, GT, GE, LIMIT, MEQ), compute and math
   (CPT, ADD, SUB, MUL, DIV, MOD, ABS, NEG, SQRT), advanced math (LOG, LN, EXPT), trigonometry (SIN, COS, TAN, ASIN,
-  ACOS, ATAN), move and logical (MOVE, MVM, BTD, CLR, AND, OR, XOR, NOT), math conversion (TRUNC, TO_BCD, BCD_TO), SCP,
-  file (COP, FLL), bit shift (BSL, BSR), FIFO and LIFO (FFL, FFU, LFL, LFU), sequencer (SQI, SQO, SQL), PID with its PID
-  data type, program control (JSR, SBR, RET, JMP, LBL), NOP, and AFI. CPT and CMP take expressions with Logix's
-  operators, functions, and order of operation. Rungs written with the earlier names (EQU, GRT, MOV, SQR, XPY, and the
-  others) are read under the new names, as Studio 5000 converts them.
+  ACOS, ATAN), move and logical (MOVE, MVM, BTD, CLR, AND, OR, XOR, NOT), math conversion (DEG, RAD, TRUNC, TO_BCD,
+  BCD_TO), file (COP, FLL), bit shift (BSL, BSR), FIFO and LIFO (FFL, FFU, LFL, LFU), sequencer (SQI, SQO, SQL), PID
+  with its PID data type, program control (JSR, SBR, RET, JMP, LBL), NOP, and AFI. CPT and CMP take expressions with
+  Logix's operators, functions, and order of operation. Rungs written with the earlier names (EQU, GRT, MOV, SQR, XPY,
+  and the others) are read under the new names, as Studio 5000 converts them.
 - A window laid out as Studio 5000 Logix Designer's: a Controller Organizer (tags, tasks, programs, routines, and the
   I/O configuration) at the left, the open routines and tag lists as tabs in the middle, a Toolbox at the right, the
   controller's status lights and mode at the top, and a status bar with the rung position at the bottom. Clicking
@@ -64,9 +64,9 @@ is not yet simulated or not yet checked.
   scroll wheel. Patch a lead by clicking one jack and then another; right-click a lead to remove it. The 24 V circuit is
   solved continuously: switches, lights, relay coils and contacts, and the controller's inputs and outputs, with a
   warning for a short circuit. The analog panel's Analog In knob sets an analog input channel (0 to 10 V while the panel
-  is on), and its meter shows an analog output channel; the example project scales one to the other with SCP. The analog
-  modules use their default configuration: 0 to 10 V is 0 to 10,000 in the channel's data, the input is read every 100
-  ms and reports its alarm status bits, and the output goes to 0 V in Program mode. Some of the station's wiring, and
+  is on), and its meter shows an analog output channel; the example project copies one to the other with MOVE. The
+  analog modules use their default configuration: 0 to 10 V is 0 to 10,000 in the channel's data, the input is read
+  every 100 ms and reports its alarm status bits, and the output goes to 0 V in Program mode. Some of the station's wiring, and
   the analog modules' slots and tag member names, are placeholders (GAPS.md).
 - The browser version keeps the open project in the browser's storage as it changes, and opens it again on the next
   visit, so a reload or a closed tab does not lose work. Save L5X still makes a file to take to Studio 5000.

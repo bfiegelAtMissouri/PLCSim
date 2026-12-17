@@ -1,0 +1,387 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="38.00" TargetType="Rung" TargetCount="21" ContainsContext="true" ExportOptions="References NoRawData L5KData Context RoutineLabels AliasExtras IOTags NoStringData ForceProtectedEncoding AllProjDocTrans">
+<Controller Use="Context" Name="LabChecks">
+<DataTypes Use="Context">
+</DataTypes>
+<Tags Use="Context">
+<Tag Name="T01_Cpt7Div2" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T01_CmpIsThree" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T02_AddDint" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T02_AddCarry" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T03_SubDint" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T03_SubBorrow" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T04_AddSint" TagType="Base" DataType="SINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T04_Overflow" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T04_Carry" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T05_BcdSint" TagType="Base" DataType="SINT" Radix="Hex" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T05_BcdOverflow" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T06_OrSint" TagType="Base" DataType="SINT" Radix="Hex" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T06_OrOverflow" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T06_OrNegative" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T07_PV" TagType="Base" DataType="REAL" Radix="Float" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0.0]]>
+</Data>
+</Tag>
+<Tag Name="T07_Pid" TagType="Base" DataType="PID" Constant="false" ExternalAccess="Read/Write">
+</Tag>
+<Tag Name="T07_PidCV" TagType="Base" DataType="REAL" Radix="Float" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0.0]]>
+</Data>
+</Tag>
+<Tag Name="T07_PidOut" TagType="Base" DataType="REAL" Radix="Float" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0.0]]>
+</Data>
+</Tag>
+<Tag Name="T08_Never" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T08_PidDefaults" TagType="Base" DataType="PID" Constant="false" ExternalAccess="Read/Write">
+</Tag>
+<Tag Name="T08_PV" TagType="Base" DataType="REAL" Radix="Float" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0.0]]>
+</Data>
+</Tag>
+<Tag Name="T08_CV" TagType="Base" DataType="REAL" Radix="Float" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0.0]]>
+</Data>
+</Tag>
+<Tag Name="T09_Step" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T09_Steps" TagType="Base" DataType="DINT" Dimensions="4" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[[0,0,0,0]]]>
+</Data>
+</Tag>
+<Tag Name="T09_Out" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T09_Ctl" TagType="Base" DataType="CONTROL" Constant="false" ExternalAccess="Read/Write">
+</Tag>
+<Tag Name="T10_AfterJump" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T10_Skipped" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T11_Count" TagType="Base" DataType="COUNTER" Constant="false" ExternalAccess="Read/Write">
+</Tag>
+<Tag Name="T12_Round2p5" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T12_Round3p5" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T12_RoundNeg2p5" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T13_MulReal" TagType="Base" DataType="REAL" Radix="Float" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0.0]]>
+</Data>
+</Tag>
+<Tag Name="T14_CptDivZero" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T14_Zero" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T15_ExptNeg" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T16_Ln0" TagType="Base" DataType="REAL" Radix="Float" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0.0]]>
+</Data>
+</Tag>
+<Tag Name="T17_SinBig" TagType="Base" DataType="REAL" Radix="Float" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0.0]]>
+</Data>
+</Tag>
+<Tag Name="T18_Load" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T18_Fifo" TagType="Base" DataType="DINT" Dimensions="4" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[[0,0,0,0]]]>
+</Data>
+</Tag>
+<Tag Name="T18_FifoCtl" TagType="Base" DataType="CONTROL" Constant="false" ExternalAccess="Read/Write">
+</Tag>
+<Tag Name="T19_LogicalAnd" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T20_Scp" TagType="Base" DataType="REAL" Radix="Float" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0.0]]>
+</Data>
+</Tag>
+</Tags>
+<Programs Use="Context">
+<Program Use="Context" Name="MainProgram">
+<Routines Use="Context">
+<Routine Use="Context" Name="MainRoutine" Type="RLL">
+<RLLContent Use="Context">
+<Rung Use="Target" Number="0" Type="N">
+<Comment>
+<![CDATA[T01: integer or REAL division for 7 / 2 in an expression (3 or 4)?]]>
+</Comment>
+<Text>
+<![CDATA[CPT(T01_Cpt7Div2,7 / 2)CMP(7 / 2 = 3)OTE(T01_CmpIsThree);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="1" Type="N">
+<Comment>
+<![CDATA[T02: does ADD(-1,1) set the carry flag S:C?]]>
+</Comment>
+<Text>
+<![CDATA[ADD(-1,1,T02_AddDint)XIC(S:C)OTE(T02_AddCarry);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="2" Type="N">
+<Comment>
+<![CDATA[T03: does SUB(18,25) set S:C (borrow)?]]>
+</Comment>
+<Text>
+<![CDATA[SUB(18,25,T03_SubDint)XIC(S:C)OTE(T03_SubBorrow);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="3" Type="N">
+<Comment>
+<![CDATA[T04: ADD(100,100) into a SINT: value, S:V, S:C.]]>
+</Comment>
+<Text>
+<![CDATA[ADD(100,100,T04_AddSint)[XIC(S:V)OTE(T04_Overflow),XIC(S:C)OTE(T04_Carry)];]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="4" Type="N">
+<Comment>
+<![CDATA[T05: TO_BCD(150) into a SINT: value and S:V.]]>
+</Comment>
+<Text>
+<![CDATA[TO_BCD(150,T05_BcdSint)XIC(S:V)OTE(T05_BcdOverflow);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="5" Type="N">
+<Comment>
+<![CDATA[T06: OR(16#0F00,16#00FF) into a SINT: value, S:V, S:N.]]>
+</Comment>
+<Text>
+<![CDATA[OR(16#0F00,16#00FF,T06_OrSint)[XIC(S:V)OTE(T06_OrOverflow),XIC(S:N)OTE(T06_OrNegative)];]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="6" Type="N">
+<Comment>
+<![CDATA[T07: set up a P-only PID loop: KP 1, SP 50, PV 40, every span 0 to 100.]]>
+</Comment>
+<Text>
+<![CDATA[MOVE(40.0,T07_PV)MOVE(50.0,T07_Pid.SP)MOVE(1.0,T07_Pid.KP)MOVE(0.0,T07_Pid.KI)MOVE(0.0,T07_Pid.KD)MOVE(0.0,T07_Pid.BIAS)MOVE(0.0,T07_Pid.MINS)MOVE(100.0,T07_Pid.MAXS)MOVE(0.0,T07_Pid.MINI)MOVE(100.0,T07_Pid.MAXI)MOVE(0.0,T07_Pid.MINCV)MOVE(100.0,T07_Pid.MAXCV)MOVE(0.0,T07_Pid.MINO)MOVE(100.0,T07_Pid.MAXO);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="7" Type="N">
+<Comment>
+<![CDATA[T07: run the P-only PID loop. Is .OUT 10?]]>
+</Comment>
+<Text>
+<![CDATA[PID(T07_Pid,T07_PV,0,T07_PidCV,0,0,0)MOVE(T07_Pid.OUT,T07_PidOut);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="8" Type="N">
+<Comment>
+<![CDATA[T08: a PID tag left with its default values (never runs), for the defaults of a new PID tag.]]>
+</Comment>
+<Text>
+<![CDATA[XIC(T08_Never)PID(T08_PidDefaults,T08_PV,0,T08_CV,0,0,0);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="9" Type="N">
+<Comment>
+<![CDATA[T09: SQO. In Run, turn T09_Step on and off twice (.POS 2), go to Program and back to Run: is .POS still 2?]]>
+</Comment>
+<Text>
+<![CDATA[XIC(T09_Step)SQO(T09_Steps[0],16#FF,T09_Out,T09_Ctl,4,0);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="10" Type="N">
+<Comment>
+<![CDATA[T10: does the rest of a rung run after a true JMP?]]>
+</Comment>
+<Text>
+<![CDATA[JMP(T10_Skip)OTE(T10_AfterJump);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="11" Type="N">
+<Comment>
+<![CDATA[T10: skipped by the JMP above.]]>
+</Comment>
+<Text>
+<![CDATA[OTE(T10_Skipped);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="12" Type="N">
+<Comment>
+<![CDATA[T10: the JMP's label.]]>
+</Comment>
+<Text>
+<![CDATA[LBL(T10_Skip)NOP();]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="13" Type="N">
+<Comment>
+<![CDATA[T11: a CTU on a rung that is true from the first scan: does it count on the first scan after Program to Run?]]>
+</Comment>
+<Text>
+<![CDATA[CTU(T11_Count,10,0);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="14" Type="N">
+<Comment>
+<![CDATA[T12: REAL to DINT rounding of halves (2.5, 3.5, -2.5).]]>
+</Comment>
+<Text>
+<![CDATA[MOVE(2.5,T12_Round2p5)MOVE(3.5,T12_Round3p5)MOVE(-2.5,T12_RoundNeg2p5);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="15" Type="N">
+<Comment>
+<![CDATA[T13: MUL of two DINT values into a REAL: computed as DINT (wraps) or REAL (1.0e10)?]]>
+</Comment>
+<Text>
+<![CDATA[MUL(100000,100000,T13_MulReal);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="16" Type="N">
+<Comment>
+<![CDATA[T14: division by zero inside CPT.]]>
+</Comment>
+<Text>
+<![CDATA[CPT(T14_CptDivZero,5 / T14_Zero);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="17" Type="N">
+<Comment>
+<![CDATA[T15: EXPT(2,-1) into a DINT.]]>
+</Comment>
+<Text>
+<![CDATA[EXPT(2,-1,T15_ExptNeg);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="18" Type="N">
+<Comment>
+<![CDATA[T16: LN(0): what is left in the destination (it starts at 7.0)?]]>
+</Comment>
+<Text>
+<![CDATA[MOVE(7.0,T16_Ln0)LN(0,T16_Ln0);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="19" Type="N">
+<Comment>
+<![CDATA[T17: SIN(300000.0): what is left in the destination (it starts at 7.0)?]]>
+</Comment>
+<Text>
+<![CDATA[MOVE(7.0,T17_SinBig)SIN(300000.0,T17_SinBig);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="20" Type="N">
+<Comment>
+<![CDATA[T18: an FFL, for a screenshot of its box.]]>
+</Comment>
+<Text>
+<![CDATA[XIC(T18_Load)FFL(5,T18_Fifo[0],T18_FifoCtl,4,0);]]>
+</Text>
+</Rung>
+</RLLContent>
+</Routine>
+</Routines>
+</Program>
+</Programs>
+</Controller>
+</RSLogix5000Content>

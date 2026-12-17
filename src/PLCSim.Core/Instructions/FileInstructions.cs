@@ -17,7 +17,7 @@ namespace PLCSim.Core.Instructions;
 public sealed class Cop : Instruction
 {
     public override string Mnemonic => "COP";
-    public override string Title => "Copy File";
+    public override string Title => "File Copy";
     /// <summary>Length is a SINT, INT, or DINT, immediate or tag (1756-RM018, COP).</summary>
     public override OperandKind[] Operands => [OperandKind.AnyTag, OperandKind.AnyTag, OperandKind.Integer];
     public override bool IsOutput => true;

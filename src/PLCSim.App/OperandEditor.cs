@@ -191,8 +191,7 @@ public sealed class OperandEditor
     {
         OperandKind.Bit => "BOOL",
         OperandKind.Structure => definition?.StructureType?.Name ?? "TIMER",
-        OperandKind.Source when definition is Trunc || (definition is Scp) => "REAL",
-        OperandKind.Destination when definition is Scp => "REAL",
+        OperandKind.Source when definition is Trunc => "REAL",
         _ => "DINT",
     };
 

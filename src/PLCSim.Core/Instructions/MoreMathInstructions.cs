@@ -48,10 +48,11 @@ public sealed class UnaryMath(string mnemonic, string title, Func<long, long> in
 
 /// <summary>
 /// A math function with Source and Dest that always computes a REAL result (SIN, COS, TAN in radians; ASIN, ACOS,
-/// ATAN giving radians; LN; LOG). ASIN or ACOS of a source outside -1 to 1 stores NaN in Dest (1756-RM018, ASIN and
-/// ACOS), which sets the overflow status. Any other source outside the function's valid range (LN and LOG: greater
-/// than 0; SIN, COS, and TAN: -205887.4 to 205887.4, from 1756-RM003) sets the overflow status and leaves Dest
-/// unchanged; what the controller stores in Dest then is in GAPS.md.
+/// ATAN giving radians; LN; LOG; DEG, Source*180/pi, and RAD, Source*pi/180, from 1756-RM018 Math Conversion).
+/// ASIN or ACOS of a source outside -1 to 1 stores NaN in Dest (1756-RM018, ASIN and ACOS), which sets the overflow
+/// status. Any other source outside the function's valid range (LN and LOG: greater than 0; SIN, COS, and TAN:
+/// -205887.4 to 205887.4, from 1756-RM003) sets the overflow status and leaves Dest unchanged; what the controller
+/// stores in Dest then is in GAPS.md.
 /// </summary>
 public sealed class RealFunction(string mnemonic, string title, Func<double, double> function, Func<double, bool> valid,
     bool storeNaN = false) : Instruction
@@ -98,6 +99,8 @@ public sealed class RealFunction(string mnemonic, string title, Func<double, dou
         new("ATAN", "Arctangent", Math.Atan, _ => true),
         new("LN", "Natural Log", Math.Log, x => x > 0),
         new("LOG", "Log Base 10", Math.Log10, x => x > 0),
+        new("DEG", "Radians To Degrees", x => x * 180.0 / Math.PI, _ => true),
+        new("RAD", "Degrees To Radians", x => x * Math.PI / 180.0, _ => true),
     ];
 }
 

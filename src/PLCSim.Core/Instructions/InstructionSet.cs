@@ -21,7 +21,7 @@ public static class InstructionSet
         Arithmetic.Add(), Arithmetic.Sub(), Arithmetic.Mul(), Arithmetic.Div(), Arithmetic.Mod(),
         UnaryMath.Abs(), UnaryMath.Neg(), UnaryMath.Sqrt(), new Cpt(), new Expt(),
         new Mvm(), Bitwise.And(), Bitwise.Or(), Bitwise.Xor(), new Not(), new Btd(),
-        new Trunc(), new ToBcd(), new BcdTo(), new Scp(),
+        new Trunc(), new ToBcd(), new BcdTo(),
         new Cop(), new Fll(), new BitShift(left: true), new BitShift(left: false), new Ffl(), new Ffu(), new Lfl(), new Lfu(),
         new Sqi(), new Sqo(), new Sql(), new Pid(),
     }.Concat(RealFunction.All()).ToDictionary(instruction => instruction.Mnemonic, StringComparer.OrdinalIgnoreCase);

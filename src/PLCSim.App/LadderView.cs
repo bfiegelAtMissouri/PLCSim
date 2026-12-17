@@ -808,7 +808,6 @@ public sealed class LadderView : Control
             "ADD" or "SUB" or "MUL" or "DIV" or "MOD" or "AND" or "OR" or "XOR" => ["Source A", "Source B", "Dest"],
             "MVM" => ["Source", "Mask", "Dest"],
             "BTD" => ["Source", "Source Bit", "Dest", "Dest Bit", "Length"],
-            "SCP" => ["Input", "Input Min", "Input Max", "Scaled Min", "Scaled Max", "Output"],
             "COP" or "FLL" => ["Source", "Dest", "Length"],
             "BSL" or "BSR" => ["Array", "Control", "Source Bit", "Length"],
             "SQI" => ["Array", "Mask", "Source", "Control", "Length", "Position"],

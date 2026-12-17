@@ -55,7 +55,7 @@ public sealed class Bitwise(string mnemonic, string title, Func<long, long, long
 
     public static Bitwise And() => new("AND", "Bitwise AND", (a, b) => a & b);
 
-    public static Bitwise Or() => new("OR", "Bitwise OR", (a, b) => a | b);
+    public static Bitwise Or() => new("OR", "Bitwise Inclusive OR", (a, b) => a | b);
 
     public static Bitwise Xor() => new("XOR", "Bitwise Exclusive OR", (a, b) => a ^ b);
 }
@@ -87,7 +87,7 @@ public sealed class Not : Instruction
 public sealed class Btd : Instruction
 {
     public override string Mnemonic => "BTD";
-    public override string Title => "Bit Field Distribute";
+    public override string Title => "Bit Distribute";
     public override OperandKind[] Operands =>
         [OperandKind.Integer, OperandKind.Immediate, OperandKind.IntegerTag, OperandKind.Immediate, OperandKind.Immediate];
     public override bool IsOutput => true;
@@ -222,7 +222,7 @@ public static class Bcd
 public sealed class ToBcd : Instruction
 {
     public override string Mnemonic => "TO_BCD";
-    public override string Title => "Convert to BCD";
+    public override string Title => "To BCD";
     public override OperandKind[] Operands => [OperandKind.Integer, OperandKind.IntegerTag];
     public override bool IsOutput => true;
 
@@ -256,7 +256,7 @@ public sealed class ToBcd : Instruction
 public sealed class BcdTo : Instruction
 {
     public override string Mnemonic => "BCD_TO";
-    public override string Title => "Convert to Integer";
+    public override string Title => "From BCD";
     public override OperandKind[] Operands => [OperandKind.Integer, OperandKind.IntegerTag];
     public override bool IsOutput => true;
 
@@ -267,42 +267,5 @@ public sealed class BcdTo : Instruction
             context.Store(element.Operands[1], Number.FromInteger(Bcd.To(context.GetZeroFilled(element.Operands[0]))));
         }
         return rungIn;
-    }
-}
-
-/// <summary>
-/// SCP (Input, Input Min, Input Max, Scaled Min, Scaled Max, Output): scales Input along the straight line through
-/// (Input Min, Scaled Min) and (Input Max, Scaled Max), as an analog value is scaled to engineering units:
-/// Output = (Input - Input Min) x (Scaled Max - Scaled Min) / (Input Max - Input Min) + Scaled Min. The Output is not
-/// limited to the scaled range. PLCSim computes with REAL values; with Input Min equal to Input Max it sets S:V and
-/// leaves Output unchanged (GAPS.md).
-/// </summary>
-public sealed class Scp : Instruction
-{
-    public override string Mnemonic => "SCP";
-    public override string Title => "Scale with Parameters";
-    public override OperandKind[] Operands =>
-        [OperandKind.Source, OperandKind.Source, OperandKind.Source, OperandKind.Source, OperandKind.Source, OperandKind.Destination];
-    public override bool IsOutput => true;
-
-    public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
-    {
-        if (!rungIn)
-        {
-            return false;
-        }
-        var ops = element.Operands;
-        double input = context.GetNumber(ops[0]).AsReal;
-        double inMin = context.GetNumber(ops[1]).AsReal;
-        double inMax = context.GetNumber(ops[2]).AsReal;
-        double scaledMin = context.GetNumber(ops[3]).AsReal;
-        double scaledMax = context.GetNumber(ops[4]).AsReal;
-        if (inMax == inMin)
-        {
-            context.Overflow($"SCP's Input Min and Input Max are both {inMin.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
-            return true;
-        }
-        context.Store(ops[5], Number.FromReal((input - inMin) * (scaledMax - scaledMin) / (inMax - inMin) + scaledMin));
-        return true;
     }
 }

@@ -7,7 +7,7 @@ using PLCSim.Core.Ladder;
 
 namespace PLCSim.Tests;
 
-/// <summary>Move/logical, math conversion, SCP, file, bit shift, and sequencer instructions, as 1756-RM003 and
+/// <summary>Move/logical, math conversion, file, bit shift, and sequencer instructions, as 1756-RM003 and
 /// 1756-RM018 describe them.</summary>
 public class MoveFileTests
 {
@@ -139,7 +139,7 @@ public class MoveFileTests
         Assert.NotEmpty(VerifyErrors("AND(1.5,2,D);", Dint("D")));
     }
 
-    // Math conversion and SCP ----------------------------------------------------------------------------------
+    // Math conversion --------------------------------------------------------------------------------------
 
     [Fact]
     public void TruncRemovesTheFractionWithoutRounding()
@@ -193,32 +193,6 @@ public class MoveFileTests
         var c = Run("CPT(B,TOD(99))CPT(D,FRD(16#42) + 1);", Dint("B"), Dint("D"));
         Assert.Equal(0x99, Int(c, "B"));
         Assert.Equal(43, Int(c, "D"));
-    }
-
-    [Fact]
-    public void ScpScalesAlongTheLineAndDoesNotLimitTheOutput()
-    {
-        var c = Run("SCP(5000,0,10000,0.0,100.0,R)SCP(12000,0,10000,0.0,100.0,S);", ("R", AtomicType.Real, 0), ("S", AtomicType.Real, 0));
-        Assert.Equal(50.0f, At(c, "R").GetReal());
-        Assert.Equal(120.0f, At(c, "S").GetReal());
-    }
-
-    [Fact]
-    public void ScpScalesIntoAnIntegerByRounding()
-    {
-        var c = Run("SCP(3,0,8,0,100,D);", Dint("D"));
-        Assert.Equal(38, Int(c, "D"));
-    }
-
-    [Fact]
-    public void ScpWithEqualInputLimitsSetsOverflowAndLeavesOutput()
-    {
-        var c = Make(["SCP(5,10,10,0,100,D);"], Dint("D"));
-        Set(c, "D", 7);
-        Start(c);
-        c.Scan();
-        Assert.Equal(7, Int(c, "D"));
-        Assert.True(c.Status.V);
     }
 
     // File ----------------------------------------------------------------------------------------------------

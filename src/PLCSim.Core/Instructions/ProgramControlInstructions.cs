@@ -17,7 +17,7 @@ namespace PLCSim.Core.Instructions;
 public sealed class Jsr : Instruction
 {
     public override string Mnemonic => "JSR";
-    public override string Title => "Jump To Subroutine";
+    public override string Title => "Jump to Subroutine";
     public override OperandKind[] Operands => [OperandKind.Routine, OperandKind.Immediate];
     public override bool IsOutput => true;
 
@@ -99,7 +99,7 @@ public sealed class Jsr : Instruction
 public sealed class Sbr : Instruction
 {
     public override string Mnemonic => "SBR";
-    public override string Title => "Subroutine";
+    public override string Title => "Subroutine Label";
     public override OperandKind[] Operands => [];
 
     public override OperandKind[] OperandsFor(IReadOnlyList<string> texts) =>
@@ -131,7 +131,7 @@ public sealed class Sbr : Instruction
 public sealed class Ret : Instruction
 {
     public override string Mnemonic => "RET";
-    public override string Title => "Return";
+    public override string Title => "Return from Subroutine";
     public override OperandKind[] Operands => [];
     public override bool IsOutput => true;
 
@@ -163,7 +163,7 @@ public sealed class Ret : Instruction
 public sealed class Jmp : Instruction
 {
     public override string Mnemonic => "JMP";
-    public override string Title => "Jump To Label";
+    public override string Title => "Jump to Label";
     public override OperandKind[] Operands => [OperandKind.Label];
     public override bool IsOutput => true;
 

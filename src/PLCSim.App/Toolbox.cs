@@ -13,8 +13,9 @@ namespace PLCSim.App;
 /// <summary>
 /// The instruction toolbox, modeled on the Toolbox pane of Studio 5000 Logix Designer 38: a search box over
 /// collapsible categories, Common (Rung, Branch, Branch Level) first and the instruction categories after it in
-/// alphabetical order, each instruction listed by mnemonic and name. Only the instructions PLCSim simulates are
-/// listed. Clicking an entry adds it at the selected place in the ladder.
+/// alphabetical order, each instruction listed by mnemonic and name, in the order and with the names the v38 Toolbox
+/// shows for the L16ER (alphabetical by name). Only the instructions PLCSim simulates are listed; GAPS.md lists the
+/// rest of the v38 Toolbox. Clicking an entry adds it at the selected place in the ladder.
 /// </summary>
 public sealed class Toolbox : UserControl
 {
@@ -38,28 +39,32 @@ public sealed class Toolbox : UserControl
         ("Compute/Math",
         [
             ("ABS", "Absolute Value"), ("ADD", "Add"), ("CPT", "Compute"), ("DIV", "Divide"), ("MOD", "Modulo"),
-            ("MUL", "Multiply"), ("NEG", "Negate"), ("SCP", "Scale with Parameters"), ("SQRT", "Square Root"),
-            ("SUB", "Subtract"),
+            ("MUL", "Multiply"), ("NEG", "Negate"), ("SQRT", "Square Root"), ("SUB", "Subtract"),
         ]),
-        ("File/Misc.", [("COP", "Copy File"), ("FLL", "File Fill")]),
+        ("File/Misc.", [("COP", "File Copy"), ("FLL", "File Fill")]),
         ("File/Shift",
         [
             ("BSL", "Bit Shift Left"), ("BSR", "Bit Shift Right"), ("FFL", "FIFO Load"), ("FFU", "FIFO Unload"),
             ("LFL", "LIFO Load"), ("LFU", "LIFO Unload"),
         ]),
-        ("Math Conversions", [("BCD_TO", "Convert to Integer"), ("TO_BCD", "Convert to BCD"), ("TRUNC", "Truncate")]),
+        ("Math Conversions",
+        [
+            ("RAD", "Degrees To Radians"), ("BCD_TO", "From BCD"), ("DEG", "Radians To Degrees"), ("TO_BCD", "To BCD"),
+            ("TRUNC", "Truncate"),
+        ]),
         ("Move/Logical",
         [
-            ("AND", "Bitwise And"), ("BTD", "Bit Field Distribute"), ("CLR", "Clear"), ("MVM", "Masked Move"),
-            ("MOVE", "Move"), ("NOT", "Bitwise Not"), ("OR", "Bitwise Or"), ("XOR", "Bitwise Exclusive Or"),
+            ("BTD", "Bit Distribute"), ("AND", "Bitwise AND"), ("XOR", "Bitwise Exclusive OR"),
+            ("OR", "Bitwise Inclusive OR"), ("NOT", "Bitwise NOT"), ("CLR", "Clear"), ("MVM", "Masked Move"),
+            ("MOVE", "Move"),
         ]),
         ("Program Control",
         [
-            ("AFI", "Always False"), ("JMP", "Jump To Label"), ("JSR", "Jump To Subroutine"), ("LBL", "Label"),
-            ("NOP", "No Operation"), ("RET", "Return"), ("SBR", "Subroutine"),
+            ("AFI", "Always False"), ("JMP", "Jump to Label"), ("JSR", "Jump to Subroutine"), ("LBL", "Label"),
+            ("NOP", "No Operation"), ("RET", "Return from Subroutine"), ("SBR", "Subroutine Label"),
         ]),
         ("Sequencer", [("SQI", "Sequencer Input"), ("SQL", "Sequencer Load"), ("SQO", "Sequencer Output")]),
-        ("Special", [("PID", "Proportional Integral Derivative")]),
+        ("Special", [("PID", "PID")]),
         ("Timer/Counter",
         [
             ("CTD", "Count Down"), ("CTU", "Count Up"), ("RES", "Reset"), ("RTO", "Retentive Timer On Delay"),

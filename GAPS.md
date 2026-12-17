@@ -2,7 +2,8 @@
 
 What PLCSim does not yet simulate, or simulates without having been checked on a controller. Each item says what
 would close it. "Measure" means running a test program on a lab 1769-L16ER-BB1B; "export" means a project exported
-from Studio 5000 as L5X.
+from Studio 5000 as L5X. tools/LabChecks holds a program that measures many of these at once, with the steps to run
+it and PLCSim's answers to compare.
 
 ## Lab setup (waiting on an exported project and a trace of the station's wiring)
 
@@ -128,10 +129,10 @@ are not yet confirmed and need a measurement:
 - TO_BCD with a Source of 0 to 99,999,999 that has more digits than a SINT or INT Dest holds (TO_BCD(150,SintTag)):
   1756-RM018 gives 16#99 for a SINT only for a Source above 99,999,999. PLCSim keeps the low bits (16#50) without an
   overflow. Check it on a controller.
-- SCP is in neither 1756-RM003 (2008) nor 1756-RM018. PLCSim uses the straight-line formula that descriptions of SCP
-  give, Output = (Input - Input Min) x (Scaled Max - Scaled Min) / (Input Max - Input Min) + Scaled Min, without
-  limiting the Output, computed as REAL and rounded into an integer Output. With Input Min equal to Input Max it sets
-  S:V and leaves Output unchanged. The version 38 help for SCP would confirm the formula, the data types, and that case.
+- SCP is in neither 1756-RM003 (2008) nor 1756-RM018, and the lab's Studio 5000 (version 38) does not list it in the
+  Toolbox for the 1769-L16ER, so PLCSim leaves it out; a rung with SCP is reported as an unknown instruction. Typing
+  SCP into a rung in version 38 for this controller would show whether it is accepted, and its help would give the
+  formula to simulate.
 - COP and FLL: a Length of 0 or less copies nothing. When COP's Source ends before
   the copy does, the reference calls the rest "unpredictable"; PLCSim stops at the end of the Source tag. FLL converts a
   REAL Source to an integer by rounding, ties to even, as other instructions store.
@@ -215,9 +216,14 @@ are not yet confirmed and need a measurement:
   delete them (in Program mode), set descriptions, and set any value, member, or element. They cannot rename a tag,
   change its type, or show program parameters, and module tags (Local:1:I, Local:2:I) are not listed. Studio 5000
   edits tags in a grid (Monitor Tags and Edit Tags); PLCSim uses a list with a row of fields below it.
-- The Toolbox categories File/Shift, Sequencer, and Special are in the lab photos, closed; File/Misc., Math
-  Conversions, and Move/Logical are also there. What each holds, and SCP's place under Compute/Math, come from
-  1756-RM018; compare them with Studio 5000 version 38's Toolbox opened.
+- PLCSim's Toolbox lists its instructions in the categories, order, and names of Studio 5000 version 38's Toolbox for
+  the 1769-L16ER (lab photos). Version 38 also offers these, which PLCSim does not simulate yet: Alarms (ALMA, ALMD),
+  ASCII Conversion (DTOS, LOWER, RTOS, STOD, STOR, UPPER), ASCII String (DELETE, MID, FIND, INSERT, CONCAT),
+  File/Misc. (AVE, FAL, FSC, CPS, SIZE, SRT, STD), For/Break (FOR, BRK), HMI (HMIBC), Input/Output (GSV, IOT, MSG,
+  SSV), Move/Logical (SWPB), Program Control (EOT, MCR, SFP, SFR, TND, EVENT, UID, UIE), Special (DTR, DDT, FBC), and
+  the Equipment Phase, Equipment Sequence, and Motion categories, which need equipment phases or motion axes the lab
+  station does not have. The ASCII instructions also need the STRING data type. In the photo of Move/Logical a tooltip
+  hides most of XOR's name; PLCSim shows "Bitwise Exclusive OR".
 - The BSL, BSR, SQO, and SQL boxes show .EN and .DN at their right; FFL and LFL show .EN, .DN, and .EM, and FFU and
   LFU .EU, .DN, and .EM. Compare with Studio 5000's boxes.
 - JSR, SBR, and RET parameters are added and removed in the rung text; the instruction box shows them but cannot add

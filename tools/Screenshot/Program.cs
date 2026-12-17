@@ -134,7 +134,7 @@ Pump(300);
 Save("10-copy-paste.png");
 
 // A bit shift, a sequencer output, and a masked move, with their tags (an array and two CONTROLs) made first; then
-// Run with the analog panel on and its knob turned, so the meter follows (the example's SCP rung). The JSR rung of
+// Run with the analog panel on and its knob turned, so the meter follows (the example's MOVE rung). The JSR rung of
 // step 9 calls its own routine, so it is removed first, with the JMP rungs that jump to its label.
 ladder.Routine!.Rungs.RemoveAll(rung => rung.Text.Contains("JSR", StringComparison.Ordinal) || rung.Text.Contains("JMP", StringComparison.Ordinal));
 var tags = ladder.Controller!.Tags;
