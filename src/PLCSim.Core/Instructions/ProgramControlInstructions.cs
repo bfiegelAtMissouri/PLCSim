@@ -157,8 +157,9 @@ public sealed class Ret : Instruction
 
 /// <summary>
 /// JMP: with rung-condition-in true, execution goes on at the rung that starts with the LBL of the same name, forward
-/// or backward; the rungs jumped over are not scanned (1756-RM003, Jump to Label). Major fault type 4, code 42 if the
-/// routine has no such label.
+/// or backward; the rungs jumped over are not scanned (1756-RM003, Jump to Label), and neither are the instructions
+/// after the JMP on its own rung (measured on a lab 1769-L16ER). Major fault type 4, code 42 if the routine has no
+/// such label.
 /// </summary>
 public sealed class Jmp : Instruction
 {

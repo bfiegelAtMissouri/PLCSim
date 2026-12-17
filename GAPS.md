@@ -10,10 +10,18 @@ it and PLCSim's answers to compare.
 The station view draws the lab station from photos. There is no wiring list for the station, so these parts of it
 stay placeholders until the wiring is traced at a station (which terminal each lead goes to):
 
-- The desk box: DI 0 to DI 5 are wired from +24 V to inputs 0 to 5, and DO 0 to DO 8 from outputs 0 to 8 to 0 V.
-- The LabVolt 3205-00: its red jack is +24 V, its black jack 0 V, jacks 1 to 4 go to inputs 8 to 11, and jacks 5 to 8
+- The desk box: DI 0 to DI 5 reach inputs 0 to 5 and DO 0 to DO 8 are driven by outputs 0 to 8, as a trace at a lab
+  station confirmed (each selector switch is off to the left and on to the right); every station is wired the same.
+  How they are wired (from +24 V to the input, from the output to 0 V) is taken, not traced.
+- The DI 2 to DI 5 pushbuttons are illuminated, but what lights them (the button itself while pressed, a controller
+  output, or something else) is not known, so PLCSim does not light them. Watching one at a station with the
+  controller in Program mode, pressed and released, would settle it.
+- The LabVolt 3201-00 and 3205-00 modules were not wired at the traced station (no patch leads). PLCSim's placeholder
+  for the 3205-00: its red jack is +24 V, its black jack 0 V, jacks 1 to 4 go to inputs 8 to 11, and jacks 5 to 8
   to outputs 12 to 15. Its blue jack, three other yellow jacks, and green jack are not connected.
-- The pushbutton on the stand is taken to be normally open.
+- The red part on the stand is an indicator light, not a pushbutton. It is not wired at the traced station; PLCSim
+  takes its red jack as + and its blue jack as -, which a meter across the jacks, or the light's marking, would
+  confirm.
 - The three relays in the controller bay are drawn but not connected.
 - Controller inputs are taken to be on at +24 V with their common at 0 V; outputs put +24 V on their terminal when
   on. The input and output commons and the supply terminals of the controller are not modeled.
@@ -21,11 +29,15 @@ stay placeholders until the wiring is traced at a station (which terminal each l
   drops, relay pickup and dropout times, and contact bounce are not modeled.
 - The operator panel (PanelView 800 2711R-T4T) is drawn but not simulated; its screens are designed in Connected
   Components Workbench, not Studio 5000.
-- The motor panel's switch and speed knob turn the disc on the screen; the motor's wiring to the controller, if any,
-  is not known, and the PWM speed controller is not modeled.
-- The analog panel: its Analog In knob is wired to channel 0 of the 1734-IE2V and gives 0 to 10 V across its turn while
-  the panel's switch is on (0 V while it is off), and its 0 to 10 V meter shows channel 0 of the 1734-OE2V. The
-  panel's wiring, what its switch powers, and the knob's voltage range are not known.
+- The motor panel's switch and speed knob turn the disc on the screen. At the traced station the switch lights the
+  panel's LED but the motor does not turn, so its wiring looks unfinished; no controller output was found to drive it.
+  The panel's switch goes to the leftmost of the three relays in the controller bay. The PWM speed controller is not
+  modeled.
+- The analog panel: its Analog In knob is wired to channel 0 of the 1734-IE2V and gives 0 to 10 V across its turn, and
+  its 0 to 10 V meter shows channel 0 of the 1734-OE2V. The knob's wiring and voltage range are not known. The panel's
+  rocker switch turns the whole station off (the controller and the 24 V supply), as a trace at a lab station showed;
+  PLCSim still treats it as the analog panel's own switch (0 V from the knob while it is off) and does not turn the
+  station off with it.
 - The POINT I/O analog modules follow 1734-UM001's data maps with each module's default configuration: 0 to 10 V
   mode, scalers 0 at 0 V and 10,000 at 10 V, default alarm limits, alarms unlatched, no digital filter, a 100 ms real
   time sample, a 50 ms RPI (the default for a direct connection), and the low clamp (0 V) in Program mode and on a
@@ -138,8 +150,8 @@ are not yet confirmed and need a measurement:
   REAL Source to an integer by rounding, ties to even, as other instructions store.
 - The CONTROL's bit numbers (.EN 31, .EU 30, .DN 29, .EM 28, .ER 27, .UL 26, .IN 25, .FD 24) are not in either
   reference; they matter only when a CONTROL is copied with COP or read as a whole in an L5X file.
-- SQO and SQL follow 1756-RM018's flow charts. The 2008 reference's SQO text says it clears .POS on each change from
-  Program to Run, which neither manual's prescan table lists (PLCSim keeps .POS). Check with an SQO on a controller.
+- SQO and SQL follow 1756-RM018's flow charts. SQO keeps .POS from Program to Run, as PLCSim does, which a lab
+  1769-L16ER-BB1B confirmed (lab check T09); the 2008 reference's SQO text says it clears .POS.
 - SQL's example in 1756-RM018 shows a value loaded at array_dint[5] by an SQL with Position 5, while its flow chart
   steps .POS before loading Array[.POS] (array_dint[6]); PLCSim follows the flow chart.
 - SQO with .POS past the end of the array: the flow chart's check (setting .ER) applies to ControlLogix 5580

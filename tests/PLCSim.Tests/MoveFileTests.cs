@@ -158,6 +158,14 @@ public class MoveFileTests
     }
 
     [Fact]
+    public void ToBcdWithMoreDigitsThanASintHoldsKeepsTheLowDigitsAndSetsTheOverflowStatus()
+    {
+        var c = Run("TO_BCD(150,S);", ("S", AtomicType.Sint, 0));
+        Assert.Equal(0x50, Int(c, "S"));
+        Assert.True(c.Status.V);
+    }
+
+    [Fact]
     public void ToBcdOfASourceAboveEightDigitsFillsDestWithNines()
     {
         var c = Run("TO_BCD(100000000,D)TO_BCD(100000000,I)TO_BCD(100000000,S);",

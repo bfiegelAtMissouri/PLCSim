@@ -13,7 +13,7 @@ using PLCSim.Core.Station;
 namespace PLCSim.App;
 
 /// <summary>
-/// The lab station as students see it: the frame's panels across the top (DC relay, pushbutton stand, operator
+/// The lab station as students see it: the frame's panels across the top (DC relay, indicator stand, operator
 /// panel, motor, analog panel, and the controller bay with the CompactLogix and its I/O LEDs), and the desk modules
 /// below. Press pushbuttons (held while the mouse button is down), click selector and toggle switches, and turn
 /// knobs with the scroll wheel. To patch a lead, click a jack and then another; right-click a lead to remove it.
@@ -426,10 +426,10 @@ public sealed class StationView : Control
         dc.FillRectangle(PanelFill, new Rect(shelf.X, shelf.Bottom - 12, shelf.Width, 12));
         var stand = new Rect(area.X + 40, area.Y + 90, 70, 100);
         dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x30, 0xA8, 0xE0)), null, stand, 20, 20);
-        var button = (Switch)P("STAND");
-        Pushbutton(button, new Rect(stand.X + 18, stand.Y + 18, 34, 34), Color.FromRgb(0xD8, 0x20, 0x20));
-        Jack(button.A, stand.X + 20, stand.Bottom - 22);
-        Jack(button.B, stand.Right - 20, stand.Bottom - 22);
+        var indicator = (Light)P("STAND");
+        Lamp(indicator, new Rect(stand.X + 18, stand.Y + 18, 34, 34));
+        Jack(indicator.Plus, stand.X + 20, stand.Bottom - 22);
+        Jack(indicator.Minus, stand.Right - 20, stand.Bottom - 22);
     }
 
     private void DrawOperatorPanel(Rect area)

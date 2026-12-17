@@ -43,7 +43,7 @@ gives the values in the table below.
 | T06 | OR(16#0F00,16#00FF) into a SINT | T06_OrSint, T06_OrOverflow, T06_OrNegative | 16#FF, 0, 1 |
 | T07 | P-only PID: KP 1, SP 50, PV 40, spans 0 to 100 | T07_PidOut, T07_PidCV | 10, 10 |
 | T08 | Default values of a new PID tag | T08_PidDefaults (all members) | PLCSim's own defaults |
-| T09 | SQO keeps .POS from Program to Run | T09_Ctl.POS | 2 |
+| T09 | SQO keeps .POS from Program to Run | T09_Ctl.POS | kept (a lab controller keeps it too) |
 | T10 | The rest of a rung runs after a true JMP | T10_AfterJump, T10_Skipped | 1, 0 |
 | T11 | A CTU true from the first scan counts on that scan | T11_Count.ACC | 0 |
 | T12 | REAL to DINT rounding of 2.5, 3.5, -2.5 | T12_Round2p5, T12_Round3p5, T12_RoundNeg2p5 | 2, 4, -2 |

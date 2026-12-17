@@ -18,14 +18,14 @@ public sealed record ControllerModel(string Catalog, string Description, int Emb
 
     /// <summary>
     /// The modules that are part of the controller. The embedded inputs and outputs are one module in slot 1,
-    /// "Embedded Discrete_IO", with the tags Local:1:I and Local:1:O, as Studio 5000's I/O configuration shows it for
-    /// the lab's controllers. The members of those tags other than Data, and the RPI, are placeholders (GAPS.md).
+    /// "Embedded Discrete_IO", with the tags Local:1:I (Fault, Data) and Local:1:O (Data) and an RPI of 20 ms, as a
+    /// project exported from a lab controller shows it.
     /// </summary>
     public IEnumerable<IoModule> CreateModules()
     {
         if (EmbeddedInputs > 0 || EmbeddedOutputs > 0)
         {
-            yield return new DiscreteModule("Embedded Discrete_IO", $"{Catalog} embedded discrete I/O", 1, EmbeddedInputs, EmbeddedOutputs, 1000);
+            yield return new DiscreteModule("Embedded Discrete_IO", $"{Catalog} embedded discrete I/O", 1, EmbeddedInputs, EmbeddedOutputs, 20_000);
         }
     }
 }

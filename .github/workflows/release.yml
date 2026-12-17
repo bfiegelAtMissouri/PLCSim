@@ -37,6 +37,15 @@ jobs:
         if: ${{ inputs.run_tests }}
         run: dotnet test --project tests/PLCSim.Tests
 
+      - name: Install rcodesign (ad hoc signing of the macOS app bundles)
+        run: |
+          name=apple-codesign-0.29.0-x86_64-unknown-linux-musl
+          curl -sSfL -o rcodesign.tar.gz \
+            "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/$name.tar.gz"
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  rcodesign.tar.gz" | sha256sum -c -
+          tar xzf rcodesign.tar.gz
+          sudo install "$name/rcodesign" /usr/local/bin/rcodesign
+
       - name: Build
         run: tools/make_release.sh "${{ steps.version.outputs.version }}" out
 
@@ -51,7 +60,7 @@ jobs:
           Download the zip for your computer, unzip it, and run PLCSim. Each build includes .NET, so nothing else needs to be installed.
 
           - Windows: PLCSim-$VERSION-win-x64.zip, then PLCSim.exe. Windows SmartScreen may warn about an unrecognized app: choose More info, then Run anyway.
-          - Mac with Apple silicon (M1 and later): PLCSim-$VERSION-osx-arm64.zip. Intel Mac: PLCSim-$VERSION-osx-x64.zip. The app is not signed: the first time, Control-click PLCSim.app and choose Open; if macOS still refuses, open System Settings > Privacy & Security and choose Open Anyway.
+          - Mac with Apple silicon (M1 and later): PLCSim-$VERSION-osx-arm64.zip. Intel Mac: PLCSim-$VERSION-osx-x64.zip. The app is not signed by an identified developer, so the first time macOS refuses to open it: open System Settings > Privacy & Security, choose Open Anyway next to the PLCSim message, and confirm.
           - Linux: PLCSim-$VERSION-linux-x64.zip, then ./PLCSim.
           NOTES
           flags=()

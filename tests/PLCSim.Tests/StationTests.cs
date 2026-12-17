@@ -39,10 +39,10 @@ public class StationTests
         var (controller, station) = Make("XIC(Local:1:I.Data.0)OTE(Local:1:O.Data.0);");
         Assert.Empty(controller.GoToRun());
         ((Switch)station.Part("DI0")).Actuated = true;
-        Run(controller, station, 5000);
+        Run(controller, station, 45_000);
         Assert.True(((Light)station.Part("DO0")).Lit);
         ((Switch)station.Part("DI0")).Actuated = false;
-        Run(controller, station, 5000);
+        Run(controller, station, 45_000);
         Assert.False(((Light)station.Part("DO0")).Lit);
     }
 
@@ -83,7 +83,7 @@ public class StationTests
         var box = station.Part("TB");
         var relay = (Relay)station.Part("KR");
         var led = (Light)station.Part("KR_LED");
-        var button = (Switch)station.Part("STAND");
+        var button = (Switch)station.Part("LV1_PB1");
         // The button drives the coil; the relay's normally open contact lights the LED.
         station.Patch(box.Terminal("24V"), button.A);
         station.Patch(button.B, relay.A1);
@@ -140,7 +140,7 @@ public class StationTests
     {
         var (controller, station) = Make("OTE(Local:1:O.Data.0);");
         controller.GoToRun();
-        Run(controller, station, 3000);
+        Run(controller, station, 45_000);
         Assert.True(((Light)station.Part("DO0")).Lit);
         controller.GoToProgram();
         station.Solve();

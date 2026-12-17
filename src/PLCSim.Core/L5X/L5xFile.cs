@@ -237,6 +237,8 @@ public static class L5xFile
             new XAttribute("Use", "Target"),
             new XAttribute("Name", controller.Name),
             new XAttribute("ProcessorType", controller.Model.Catalog),
+            new XAttribute("MajorRev", "38"),
+            new XAttribute("MinorRev", "11"),
             new XElement("Tags", WriteTags(controller.Tags)),
             new XElement("Programs", controller.Programs.Select(WriteProgram)),
             new XElement("Tasks", new XElement("Task",
@@ -246,6 +248,7 @@ public static class L5xFile
                     new XElement("ScheduledProgram", new XAttribute("Name", program.Name)))))));
         var root = new XElement("RSLogix5000Content",
             new XAttribute("SchemaRevision", "1.0"),
+            new XAttribute("SoftwareRevision", "38.03"),
             new XAttribute("TargetName", controller.Name),
             new XAttribute("TargetType", "Controller"),
             new XAttribute("ContainsContext", "false"),

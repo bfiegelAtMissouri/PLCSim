@@ -301,6 +301,11 @@ public sealed class Expression
                 {
                     ++i;
                 }
+                else if (c is '!' || new[] { "&&", "||", "^^" }.Any(pair => text[i..].StartsWith(pair, StringComparison.Ordinal)))
+                {
+                    // Studio 5000 38's verify error for the lab 1769-L16ER, word for word.
+                    throw new OperandException("Logical operators (!, &&, ||, ^^) are not supported.");
+                }
                 else
                 {
                     throw new OperandException($"\"{c}\" is not allowed in an expression.");

@@ -8,9 +8,9 @@ using PLCSim.Core.L5X;
 namespace PLCSim.Tests;
 
 /// <summary>
-/// The lab check program (tools/LabChecks) gives the values its README lists under "PLCSim gives", so that a run on a
-/// lab controller can be compared with PLCSim's answers. When a controller answers differently, change PLCSim, this
-/// test, the README, and GAPS.md together.
+/// The lab check program (tools/LabChecks) gives the values a lab 1769-L16ER-BB1B gave, as its README lists them.
+/// When a check is added or a controller answers differently, change PLCSim, this test, the README, and GAPS.md
+/// together.
 /// </summary>
 public class LabCheckTests
 {
@@ -37,7 +37,7 @@ public class LabCheckTests
     }
 
     [Fact]
-    public void TheLabCheckProgramGivesTheValuesItsReadmeListsForPLCSim()
+    public void TheLabCheckProgramGivesTheValuesALabControllerGave()
     {
         var controller = RunLabChecks();
         (string Operand, double Expected)[] expected =
@@ -46,14 +46,14 @@ public class LabCheckTests
             ("T02_AddDint", 0), ("T02_AddCarry", 1),
             ("T03_SubDint", -7), ("T03_SubBorrow", 1),
             ("T04_AddSint", -56), ("T04_Overflow", 1), ("T04_Carry", 0),
-            ("T05_BcdSint", 0x50), ("T05_BcdOverflow", 0),
+            ("T05_BcdSint", 0x50), ("T05_BcdOverflow", 1),
             ("T06_OrSint", -1), ("T06_OrOverflow", 0), ("T06_OrNegative", 1),
             ("T07_PidOut", 10), ("T07_PidCV", 10),
-            ("T10_AfterJump", 1), ("T10_Skipped", 0),
+            ("T10_AfterJump", 0), ("T10_Skipped", 0),
             ("T11_Count.ACC", 0),
             ("T12_Round2p5", 2), ("T12_Round3p5", 4), ("T12_RoundNeg2p5", -2),
-            ("T13_MulReal", 1410065408), ("T14_CptDivZero", 5), ("T15_ExptNeg", 0),
-            ("T16_Ln0", 7), ("T17_SinBig", 7),
+            ("T13_MulReal", 1.0e10), ("T14_CptDivZero", 5), ("T15_ExptNeg", 0),
+            ("T16_Ln0", double.NegativeInfinity), ("T17_SinBig", double.PositiveInfinity),
         ];
         foreach (var (operand, value) in expected)
         {

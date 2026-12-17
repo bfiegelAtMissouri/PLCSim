@@ -49,13 +49,18 @@ public sealed class UnaryMath(string mnemonic, string title, Func<long, long> in
 /// <summary>
 /// A math function with Source and Dest that always computes a REAL result (SIN, COS, TAN in radians; ASIN, ACOS,
 /// ATAN giving radians; LN; LOG; DEG, Source*180/pi, and RAD, Source*pi/180, from 1756-RM018 Math Conversion).
-/// ASIN or ACOS of a source outside -1 to 1 stores NaN in Dest (1756-RM018, ASIN and ACOS), which sets the overflow
-/// status. Any other source outside the function's valid range (LN and LOG: greater than 0; SIN, COS, and TAN:
-/// -205887.4 to 205887.4, from 1756-RM003) sets the overflow status and leaves Dest unchanged; what the controller
-/// stores in Dest then is in GAPS.md.
+/// A source outside the function's valid range stores a value with no finite REAL form, which sets the overflow
+/// status and records minor fault type 4, code 4:
+/// <list type="bullet">
+/// <item>ASIN or ACOS of a source outside -1 to 1 stores NaN (1756-RM018, ASIN and ACOS).</item>
+/// <item>LN or LOG of 0 stores negative infinity, as a lab 1769-L16ER does for LN(0); of a negative source, NaN
+/// (GAPS.md).</item>
+/// <item>SIN, COS, or TAN of a source outside -205887.4 to 205887.4 (1756-RM003) stores positive infinity, as a lab
+/// 1769-L16ER does for SIN(300000.0) (GAPS.md).</item>
+/// </list>
 /// </summary>
 public sealed class RealFunction(string mnemonic, string title, Func<double, double> function, Func<double, bool> valid,
-    bool storeNaN = false) : Instruction
+    Func<double, double>? invalidResult = null) : Instruction
 {
     private const double TrigonometricLimit = 205887.4;
 
@@ -71,17 +76,8 @@ public sealed class RealFunction(string mnemonic, string title, Func<double, dou
             return false;
         }
         double source = context.GetNumber(element.Operands[0]).AsReal;
-        if (!valid(source) && storeNaN)
-        {
-            context.Store(element.Operands[1], Number.FromReal(double.NaN));
-            return true;
-        }
-        if (!valid(source))
-        {
-            context.Overflow($"{element.Operands[0].Text} ({source}) is outside the range {Mnemonic} accepts");
-            return true;
-        }
-        context.Store(element.Operands[1], Number.FromReal(function(source)));
+        double result = valid(source) || null == invalidResult ? function(source) : invalidResult(source);
+        context.Store(element.Operands[1], Number.FromReal(result));
         return true;
     }
 
@@ -89,16 +85,22 @@ public sealed class RealFunction(string mnemonic, string title, Func<double, dou
 
     private static bool Unit(double x) => x is >= -1 and <= 1;
 
+    private static double Infinite(double _) => double.PositiveInfinity;
+
+    private static double NotANumber(double _) => double.NaN;
+
+    private static double LogOfZeroOrLess(double x) => 0 == x ? double.NegativeInfinity : double.NaN;
+
     public static IEnumerable<RealFunction> All() =>
     [
-        new("SIN", "Sine", Math.Sin, Trigonometric),
-        new("COS", "Cosine", Math.Cos, Trigonometric),
-        new("TAN", "Tangent", Math.Tan, Trigonometric),
-        new("ASIN", "Arcsine", Math.Asin, Unit, storeNaN: true),
-        new("ACOS", "Arccosine", Math.Acos, Unit, storeNaN: true),
+        new("SIN", "Sine", Math.Sin, Trigonometric, Infinite),
+        new("COS", "Cosine", Math.Cos, Trigonometric, Infinite),
+        new("TAN", "Tangent", Math.Tan, Trigonometric, Infinite),
+        new("ASIN", "Arcsine", Math.Asin, Unit, NotANumber),
+        new("ACOS", "Arccosine", Math.Acos, Unit, NotANumber),
         new("ATAN", "Arctangent", Math.Atan, _ => true),
-        new("LN", "Natural Log", Math.Log, x => x > 0),
-        new("LOG", "Log Base 10", Math.Log10, x => x > 0),
+        new("LN", "Natural Log", Math.Log, x => x > 0, LogOfZeroOrLess),
+        new("LOG", "Log Base 10", Math.Log10, x => x > 0, LogOfZeroOrLess),
         new("DEG", "Radians To Degrees", x => x * 180.0 / Math.PI, _ => true),
         new("RAD", "Degrees To Radians", x => x * Math.PI / 180.0, _ => true),
     ];

@@ -29,8 +29,9 @@ namespace PLCSim.Core.Instructions;
 /// <item>A cascade slave (.CL set, .CT clear) takes its setpoint from the master loop's output percent, scaled to its
 /// own .MINS–.MAXS. A true Inhold Bit moves the Inhold Value into the CV and restarts from it.</item>
 /// <item>A setpoint outside .MINS–.MAXS sets .SPOR and records minor fault type 4, code 36, and the last valid
-/// setpoint is used; a .UPD of 0 or less records minor fault type 4, code 35. Equal .MAXO and .MINO are reset to 100
-/// and 0. Arithmetic status flags are not affected.</item>
+/// setpoint is used; a .UPD of 0 or less records minor fault type 4, code 35 and computes nothing. Equal .MAXO and
+/// .MINO are reset to 100 and 0. Equal .MAXTIE and .MINTIE are set to 4095 and 0 before the .UPD check, as a lab
+/// 1769-L16ER does with a new PID tag (GAPS.md). Arithmetic status flags are not affected.</item>
 /// </list>
 /// Prescan clears .EN and .INI, so the first run starts its derivative from the present PV. Not modeled: the
 /// derivative smoothing filter (.NDF), whose formula the reference does not give (GAPS.md).
@@ -60,6 +61,11 @@ public sealed class Pid : Instruction
             return false;
         }
         Bit(pid, "EN", true);
+        if (Real(pid, "MAXTIE") == Real(pid, "MINTIE"))
+        {
+            SetReal(pid, "MAXTIE", 4095);
+            SetReal(pid, "MINTIE", 0);
+        }
         double dt = Real(pid, "UPD");
         if (dt <= 0)
         {

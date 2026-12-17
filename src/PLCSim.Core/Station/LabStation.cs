@@ -6,7 +6,7 @@ using PLCSim.Core.IO;
 namespace PLCSim.Core.Station;
 
 /// <summary>
-/// The lab station: a 1769-L16ER-BB1B with its 24 V supply, the frame's panels (a DC relay with jacks, a pushbutton on
+/// The lab station: a 1769-L16ER-BB1B with its 24 V supply, the frame's panels (a DC relay with jacks, an indicator light on
 /// a stand, the operator panel, the motor, the analog panel, and three relays in the controller bay), and the desk
 /// modules (a box of selector switches, pushbuttons, and lights, two LabVolt 3201-00 Push Buttons and Lights modules,
 /// and a LabVolt 3205-00 jack box). Which controller points the desk box and the 3205-00 are wired to is not known yet;
@@ -90,8 +90,8 @@ public static class LabStation
         station.Add(new Relay("KR", "DC Relay", 2, JackColor.Red, jackContacts: true));
         station.Add(new Light("KR_LED", "24V LED", LightColor.Green, JackColor.Red, JackColor.Black));
 
-        // The pushbutton on the stand, between a red and a blue jack (taken to be normally open).
-        station.Add(new Switch("STAND", "Pushbutton", SwitchKind.Pushbutton, false, JackColor.Red, JackColor.Blue));
+        // The red indicator light on the stand, between a red (taken as +) and a blue (taken as -) jack.
+        station.Add(new Light("STAND", "Indicator", LightColor.Red, JackColor.Red, JackColor.Blue));
 
         // The LabVolt 3205-00 jack box. Placeholder wiring: red is +24 V, black is 0 V, jacks 1 to 4 go to inputs 8 to
         // 11, and jacks 5 to 8 to outputs 12 to 15.

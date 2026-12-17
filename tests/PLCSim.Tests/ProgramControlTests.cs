@@ -219,6 +219,18 @@ public class ProgramControlTests
     }
 
     [Fact]
+    public void ATrueJmpEndsItsRungAtOnceSoTheInstructionsAfterItDoNotRun()
+    {
+        var c = Running(new()
+        {
+            ["MainRoutine"] = ["XIC(Skip)JMP(Ahead)ADD(After,1,After);", "LBL(Ahead)NOP();"],
+        }, "Skip?", "After");
+        c.Tags.Find("Skip")!.Ref.SetBool(true);
+        c.Scan();
+        Assert.Equal(0, Int(c, "After"));
+    }
+
+    [Fact]
     public void AJmpBackwardRepeatsLogic()
     {
         var c = Running(new()

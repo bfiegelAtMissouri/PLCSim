@@ -84,20 +84,22 @@ public class DiscreteModule : IoModule
     {
         FieldInputs = new bool[inputs];
         FieldOutputs = new bool[outputs];
-        // Placeholder layout until a project exported from the lab's controllers shows the real one (see GAPS.md):
-        // a Fault DINT and a Data DINT whose bits are the points.
-        var inputType = new StructType($"DISCRETE_{inputs}:I", 8, new Member[]
+        // The embedded discrete I/O's tags, as a project exported from a lab 1769-L16ER shows them: the input tag
+        // (AB:Embedded_DiscreteIO:I:0) holds a Fault DINT and a Data INT whose bits are the points, and the output tag
+        // (AB:Embedded_DiscreteIO:O:0) a Data INT. Its configuration tag (Local:1:C, input filter times and the
+        // outputs' fault and program modes) is not modeled (GAPS.md).
+        var inputType = new StructType("AB:Embedded_DiscreteIO:I:0", 8, new Member[]
         {
             new("Fault", AtomicType.Dint, 0),
-            new("Data", AtomicType.Dint, 4),
+            new("Data", AtomicType.Int, 4),
         });
         inputTag = new Tag(inputType, 0, $"Local:{slot}:I");
         inputData = inputTag.Ref.Member("Data")!.Value;
         if (outputs > 0)
         {
-            var outputType = new StructType($"DISCRETE_{outputs}:O", 4, new Member[]
+            var outputType = new StructType("AB:Embedded_DiscreteIO:O:0", 4, new Member[]
             {
-                new("Data", AtomicType.Dint, 0),
+                new("Data", AtomicType.Int, 0),
             });
             outputTag = new Tag(outputType, 0, $"Local:{slot}:O");
             outputData = outputTag.Ref.Member("Data")!.Value;

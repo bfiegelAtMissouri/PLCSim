@@ -1,7 +1,10 @@
 #!/bin/bash
 # Publishes the desktop app for Windows, macOS, and Linux and zips each build into a folder, as the Release workflow
 # (.github/workflows/release.yml) does; it also runs on a computer with the .NET SDK. Each build is self-contained, so
-# the computer that runs it needs no .NET. The macOS builds are app bundles (PLCSim.app); they are not signed.
+# the computer that runs it needs no .NET. The macOS builds are app bundles (PLCSim.app) with an ad hoc signature over
+# the whole bundle: without one, macOS reports the downloaded app as damaged and offers no way to open it. The signing
+# uses codesign on a Mac and rcodesign (Apple Codesign, github.com/indygreg/apple-platform-rs) elsewhere. An ad hoc
+# signature does not identify a developer, so macOS still asks the user to allow the app once.
 #
 # Usage: make_release.sh <version, YYYY.MMDD.HHMM> <output folder>
 set -e
@@ -15,8 +18,25 @@ OUT="$(cd "$OUT" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# Signs an app bundle ad hoc, so that its signature covers Info.plist and every file in the bundle.
+sign_bundle() {
+  if command -v codesign > /dev/null; then
+    codesign --force --deep --sign - "$1"
+  elif command -v rcodesign > /dev/null; then
+    rcodesign sign "$1"
+  else
+    echo "make_release.sh: neither codesign nor rcodesign is installed; the macOS builds must be signed" >&2
+    exit 1
+  fi
+}
+
 for rid in win-x64 osx-arm64 osx-x64 linux-x64; do
-  dotnet publish "$ROOT/src/PLCSim.Desktop" -c Release -r "$rid" --self-contained true \
+  # A macOS build is published as a single file, so that the bundle's Contents/MacOS holds only Mach-O files (the app
+  # and the native libraries), whose signatures are inside the files. codesign keeps the signature of any other file
+  # there in extended attributes, which a zip loses, and macOS then reports the app as damaged.
+  single=false
+  case "$rid" in osx-*) single=true ;; esac
+  dotnet publish "$ROOT/src/PLCSim.Desktop" -c Release -r "$rid" --self-contained true -p:PublishSingleFile="$single" \
     -p:Version="$VERSION" -p:InformationalVersion="$INFO" -o "$WORK/$rid/PLCSim" -v quiet -nologo
   case "$rid" in
     osx-*)
@@ -41,6 +61,7 @@ for rid in win-x64 osx-arm64 osx-x64 linux-x64; do
 </plist>
 PLIST
       chmod +x "$app/Contents/MacOS/PLCSim"
+      sign_bundle "$app"
       (cd "$WORK/$rid" && zip -qry "$OUT/PLCSim-$VERSION-$rid.zip" PLCSim.app)
       ;;
     *)

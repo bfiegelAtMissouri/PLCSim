@@ -160,11 +160,28 @@ public class MathTests
     }
 
     [Fact]
-    public void LogarithmOfZeroSetsTheOverflowStatus()
+    public void LogarithmOfZeroStoresNegativeInfinityAndSetsTheOverflowStatus()
     {
         var c = Run("LN(0,R);", R);
+        Assert.True(float.IsNegativeInfinity(Real(c, "R")));
         Assert.True(c.Status.V);
         Assert.True(c.Status.MinorFault);
+    }
+
+    [Fact]
+    public void SineOfASourceBeyondTheTrigonometricLimitStoresInfinityAndSetsTheOverflowStatus()
+    {
+        var c = Run("SIN(300000.0,R);", R);
+        Assert.True(float.IsPositiveInfinity(Real(c, "R")));
+        Assert.True(c.Status.V);
+    }
+
+    [Fact]
+    public void MulOfIntegersIntoARealIsComputedAsReal()
+    {
+        var c = Run("MUL(100000,100000,R);", R);
+        Assert.Equal(1.0e10f, Real(c, "R"));
+        Assert.False(c.Status.V);
     }
 
     [Fact]
@@ -297,6 +314,17 @@ public class MathTests
         var c = Run("CPT(N,2147483647 + 1);", N);
         Assert.Equal(int.MinValue, Int(c, "N"));
         Assert.True(c.Status.V);
+    }
+
+    [Theory]
+    [InlineData("CMP(2>1&&3>1)OTE(B);")]
+    [InlineData("CMP(2>1 || 3>1)OTE(B);")]
+    [InlineData("CMP(2>1 ^^ 3>1)OTE(B);")]
+    [InlineData("CMP(!(2>1))OTE(B);")]
+    public void LogicalOperatorsAreRejectedWithStudio5000sMessage(string rung)
+    {
+        var errors = VerifyErrors(rung, ("B", AtomicType.Bool));
+        Assert.Contains(errors, e => e.Contains("Logical operators (!, &&, ||, ^^) are not supported.", StringComparison.Ordinal));
     }
 
     [Fact]

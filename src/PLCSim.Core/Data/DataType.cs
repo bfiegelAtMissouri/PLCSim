@@ -150,9 +150,9 @@ public sealed class StructType : DataType
     /// PID, used by the PID instruction (1756-RM018): .CTL, a DINT whose bits are the status and configuration bits
     /// (.EN 31, .CT 30, .CL 29, .PVT 28, .DOE 27, .SWM 26, .CA 25, .MO 24, .PE 23, .NDF 22, .NOBC 21, .NOZC 20, .INI 15,
     /// .SPOR 14, .OLL 13, .OLH 12, .EWD 11, .DVNA 10, .DVPA 9, .PVLA 8, .PVHA 7), then the REAL members, then .DATA, 17
-    /// REALs of working values. The byte layout after .CTL is PLCSim's, and so are the values a new PID tag starts with
-    /// (GAPS.md): the scaling ranges and output limits 0 to 100, a 1 second loop update time, and alarm limits that do
-    /// not trip in that range.
+    /// REALs of working values. The byte layout after .CTL is PLCSim's (GAPS.md). A new PID tag starts with every
+    /// member 0, including .UPD, as a tag made in Studio 5000 38 does on a lab 1769-L16ER; a PID with .UPD 0 does not
+    /// compute until the program sets it.
     /// </summary>
     public static readonly StructType Pid = new("PID", 4 + 4 * (PidReals.Length + PidDataLength),
         [
@@ -165,18 +165,7 @@ public sealed class StructType : DataType
             }.Select(b => new Member(b.Name, AtomicType.Bool, 0, b.Bit)),
             .. PidReals.Select((name, i) => new Member(name, AtomicType.Real, 4 + 4 * i)),
             .. Enumerable.Range(0, PidDataLength).Select(i => new Member($"DATA{i}", AtomicType.Real, PidDataOffset + 4 * i, Hidden: true)),
-        ],
-        place =>
-        {
-            foreach (var (name, value) in new (string, float)[]
-            {
-                ("MAXS", 100), ("MAXO", 100), ("UPD", 1), ("PVH", 100), ("DVP", 100), ("DVN", -100), ("MAXI", 100),
-                ("MAXCV", 100), ("MAXTIE", 100),
-            })
-            {
-                place.Member(name)!.Value.SetReal(value);
-            }
-        });
+        ]);
 
     /// <summary>The built-in types by name.</summary>
     public static DataType? Predefined(string name) => name.ToUpperInvariant() switch

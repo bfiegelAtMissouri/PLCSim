@@ -216,8 +216,10 @@ public static class Bcd
 /// <summary>
 /// TO_BCD (TOD before version 36) (Source, Dest): converts Source (0 to 99,999,999) to BCD. A negative Source is a
 /// minor fault (type 4, code 4) that clears Dest; a Source above 99,999,999 is the same minor fault and fills Dest with
-/// nines (16#9999_9999 in a DINT, 16#9999 in an INT, 16#99 in a SINT) (1756-RM018, TO_BCD). A SINT or INT source
-/// converts by zero-fill; arithmetic status flags are affected (1756-RM003, TOD).
+/// nines (16#9999_9999 in a DINT, 16#9999 in an INT, 16#99 in a SINT) (1756-RM018, TO_BCD). A Source with more
+/// digits than a SINT or INT Dest holds keeps the low digits and sets the overflow status: on a lab 1769-L16ER,
+/// TO_BCD(150,SintTag) stores 16#50 and sets S:V. A SINT or INT source converts by zero-fill; arithmetic status flags
+/// are affected (1756-RM003, TOD).
 /// </summary>
 public sealed class ToBcd : Instruction
 {
@@ -245,7 +247,13 @@ public sealed class ToBcd : Instruction
         }
         else
         {
-            context.StoreBits(element.Operands[1], Bcd.From(source));
+            long bcd = Bcd.From(source);
+            context.StoreBits(element.Operands[1], bcd);
+            int bits = 8 * context.Resolve(element.Operands[1]).Type.Size;
+            if (bits < 64 && bcd >> bits != 0)
+            {
+                context.Overflow($"{element.Operands[0].Text} ({source}) has more BCD digits than {element.Operands[1].Text} holds");
+            }
         }
         return true;
     }

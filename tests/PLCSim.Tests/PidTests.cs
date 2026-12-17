@@ -24,11 +24,26 @@ public class PidTests
         routine.Rungs.Add(Rung.Parse(rung));
         program.Routines.Add(routine);
         c.Programs.Add(program);
+        SetUp(c, "P");
         configure?.Invoke(c);
         Assert.Empty(c.Verify());
         Assert.Empty(c.GoToRun());
         At(c, "Go").SetBool(true);
         return c;
+    }
+
+    /// <summary>The setup a program gives a new PID tag, whose members all start at 0: scaling ranges and output
+    /// limits 0 to 100, a 1 second loop update time, and alarm limits that do not trip in that range.</summary>
+    private static void SetUp(Controller c, string pid)
+    {
+        foreach (var (member, value) in new (string, double)[]
+        {
+            ("MAXS", 100), ("MAXO", 100), ("UPD", 1), ("PVH", 100), ("DVP", 100), ("DVN", -100), ("MAXI", 100),
+            ("MAXCV", 100), ("MAXTIE", 100),
+        })
+        {
+            Set(c, $"{pid}.{member}", value);
+        }
     }
 
     private static DataRef At(Controller c, string operand) => Operand.Parse(operand).Resolve(null, c.Tags);
@@ -38,14 +53,23 @@ public class PidTests
     private static double Get(Controller c, string operand) => At(c, operand).GetReal();
 
     [Fact]
-    public void ANewPidTagStartsWithFullScaleRangesAndAOneSecondUpdate()
+    public void ANewPidTagStartsWithEveryMemberZero()
     {
-        var p = new Tag("P", StructType.Pid).Ref;
-        Assert.Equal(100, p.Member("MAXS")!.Value.GetReal());
-        Assert.Equal(100, p.Member("MAXCV")!.Value.GetReal());
-        Assert.Equal(100, p.Member("MAXO")!.Value.GetReal());
-        Assert.Equal(1, p.Member("UPD")!.Value.GetReal());
-        Assert.Equal(0, p.Member("SP")!.Value.GetReal());
+        var p = new Tag("P", StructType.Pid);
+        Assert.All(p.Data, b => Assert.Equal(0, b));
+    }
+
+    [Fact]
+    public void APidWithAZeroUpdateTimeComputesNothingButSetsTheTiebackRange()
+    {
+        var c = Make(c => Set(c, "P.UPD", 0));
+        Set(c, "P.MAXTIE", 0);
+        Set(c, "P.KP", 1);
+        Set(c, "P.SP", 50);
+        c.Scan();
+        Assert.Equal(0, Get(c, "P.OUT"));
+        Assert.Equal(4095, Get(c, "P.MAXTIE"));
+        Assert.True(c.Status.MinorFault);
     }
 
     [Fact]
@@ -251,6 +275,7 @@ public class PidTests
         routine.Rungs.Add(Rung.Parse("PID(P,40,0,Cv,0,0,0);"));
         program.Routines.Add(routine);
         c.Programs.Add(program);
+        SetUp(c, "P");
         At(c, "P.KP").SetReal(1);
         At(c, "P.SP").SetReal(50);
         At(c, "P.MAXCV").SetReal(10000);

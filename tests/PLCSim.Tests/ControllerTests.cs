@@ -426,7 +426,7 @@ public class ControllerTests
         var outputs = (DiscreteModule)c.Modules[0];
         c.GoToRun();
         inputs.FieldInputs[0] = true;
-        c.Advance(3_000);
+        c.Advance(45_000); // two 20 ms RPIs: the input arrives, then the output goes out
         Assert.True(outputs.FieldOutputs[5]);
         c.GoToProgram();
         Assert.False(outputs.FieldOutputs[5]);

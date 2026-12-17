@@ -429,8 +429,8 @@ public sealed class Controller
 
     private int rungsThisScan;
 
-    /// <summary>Runs a routine's rungs in order. After a rung with a true JMP, execution goes on at the rung that
-    /// starts with its label; after a rung with a true RET, the routine ends.</summary>
+    /// <summary>Runs a routine's rungs in order. A true JMP ends its rung at once and execution goes on at the rung
+    /// that starts with its label; after a rung with a true RET, the routine ends.</summary>
     private void RunRoutine(Program program, Routine routine)
     {
         Context.Routine = routine;
@@ -497,12 +497,18 @@ public sealed class Controller
     /// <summary>
     /// Runs elements in series. Every instruction executes, even after the rung condition goes false, so outputs
     /// on a false rung are written false and timers on a false rung reset. A branch gives each leg the condition
-    /// at the branch's start, runs the legs top to bottom, and passes on the OR of their outputs.
+    /// at the branch's start, runs the legs top to bottom, and passes on the OR of their outputs. A true JMP ends the
+    /// rung at once: the instructions after it, in its leg and the rest of the rung, do not run, as a lab 1769-L16ER
+    /// shows (GAPS.md).
     /// </summary>
     private bool RunSeries(IReadOnlyList<RungElement> elements, bool condition)
     {
         foreach (var element in elements)
         {
+            if (null != Context.PendingJump)
+            {
+                return condition;
+            }
             element.LastIn = condition;
             switch (element)
             {

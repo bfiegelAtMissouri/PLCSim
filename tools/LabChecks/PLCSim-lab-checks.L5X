@@ -260,10 +260,10 @@
 </Rung>
 <Rung Use="Target" Number="6" Type="N">
 <Comment>
-<![CDATA[T07: set up a P-only PID loop: KP 1, SP 50, PV 40, every span 0 to 100.]]>
+<![CDATA[T07: set up a P-only PID loop: KP 1, SP 50, PV 40, every span 0 to 100, update time 1 s.]]>
 </Comment>
 <Text>
-<![CDATA[MOVE(40.0,T07_PV)MOVE(50.0,T07_Pid.SP)MOVE(1.0,T07_Pid.KP)MOVE(0.0,T07_Pid.KI)MOVE(0.0,T07_Pid.KD)MOVE(0.0,T07_Pid.BIAS)MOVE(0.0,T07_Pid.MINS)MOVE(100.0,T07_Pid.MAXS)MOVE(0.0,T07_Pid.MINI)MOVE(100.0,T07_Pid.MAXI)MOVE(0.0,T07_Pid.MINCV)MOVE(100.0,T07_Pid.MAXCV)MOVE(0.0,T07_Pid.MINO)MOVE(100.0,T07_Pid.MAXO);]]>
+<![CDATA[MOVE(40.0,T07_PV)MOVE(1.0,T07_Pid.UPD)MOVE(50.0,T07_Pid.SP)MOVE(1.0,T07_Pid.KP)MOVE(0.0,T07_Pid.KI)MOVE(0.0,T07_Pid.KD)MOVE(0.0,T07_Pid.BIAS)MOVE(0.0,T07_Pid.MINS)MOVE(100.0,T07_Pid.MAXS)MOVE(0.0,T07_Pid.MINI)MOVE(100.0,T07_Pid.MAXI)MOVE(0.0,T07_Pid.MINCV)MOVE(100.0,T07_Pid.MAXCV)MOVE(0.0,T07_Pid.MINO)MOVE(100.0,T07_Pid.MAXO);]]>
 </Text>
 </Rung>
 <Rung Use="Target" Number="7" Type="N">

@@ -57,7 +57,7 @@ is not yet simulated or not yet checked.
 - Projects open and save as L5X files (Studio 5000's XML export), including alias tags. A project exported from the
   lab opens even when it holds things PLCSim cannot run yet (other routine languages, user-defined types, periodic
   tasks); what was left out is listed when the file opens.
-- The lab station, drawn below the ladder: the frame's panels (a DC relay with jacks, a pushbutton stand, the operator
+- The lab station, drawn below the ladder: the frame's panels (a DC relay with jacks, an indicator on a stand, the operator
   panel, the motor, the analog panel, and the controller bay with the controller's status and I/O LEDs) and the desk
   modules (a box of selector switches, pushbuttons, and lights, two LabVolt 3201-00 Push Buttons and Lights modules, and
   a LabVolt 3205-00). Press pushbuttons with the mouse, click selector and toggle switches, and turn knobs with the
