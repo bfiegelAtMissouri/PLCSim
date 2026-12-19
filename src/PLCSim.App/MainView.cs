@@ -52,18 +52,18 @@ public sealed class MainView : UserControl
     private readonly TextBlock statusText = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock rungPosition = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
     private readonly TextBlock messageText = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Firebrick, Margin = new Thickness(0, 4, 0, 0) };
-    private readonly TextBox rungTextBox = new() { FontFamily = new FontFamily("Consolas, Menlo, monospace"), Watermark = "Rung text, for example XIC(Start)OTE(Motor);" };
-    private readonly TextBox commentBox = new() { Watermark = "Rung comment" };
+    private readonly TextBox rungTextBox = new() { FontFamily = new FontFamily("Consolas, Menlo, monospace"), PlaceholderText = "Rung text, for example XIC(Start)OTE(Motor);" };
+    private readonly TextBox commentBox = new() { PlaceholderText = "Rung comment" };
     private readonly ListBox tagList = new() { FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 12 };
     private readonly TextBlock tagHeader = new() { FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
-    private readonly TextBox newTagName = new() { Watermark = "New tag name", MinWidth = 200 };
+    private readonly TextBox newTagName = new() { PlaceholderText = "New tag name", MinWidth = 200 };
     private readonly ComboBox newTagType = new() { ItemsSource = OperandEditor.TypeNames, SelectedIndex = 0, MinWidth = 100 };
-    private readonly TextBox newTagLength = new() { Watermark = "elements", Width = 80 };
-    private readonly TextBox newAliasFor = new() { Watermark = "Alias for (optional)", MinWidth = 180 };
+    private readonly TextBox newTagLength = new() { PlaceholderText = "elements", Width = 80 };
+    private readonly TextBox newAliasFor = new() { PlaceholderText = "Alias for (optional)", MinWidth = 180 };
     private readonly TextBlock selectedTagText = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBox tagDescription = new() { Watermark = "Description", MinWidth = 300 };
-    private readonly TextBox tagMember = new() { Watermark = "Member or element, such as .SP or [2]", MinWidth = 240 };
-    private readonly TextBox tagValue = new() { Watermark = "Value", Width = 120 };
+    private readonly TextBox tagDescription = new() { PlaceholderText = "Description", MinWidth = 300 };
+    private readonly TextBox tagMember = new() { PlaceholderText = "Member or element, such as .SP or [2]", MinWidth = 240 };
+    private readonly TextBox tagValue = new() { PlaceholderText = "Value", Width = 120 };
     private readonly Control tagEditor;
     private bool refreshingTags;
     private string? shownTagName;
@@ -747,6 +747,10 @@ public sealed class MainView : UserControl
             refreshingTags = true;
             tagList.ItemsSource = lines;
             tagList.SelectedIndex = null == selected ? -1 : lines.FindIndex(1, line => line.Split(' ', 2)[0] == selected);
+            if (tagList.SelectedIndex > 0)
+            {
+                tagList.ScrollIntoView(tagList.SelectedIndex);
+            }
             refreshingTags = false;
             ShowTagValue();
         }

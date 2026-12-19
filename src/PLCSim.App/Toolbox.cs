@@ -81,7 +81,7 @@ public sealed class Toolbox : UserControl
     private static readonly IBrush HoverFill = new SolidColorBrush(Color.FromRgb(0xC8, 0xD6, 0xEA));
     private static readonly IBrush IconBrush = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x88));
 
-    private readonly TextBox search = new() { Watermark = "Search", Margin = new Thickness(4) };
+    private readonly TextBox search = new() { PlaceholderText = "Search", Margin = new Thickness(4) };
     private readonly List<(StackPanel Items, TextBlock Arrow, Border Header, List<(Control Row, string Key, string Name)> Rows)> groups = [];
     private readonly HashSet<string> collapsed = [];
 

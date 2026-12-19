@@ -10,7 +10,7 @@ that names the university, the department, a course, or a person other than the 
 
 ## What PLCSim is
 
-A C# (.NET 10, Avalonia 11.3) simulator of an Allen-Bradley CompactLogix 1769-L16ER-BB1B controller and the lab
+A C# (.NET 10, Avalonia 12.2) simulator of an Allen-Bradley CompactLogix 1769-L16ER-BB1B controller and the lab
 trainer station wired to it, so students can write, run, and test ladder logic between lab sessions. It replaces
 Rockwell's paid emulation software, and students cannot install Studio 5000 on their own computers (licensing), so
 PLCSim's own editor is their only editor: it must be complete, not a viewer.

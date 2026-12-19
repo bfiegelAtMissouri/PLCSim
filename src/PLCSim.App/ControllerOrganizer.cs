@@ -92,13 +92,27 @@ public sealed class ControllerOrganizer : UserControl
         building = false;
     }
 
-    private static TreeViewItem Node(string header, Action? open = null) => new()
+    private static TreeViewItem Node(string header, Action? open = null)
     {
-        Header = header,
-        IsExpanded = true,
-        Tag = open,
-        Foreground = null == open ? Brushes.Black : new SolidColorBrush(Color.FromRgb(0x10, 0x30, 0x70)),
-        Padding = new Thickness(0),
-        MinHeight = 22,
-    };
+        var node = new TreeViewItem
+        {
+            Header = header,
+            IsExpanded = true,
+            Tag = open,
+            Foreground = null == open ? Brushes.Black : new SolidColorBrush(Color.FromRgb(0x10, 0x30, 0x70)),
+            Padding = new Thickness(0),
+            MinHeight = 22,
+        };
+        // Avalonia 12's Fluent theme puts 12 pixels on each side of the expand chevron, which pushes deep nodes out of
+        // the pane; a narrow margin keeps the tree as compact as Studio 5000's. The template reads the margin as a
+        // static resource, so it is set on the template part itself.
+        node.TemplateApplied += (_, e) =>
+        {
+            if (e.NameScope.Find<Panel>("PART_ExpandCollapseChevronContainer") is { } chevron)
+            {
+                chevron.Margin = new Thickness(2, 0, 4, 0);
+            }
+        };
+        return node;
+    }
 }

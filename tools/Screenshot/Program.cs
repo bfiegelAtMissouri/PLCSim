@@ -76,7 +76,7 @@ Save("4-tags.png");
 
 // Back to the routine, with the toolbox searched for timers.
 window.GetVisualDescendants().OfType<TreeViewItem>().First(item => "MainRoutine (main)" == item.Header as string).IsSelected = true;
-var search = window.GetVisualDescendants().OfType<TextBox>().First(box => "Search" == box.Watermark);
+var search = window.GetVisualDescendants().OfType<TextBox>().First(box => "Search" == box.PlaceholderText);
 search.Text = "tim";
 Pump(300);
 Save("5-toolbox-search.png");
@@ -92,7 +92,7 @@ Save("6-end.png");
 
 // A compare and a compute instruction with expressions, added from the rung text editor in Program mode.
 Click("Program");
-var rungText = window.GetVisualDescendants().OfType<TextBox>().First(box => (box.Watermark ?? "").StartsWith("Rung text", StringComparison.Ordinal));
+var rungText = window.GetVisualDescendants().OfType<TextBox>().First(box => (box.PlaceholderText ?? "").StartsWith("Rung text", StringComparison.Ordinal));
 rungText.Text = "CMP(Parts.ACC * 2 >= 4)MEQ(Parts.ACC,16#0F,3)CPT(RunTimer.PRE,Parts.ACC * 1000 + 500);";
 Click("Insert as new rung");
 Click("Run");
@@ -180,10 +180,10 @@ Pump(300);
 var tagRows = window.GetVisualDescendants().OfType<ListBox>().First(list => list.ItemsSource is List<string>);
 tagRows.SelectedIndex = ((List<string>)tagRows.ItemsSource!).FindIndex(line => line.StartsWith("Loop ", StringComparison.Ordinal));
 Pump(200);
-window.GetVisualDescendants().OfType<TextBox>().First(box => (box.Watermark ?? "").StartsWith("Member", StringComparison.Ordinal)).Text = ".SP";
-window.GetVisualDescendants().OfType<TextBox>().First(box => "Value" == box.Watermark).Text = "40";
+window.GetVisualDescendants().OfType<TextBox>().First(box => (box.PlaceholderText ?? "").StartsWith("Member", StringComparison.Ordinal)).Text = ".SP";
+window.GetVisualDescendants().OfType<TextBox>().First(box => "Value" == box.PlaceholderText).Text = "40";
 Click("Set value");
-window.GetVisualDescendants().OfType<TextBox>().First(box => "Description" == box.Watermark).Text = "Tank level loop";
+window.GetVisualDescendants().OfType<TextBox>().First(box => "Description" == box.PlaceholderText).Text = "Tank level loop";
 Click("Set description");
 Pump(300);
 Save("13-tag-editing.png");
