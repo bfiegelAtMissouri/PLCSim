@@ -9,6 +9,7 @@
     <RootNamespace>PLCSim.Desktop</RootNamespace>
     <AssemblyName>PLCSim</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>PLCSim.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

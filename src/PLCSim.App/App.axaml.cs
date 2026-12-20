@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform;
 using Avalonia.Threading;
 
 namespace PLCSim.App;
@@ -29,6 +30,7 @@ public partial class App : Application
                 desktop.MainWindow = new Window
                 {
                     Title = $"PLCSim {MainView.Version}",
+                    Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://PLCSim.App/Assets/PLCSim.png"))),
                     Width = 1440,
                     Height = 940,
                     Content = view,
