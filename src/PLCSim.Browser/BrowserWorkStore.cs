@@ -12,6 +12,7 @@ internal sealed partial class BrowserWorkStore : IWorkStore
 {
     private const string ProjectKey = "PLCSim.project";
     private const string FileNameKey = "PLCSim.fileName";
+    private const string PendingCrashKey = "PLCSim.pendingCrash";
 
     public (string L5x, string FileName)? Load()
     {
@@ -20,6 +21,18 @@ internal sealed partial class BrowserWorkStore : IWorkStore
     }
 
     public bool Save(string l5x, string fileName) => Set(ProjectKey, l5x) && Set(FileNameKey, fileName);
+
+    public void KeepPendingCrash(string report) => Set(PendingCrashKey, report);
+
+    public string? TakePendingCrash()
+    {
+        string? report = Get(PendingCrashKey);
+        if (!string.IsNullOrEmpty(report))
+        {
+            Set(PendingCrashKey, "");
+        }
+        return string.IsNullOrEmpty(report) ? null : report;
+    }
 
     [JSImport("storage.get", "main.js")]
     private static partial string? Get(string key);

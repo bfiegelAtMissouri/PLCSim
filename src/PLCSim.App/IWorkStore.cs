@@ -16,6 +16,14 @@ public interface IWorkStore
     /// <summary>Keeps the project. Returns false when the store refused it (for example, when it is full or the
     /// browser blocks storage).</summary>
     bool Save(string l5x, string fileName);
+
+    /// <summary>Keeps the report of a crash that ends the app, so the next visit can show it.</summary>
+    void KeepPendingCrash(string report)
+    {
+    }
+
+    /// <summary>The report kept by <see cref="KeepPendingCrash"/>, removed from the store; null when there is none.</summary>
+    string? TakePendingCrash() => null;
 }
 
 /// <summary>The host's work store. It is kept apart from the view's classes so the host can set it before Avalonia

@@ -13,10 +13,12 @@ using Avalonia.VisualTree;
 // program running with DI 2 pressed (the motor circuit sealed in), the controller tags tab, a toolbox search, the end of
 // the routine, a rung with CMP, MEQ, and CPT, the task properties, JMP, LBL, and JSR, copy and paste, and the bit
 // shift, sequencer, and masked move boxes with the analog panel's meter following its knob, the PID and FIFO boxes,
-// the tag editor setting a PID setpoint, several rungs selected, and a rung and an instruction being dragged. Add steps
-// here to check new UI.
+// the tag editor setting a PID setpoint, several rungs selected, a rung and an instruction being dragged, and the panel
+// a crash report opens. Add steps here to check new UI.
 string folder = args.Length > 0 ? args[0] : "screenshots";
 Directory.CreateDirectory(folder);
+// Crash reports from the harness go beside the pictures, not to the user's log folder.
+PLCSim.App.CrashLog.Folder = Path.Combine(Path.GetFullPath(folder), "logs");
 AppBuilder.Configure<PLCSim.App.App>().UseSkia().WithInterFont()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
     .SetupWithoutStarting();
@@ -229,3 +231,9 @@ Pump(100);
 Console.WriteLine("rung 0 after instruction drag:  " + ladder.Routine!.Rungs[0].Text);
 Click("Undo");
 Console.WriteLine("rung 0 after Undo:              " + ladder.Routine!.Rungs[0].Text);
+
+// A crash report: the panel that offers to send it.
+PLCSim.App.CrashLog.Note("screenshot harness: raise a test crash");
+PLCSim.App.CrashLog.Report(new InvalidOperationException("A test crash from the screenshot harness"), "the screenshot harness");
+Pump(300);
+Save("17-crash-report.png");

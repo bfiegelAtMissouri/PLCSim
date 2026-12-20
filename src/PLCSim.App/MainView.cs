@@ -80,6 +80,7 @@ public sealed class MainView : UserControl
     private Document? activeDocument;
     private readonly Border overlay = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x60, 0, 0, 0)) };
     private readonly Button openLogFolder = new() { Content = "Open log folder", IsVisible = false };
+    private readonly Button reportProblem = new() { Content = "Report a problem", IsVisible = false };
     private readonly TextBlock overlayTitle = new() { FontSize = 18, FontWeight = FontWeight.SemiBold };
     private readonly SelectableTextBlock overlayText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Border taskOverlay = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x60, 0, 0, 0)) };
@@ -309,7 +310,8 @@ public sealed class MainView : UserControl
         var close = new Button { Content = "Close", HorizontalAlignment = HorizontalAlignment.Right, IsDefault = true };
         close.Click += (_, _) => overlay.IsVisible = false;
         openLogFolder.Click += (_, _) => CrashLog.OpenFolder();
-        var overlayButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { openLogFolder, close } };
+        reportProblem.Click += async (_, _) => await CrashReportPanel.ReportProblemAsync(this);
+        var overlayButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { reportProblem, openLogFolder, close } };
         overlay.Child = new Border
         {
             Background = Brushes.White,
@@ -333,6 +335,17 @@ public sealed class MainView : UserControl
         Content = new Panel { Children = { root, overlay, taskOverlay } };
 
         CrashLog.ProjectL5x = () => L5xFile.Save(controller);
+        // A crash report shows in a panel that offers to send it; a crash that ended the last run shows once the
+        // window is open.
+        AttachedToVisualTree += (_, _) =>
+        {
+            CrashLog.Reported += OnCrashReported;
+            if (CrashLog.TakePreviousCrash() is { } previous)
+            {
+                Dispatcher.UIThread.Post(() => CrashReportPanel.Show(this, previous, previousRun: true));
+            }
+        };
+        DetachedFromVisualTree += (_, _) => CrashLog.Reported -= OnCrashReported;
         Show(controller, fileName);
         // The example as it opens is not kept: only a change to it, or another project, is the student's work.
         keptL5x = fileName + "\n" + L5xFile.Save(controller);
@@ -564,15 +577,16 @@ public sealed class MainView : UserControl
             + "the time a real scan takes has not been measured yet.";
     }
 
-    private void ShowOverlay(string title, string text)
+    private void ShowOverlay(string title, string text, bool about = false)
     {
-        openLogFolder.IsVisible = false;
+        reportProblem.IsVisible = about;
+        openLogFolder.IsVisible = about && null != CrashLog.Folder;
         overlayTitle.Text = title;
         overlayText.Text = text;
         overlay.IsVisible = true;
     }
 
-    private void ShowAbout() => ShowOverlay($"PLCSim {Version}",
+    private void ShowAbout() => ShowOverlay($"PLCSim {CrashLog.Build}",
         "A simulator of the lab's Allen-Bradley CompactLogix controller (1769-L16ER-BB1B) and its trainer station, for "
         + "writing and testing ladder logic without the controller or Rockwell's software.\n\n"
         + "This is an early build for feedback. To try it:\n"
@@ -585,9 +599,11 @@ public sealed class MainView : UserControl
         + "listed when the file opens.\n\n"
         + "Some of the station's wiring is a placeholder until it is traced at a lab station, and only part of the "
         + "instruction set is simulated. GAPS.md in the repository lists what is not simulated yet.\n\n"
+        + "To report a problem or suggest a change, click Report a problem: it opens a new issue on GitHub with this "
+        + "build's version filled in.\n\n"
         + "PLCSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic). MIT License. "
         + "Allen-Bradley, CompactLogix, Logix, and Studio 5000 are trademarks of Rockwell Automation, Inc.; PLCSim is not "
-        + "affiliated with or endorsed by Rockwell Automation.");
+        + "affiliated with or endorsed by Rockwell Automation.", about: true);
 
     /// <summary>Reports an unexpected error instead of closing the app: writes a crash report (with a recovery copy of
     /// the project on the desktop) and puts the controller in Program mode, so a failing scan does not repeat the error
@@ -602,19 +618,23 @@ public sealed class MainView : UserControl
         {
             // Reporting must not fail.
         }
-        var (report, path, mayContinue) = CrashLog.Report(exception, where);
-        string kept = null == path
-            ? "This browser keeps your project; saving it with Save L5X is still a good idea."
-            : $"A crash report and a copy of your project were saved in {CrashLog.Folder} ({Path.GetFileName(path)}).";
-        string next = mayContinue
-            ? "Your project is still open."
-            : "The same error keeps repeating, so the simulation has stopped. Save your project and restart PLCSim.";
-        ShowOverlay("Something went wrong",
-            $"PLCSim hit an unexpected error {where}, and the controller was put in Program mode. {next} {kept}\n\n"
-            + "Please send this text (or the crash report) with a description of what you were doing:\n\n" + report);
-        openLogFolder.IsVisible = null != path;
-        return mayContinue;
+        return CrashLog.Report(exception, where).MayContinue;
     }
+
+    /// <summary>Shows a crash report (from this thread or any other) in a panel that offers to send it, with the
+    /// controller in Program mode.</summary>
+    private void OnCrashReported(CrashReport report, bool mayContinue) => Dispatcher.UIThread.Post(() =>
+    {
+        try
+        {
+            controller.GoToProgram();
+        }
+        catch (Exception)
+        {
+            // Showing the report matters more.
+        }
+        CrashReportPanel.Show(this, report, previousRun: false, mayContinue);
+    });
 
     /// <summary>Runs the controller for the real time since the last tick (at most 100 ms, so a pause does not
     /// make it race), then updates the display.</summary>

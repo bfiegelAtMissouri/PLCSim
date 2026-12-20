@@ -15,9 +15,10 @@ internal static class Program
 {
     private static Task Main(string[] args)
     {
+        // The store first: CrashLog.Start reads the report of a crash that ended the last visit from it.
+        PLCSim.App.WorkKeeping.Store = new BrowserWorkStore();
         PLCSim.App.CrashLog.Start();
         PLCSim.App.CrashLog.Note("start, browser");
-        PLCSim.App.WorkKeeping.Store = new BrowserWorkStore();
         return AppBuilder.Configure<PLCSim.App.App>()
             .WithInterFont()
             .With(new FontManagerOptions { DefaultFamilyName = "avares://Avalonia.Fonts.Inter/Assets#Inter" })

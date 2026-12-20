@@ -240,6 +240,11 @@ are not yet confirmed and need a measurement:
   LFU .EU, .DN, and .EM. Compare with Studio 5000's boxes.
 - JSR, SBR, and RET parameters are added and removed in the rung text; the instruction box shows them but cannot add
   one. The box shows the input count as a row; compare with Studio 5000's JSR box, which may not show it.
+- Crash reports: whether the browser version's report of a crash that ends the app reaches the browser's storage
+  before .NET stops has not been tried (the handler stores it as the crash is reported). Raising an exception on a
+  background thread in the browser version, reloading, and seeing the report would settle it. Report on GitHub and
+  Report a problem have not been tried on Windows, a Mac, or in a browser; each must open GitHub's new-issue page with
+  the report or the build filled in.
 - The browser version has been run in Chrome only (load the example, Run, press a pushbutton). Try it in Safari,
   Firefox, and Edge, including Open L5X and Save L5X, which use the browser's file dialogs.
 

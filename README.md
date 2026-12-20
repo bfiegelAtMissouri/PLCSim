@@ -70,10 +70,15 @@ is not yet simulated or not yet checked.
   the analog modules' slots and tag member names, are placeholders (GAPS.md).
 - The browser version keeps the open project in the browser's storage as it changes, and opens it again on the next
   visit, so a reload or a closed tab does not lose work. Save L5X still makes a file to take to Studio 5000.
-- An unexpected error does not close PLCSim: the controller goes to Program mode and a report of the error and the last
-  actions is shown. The desktop version also writes a session log, the crash report, and a copy of the open project (an
-  L5X) to PLCSim/logs in the user's local application data folder (on Windows, %LOCALAPPDATA%\PLCSim\logs; on a Mac,
-  ~/Library/Application Support/PLCSim/logs; on Linux, ~/.local/share/PLCSim/logs), keeping the newest 20 of each.
+- An unexpected error does not close PLCSim: the controller goes to Program mode and a panel shows a report with the
+  build and the commit it was built from, the platform, the error with its source file and line (release builds embed
+  their debug information), and the last actions, with the user's home folder written as ~. The panel offers Report on
+  GitHub (copies the report and opens a new issue with it), Copy report, and Open log folder. A crash that ends the
+  app is shown the next time it starts; the browser version keeps that report in the browser's storage for the next
+  visit. About has Report a problem, which opens a new issue with the build filled in. The desktop version also writes
+  a session log, the crash report, and a copy of the open project (an L5X) to PLCSim/logs in the user's local
+  application data folder (on Windows, %LOCALAPPDATA%\PLCSim\logs; on a Mac, ~/Library/Application Support/PLCSim/logs;
+  on Linux, ~/.local/share/PLCSim/logs), keeping the newest 20 of each.
 
 ## Layout
 
