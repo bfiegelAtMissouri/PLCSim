@@ -160,9 +160,66 @@ public class StationTests
         Run(controller, station, 250_000);
         Assert.Equal(5000, Tag(controller, "Local:2:I.Ch0Data"));
         Assert.Equal(0, Tag(controller, "Local:2:I.Ch0Status"));
-        panel.On = false;
-        Run(controller, station, 250_000);
-        Assert.Equal(0, Tag(controller, "Local:2:I.Ch0Data"));
+    }
+
+    [Fact]
+    public void TheRockerTurnsOffTheSupplyAndTheControllerAndTheControllerRunsAgainWhenPowerReturns()
+    {
+        var (controller, station) = Make("OTE(Local:1:O.Data.0)ADD(Count,1,Count);", "XIC(S:FS)ADD(Starts,1,Starts);");
+        controller.Tags.Add(new Core.Data.Tag("Count", Core.Data.AtomicType.Dint));
+        controller.Tags.Add(new Core.Data.Tag("Starts", Core.Data.AtomicType.Dint));
+        var rocker = (AnalogPanel)station.Part("ANALOG");
+        var light = (Light)station.Part("DO0");
+        Assert.Empty(controller.GoToRun());
+        Run(controller, station, 45_000);
+        Assert.True(light.Lit);
+
+        rocker.On = false;
+        station.Solve();
+        Assert.False(controller.IsPowered);
+        Assert.False(light.Lit);
+        Assert.NotEmpty(controller.GoToRun());
+        long count = Tag(controller, "Count");
+        Run(controller, station, 100_000);
+        Assert.Equal(count, Tag(controller, "Count"));
+
+        rocker.On = true;
+        Run(controller, station, 45_000);
+        Assert.Equal(ControllerMode.Run, controller.Mode);
+        Assert.True(light.Lit);
+        Assert.True(Tag(controller, "Count") > count);
+        Assert.Equal(2, Tag(controller, "Starts"));
+    }
+
+    [Fact]
+    public void AControllerInProgramModeComesBackInProgramMode()
+    {
+        var (controller, station) = Make("NOP();");
+        var rocker = (AnalogPanel)station.Part("ANALOG");
+        rocker.On = false;
+        station.Solve();
+        rocker.On = true;
+        station.Solve();
+        Assert.True(controller.IsPowered);
+        Assert.Equal(ControllerMode.Program, controller.Mode);
+    }
+
+    [Fact]
+    public void PatchLeadsAreSavedWithTheProject()
+    {
+        var (controller, station) = Make("NOP();");
+        var box = station.Part("TB");
+        station.Patch(box.Terminal("24V"), station.Part("LV1_L1").Terminal("+"));
+        station.Patch(station.Part("LV1_L1").Terminal("-"), box.Terminal("0V"));
+        string l5x = Core.L5X.L5xFile.Save(controller, station);
+
+        var reopened = LabStation.Create(Core.L5X.L5xFile.Load(l5x));
+        Assert.All(Core.L5X.L5xFile.LoadPatchLeads(l5x), lead => Assert.True(reopened.TryPatch(lead.From, lead.To)));
+        Assert.Equal(station.PatchLeads, reopened.PatchLeads);
+        reopened.Solve();
+        Assert.True(((Light)reopened.Part("LV1_L1")).Lit);
+        Assert.False(reopened.TryPatch("TB.24V", "NOPE.1"));
+        Assert.DoesNotContain("PLCSim-lead", Core.L5X.L5xFile.Save(controller));
     }
 
     [Fact]

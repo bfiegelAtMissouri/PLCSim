@@ -31,6 +31,15 @@ public sealed class Program(string name)
     /// <summary>Whether a task runs the program. A program that no task schedules is kept but does not run.</summary>
     public bool Scheduled { get; set; } = true;
 
+    /// <summary>Set by an SSV of the program's DisableFlag: the task skips the program while it is on.</summary>
+    public bool Disabled { get; internal set; }
+
+    /// <summary>The time the program's last run took, in microseconds.</summary>
+    public long LastScanMicroseconds { get; internal set; }
+
+    /// <summary>The longest run of the program, in microseconds.</summary>
+    public long MaxScanMicroseconds { get; internal set; }
+
     public Routine? MainRoutine =>
         Routines.FirstOrDefault(routine => string.Equals(routine.Name, MainRoutineName, StringComparison.OrdinalIgnoreCase));
 }
@@ -102,6 +111,11 @@ public sealed class Controller
 
     public ControllerMode Mode { get; private set; } = ControllerMode.Program;
 
+    /// <summary>False while the controller has no power: it does not scan, and its outputs are off.</summary>
+    public bool IsPowered { get; private set; } = true;
+
+    private bool runAtPowerUp;
+
     /// <summary>The major fault that stopped the controller, if any.</summary>
     public Fault? MajorFault { get; private set; }
 
@@ -109,6 +123,49 @@ public sealed class Controller
 
     /// <summary>The clock, in microseconds since power-up.</summary>
     public long Now { get; private set; }
+
+    /// <summary>The continuous task's name.</summary>
+    public string TaskName { get; set; } = "MainTask";
+
+    /// <summary>The clock, in microseconds, when the last scan started.</summary>
+    internal long ScanStart { get; private set; }
+
+    /// <summary>What the wall clock is ahead of <see cref="Now"/>, in microseconds: the WallClockTime object's
+    /// CSTOffset.</summary>
+    internal long WallClockOffset { get; set; }
+
+    /// <summary>The wall clock: microseconds since 1 January 1970, in Coordinated Universal Time.</summary>
+    public long WallClock { get => WallClockOffset + Now; internal set => WallClockOffset = value - Now; }
+
+    /// <summary>The local time zone's difference from Coordinated Universal Time, without daylight saving time.</summary>
+    public int TimeZoneMinutes { get; set; }
+
+    internal byte ApplyDst { get; set; }
+
+    internal short DstAdjustmentMinutes { get; set; }
+
+    /// <summary>What local time is ahead of the wall clock, in microseconds.</summary>
+    internal long LocalOffset => (TimeZoneMinutes + (0 != ApplyDst ? DstAdjustmentMinutes : 0)) * 60_000_000L;
+
+    /// <summary>Sets the wall clock and the time zone from a computer's, as Set Date, Time, and Zone from Workstation
+    /// does in Studio 5000's Controller Properties.</summary>
+    public void SetClock(DateTimeOffset now, TimeZoneInfo zone)
+    {
+        WallClock = (now - DateTimeOffset.UnixEpoch).Ticks / TimeSpan.TicksPerMicrosecond;
+        TimeZoneMinutes = (int)zone.BaseUtcOffset.TotalMinutes;
+        var adjustment = zone.GetUtcOffset(now) - zone.BaseUtcOffset;
+        ApplyDst = adjustment > TimeSpan.Zero ? (byte)1 : (byte)0;
+        DstAdjustmentMinutes = (short)adjustment.TotalMinutes;
+    }
+
+    /// <summary>The FaultLog object's counts of faults, and bits for their types (bit 4 for type 4).</summary>
+    internal int MajorEvents { get; set; }
+
+    internal int MajorFaultBits { get; set; }
+
+    internal int MinorEvents { get; set; }
+
+    internal int MinorFaultBits { get; set; }
 
     /// <summary>The time one scan of the continuous task takes (see GAPS.md: not yet measured on a controller).</summary>
     public long ScanMicroseconds { get; set; } = 1000;
@@ -118,10 +175,10 @@ public sealed class Controller
 
     /// <summary>The time the last scan of the continuous task took, in microseconds, as Studio 5000 shows it in the
     /// task's properties (Monitor tab). PLCSim takes every scan to last <see cref="ScanMicroseconds"/>.</summary>
-    public long LastScanMicroseconds { get; private set; }
+    public long LastScanMicroseconds { get; internal set; }
 
     /// <summary>The longest scan since power-up or the last <see cref="ResetMaxScanTime"/>, in microseconds.</summary>
-    public long MaxScanMicroseconds { get; private set; }
+    public long MaxScanMicroseconds { get; internal set; }
 
     /// <summary>Clears the maximum scan time, as the Reset button in Studio 5000's task properties does.</summary>
     public void ResetMaxScanTime() => MaxScanMicroseconds = 0;
@@ -144,6 +201,8 @@ public sealed class Controller
     internal void AddMinorFault(Fault fault)
     {
         minorFaults.Add(fault);
+        ++MinorEvents;
+        MinorFaultBits |= 1 << fault.Type;
         if (minorFaults.Count > 100)
         {
             minorFaults.RemoveAt(0);
@@ -176,7 +235,7 @@ public sealed class Controller
                     string where = $"{program.Name}/{routine.Name} rung {i}";
                     foreach (var element in routine.Rungs[i].Instructions)
                     {
-                        string? error = Verifier.Check(element, program, Tags);
+                        string? error = Verifier.Check(element, program, this);
                         if (null != error)
                         {
                             errors.Add($"{where}: {error}");
@@ -191,18 +250,21 @@ public sealed class Controller
     }
 
     /// <summary>The verification errors of one rung (empty when it verifies), as Studio 5000 marks rungs with errors.</summary>
-    public List<string> VerifyRung(Program program, Rung rung)
+    /// <param name="program">The program the rung is in.</param>
+    /// <param name="rung">The rung.</param>
+    /// <param name="pending">The routine that has the rung when it is a pending edit, not yet in the program.</param>
+    public List<string> VerifyRung(Program program, Rung rung, Routine? pending = null)
     {
         var errors = new List<string>();
         foreach (var element in rung.Instructions)
         {
-            string? error = Verifier.Check(element, program, Tags);
+            string? error = Verifier.Check(element, program, this);
             if (null != error)
             {
                 errors.Add(error);
             }
         }
-        var routine = program.Routines.FirstOrDefault(r => r.Rungs.Contains(rung));
+        var routine = pending ?? program.Routines.FirstOrDefault(r => r.Rungs.Contains(rung));
         if (null != routine)
         {
             errors.AddRange(Verifier.CheckPlacement(routine, routine.Rungs.IndexOf(rung)));
@@ -229,6 +291,10 @@ public sealed class Controller
         if (ControllerMode.Run == Mode)
         {
             return [];
+        }
+        if (!IsPowered)
+        {
+            return ["The controller has no power: turn on the station's On/Off rocker switch."];
         }
         var errors = Verify();
         if (errors.Count > 0)
@@ -270,6 +336,8 @@ public sealed class Controller
     public void ClearFaults()
     {
         MajorFault = null;
+        MajorFaultBits = 0;
+        MinorFaultBits = 0;
         minorFaults.Clear();
         Status.MinorFault = false;
         if (ControllerMode.Faulted == Mode)
@@ -282,6 +350,8 @@ public sealed class Controller
     private void Fault(Fault fault)
     {
         MajorFault = fault;
+        ++MajorEvents;
+        MajorFaultBits |= 1 << fault.Type;
         Mode = ControllerMode.Faulted;
         SetOutputsForMode();
         Changed?.Invoke();
@@ -315,6 +385,7 @@ public sealed class Controller
         {
             Context.Prescanning = false;
             Context.PrescanStack.Clear();
+            Context.Prescanned.Clear();
         }
     }
 
@@ -327,6 +398,7 @@ public sealed class Controller
             return;
         }
         Context.PrescanStack.Add(routine);
+        Context.Prescanned.Add(routine);
         string where = Context.Where;
         try
         {
@@ -350,6 +422,11 @@ public sealed class Controller
     public void Advance(long microseconds)
     {
         long end = Now + microseconds;
+        if (!IsPowered)
+        {
+            Now = end;
+            return;
+        }
         while (true)
         {
             long next = end;
@@ -392,6 +469,10 @@ public sealed class Controller
         Context.PendingJump = null;
         Context.Returning = false;
         Context.CallDepth = 0;
+        Context.ForDepth = 0;
+        Context.Breaking = false;
+        ScanStart = Now;
+        int running = Math.Max(1, Programs.Count(program => program is { Scheduled: true, Disabled: false }));
         Context.CallInputs = null;
         try
         {
@@ -399,9 +480,11 @@ public sealed class Controller
             {
                 Context.Program = program;
                 Context.Returning = false;
-                if (program.Scheduled && program.MainRoutine is { } routine)
+                if (program is { Scheduled: true, Disabled: false, MainRoutine: { } routine })
                 {
                     RunRoutine(program, routine);
+                    program.LastScanMicroseconds = ScanMicroseconds / running;
+                    program.MaxScanMicroseconds = Math.Max(program.MaxScanMicroseconds, program.LastScanMicroseconds);
                 }
             }
         }
@@ -430,6 +513,15 @@ public sealed class Controller
 
     private int rungsThisScan;
 
+    /// <summary>Counts a rung (or one pass of a FOR) toward the most a scan may run.</summary>
+    internal void CountRung()
+    {
+        if (++rungsThisScan > RungLimitPerScan)
+        {
+            throw Watchdog($"the scan ran more than {RungLimitPerScan:N0} rungs (a JMP, JSR, or FOR loop?)");
+        }
+    }
+
     /// <summary>Runs a routine's rungs in order. A true JMP ends its rung at once and execution goes on at the rung
     /// that starts with its label; after a rung with a true RET or TND, the routine ends. The routine starts without
     /// the MCR override, and the caller's override is back when it ends (1756-RM018, MCR).</summary>
@@ -452,13 +544,10 @@ public sealed class Controller
     {
         for (int i = 0; i < routine.Rungs.Count; ++i)
         {
-            if (++rungsThisScan > RungLimitPerScan)
-            {
-                throw Watchdog($"the scan ran more than {RungLimitPerScan:N0} rungs (a JMP or JSR loop?)");
-            }
+            CountRung();
             Context.Where = $"{program.Name}/{routine.Name} rung {i}";
             RunSeries(routine.Rungs[i].Elements, !Context.McrOverride);
-            if (Context.Returning)
+            if (Context.Returning || Context.Breaking)
             {
                 Context.PendingJump = null;
                 return;
@@ -545,14 +634,40 @@ public sealed class Controller
         return condition;
     }
 
-    /// <summary>Turns the power off and on: a power-up in Program mode with tag values kept, as a Logix
-    /// controller keeps its tag values through a power cycle.</summary>
-    public void PowerCycle()
+    /// <summary>Removes the power: scanning stops, the outputs turn off, and tag values are kept.</summary>
+    public void PowerOff()
     {
+        if (!IsPowered)
+        {
+            return;
+        }
+        runAtPowerUp = ControllerMode.Run == Mode;
+        IsPowered = false;
         Mode = ControllerMode.Program;
+        SetOutputsForMode();
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Restores the power. A controller that was in Run goes back to Run, with a prescan and S:FS set, as one with no
+    /// power-up handler is taken to do: 1756-PM014 describes the handler as the way to prevent that. Otherwise the
+    /// controller comes back in Program mode. The faults are cleared, and the time to start up is not modeled
+    /// (GAPS.md).
+    /// </summary>
+    public void PowerOn()
+    {
+        if (IsPowered)
+        {
+            return;
+        }
+        IsPowered = true;
         MajorFault = null;
         minorFaults.Clear();
-        SetOutputsForMode();
+        Status.MinorFault = false;
+        if (runAtPowerUp)
+        {
+            GoToRun();
+        }
         Changed?.Invoke();
     }
 }

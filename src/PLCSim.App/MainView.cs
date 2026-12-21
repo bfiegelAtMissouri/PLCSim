@@ -43,6 +43,10 @@ public sealed class MainView : UserControl
     private static readonly IBrush LedFault = new SolidColorBrush(Color.FromRgb(0xD0, 0x20, 0x20));
 
     private readonly LadderView ladder = new();
+    private readonly Button editOnline = new() { Content = "Edit online" };
+    private readonly Button finalizeEdits = new() { Content = "Finalize edits" };
+    private readonly Button cancelEdits = new() { Content = "Cancel edits" };
+    private readonly TextBlock editsText = Faint("No Edits");
     private readonly OperandEditor operandEditor;
     private readonly StationView stationView = new();
     private readonly ControllerOrganizer organizer = new();
@@ -54,19 +58,7 @@ public sealed class MainView : UserControl
     private readonly TextBlock messageText = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Firebrick, Margin = new Thickness(0, 4, 0, 0) };
     private readonly TextBox rungTextBox = new() { FontFamily = new FontFamily("Consolas, Menlo, monospace"), PlaceholderText = "Rung text, for example XIC(Start)OTE(Motor);" };
     private readonly TextBox commentBox = new() { PlaceholderText = "Rung comment" };
-    private readonly ListBox tagList = new() { FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 12 };
-    private readonly TextBlock tagHeader = new() { FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
-    private readonly TextBox newTagName = new() { PlaceholderText = "New tag name", MinWidth = 200 };
-    private readonly ComboBox newTagType = new() { ItemsSource = OperandEditor.TypeNames, SelectedIndex = 0, MinWidth = 100 };
-    private readonly TextBox newTagLength = new() { PlaceholderText = "elements", Width = 80 };
-    private readonly TextBox newAliasFor = new() { PlaceholderText = "Alias for (optional)", MinWidth = 180 };
-    private readonly TextBlock selectedTagText = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBox tagDescription = new() { PlaceholderText = "Description", MinWidth = 300 };
-    private readonly TextBox tagMember = new() { PlaceholderText = "Member or element, such as .SP or [2]", MinWidth = 240 };
-    private readonly TextBox tagValue = new() { PlaceholderText = "Value", Width = 120 };
-    private readonly Control tagEditor;
-    private bool refreshingTags;
-    private string? shownTagName;
+    private readonly TagsView tagsView = new();
     private readonly Stack<List<(string Text, string Comment)>> undo = new();
     private readonly Stack<List<(string Text, string Comment)>> redo = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -75,7 +67,6 @@ public sealed class MainView : UserControl
     private readonly StackPanel tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 2 };
     private readonly ContentControl documentHost = new();
     private readonly Control ladderPanel;
-    private readonly Control tagsPanel;
     private readonly List<Document> documents = [];
     private Document? activeDocument;
     private readonly Border overlay = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x60, 0, 0, 0)) };
@@ -158,56 +149,28 @@ public sealed class MainView : UserControl
         }
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6, 4) };
         toolbar.Children.AddRange([newProject, open, save, about, new Separator { Width = 16 }, lights, modeText, programButton, runButton, clearFaults,
-            new Separator { Width = 16 }, Faint("No Forces"), Faint("No Edits")]);
+            new Separator { Width = 16 }, Faint("No Forces"), editsText, editOnline, finalizeEdits, cancelEdits]);
         var toolbarBorder = new Border { Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xF1, 0xF6)), BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(0, 0, 0, 1), Child = toolbar };
 
-        // The tags tab: a list of the tags in one scope, the selected tag's description and values, and a row to add
-        // a tag or an alias tag.
-        var addTag = new Button { Content = "Add tag" };
-        addTag.Click += (_, _) => AddTag();
-        var tagAdder = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 6, 0, 0), Children = { newTagName, newTagType, newTagLength, newAliasFor, addTag } };
-        var setDescription = new Button { Content = "Set description" };
-        setDescription.Click += (_, _) => SetTagDescription();
-        var deleteTag = new Button { Content = "Delete tag" };
-        deleteTag.Click += (_, _) => DeleteTag();
-        var setValue = new Button { Content = "Set value" };
-        setValue.Click += (_, _) => SetTagValue();
-        tagMember.TextChanged += (_, _) => ShowTagValue();
-        tagValue.KeyDown += (_, e) =>
+        tagsView.CheckProgramMode = CheckProgramMode;
+        tagsView.Message += (text, brush) =>
         {
-            if (Key.Enter == e.Key)
+            messageText.Foreground = brush;
+            messageText.Text = text;
+        };
+        tagsView.TagsChanged += rungsChanged =>
+        {
+            if (rungsChanged)
             {
-                SetTagValue();
-                e.Handled = true;
+                // The rungs an Undo would bring back use the tag's old name.
+                undo.Clear();
+                redo.Clear();
             }
+            string? message = messageText.Text;
+            var brush = messageText.Foreground;
+            AfterEdit();
+            (messageText.Text, messageText.Foreground) = (message, brush);
         };
-        tagDescription.KeyDown += (_, e) =>
-        {
-            if (Key.Enter == e.Key)
-            {
-                SetTagDescription();
-                e.Handled = true;
-            }
-        };
-        tagList.SelectionChanged += (_, _) => ShowSelectedTag();
-        tagEditor = new StackPanel
-        {
-            Spacing = 4,
-            Margin = new Thickness(0, 6, 0, 0),
-            IsVisible = false,
-            Children =
-            {
-                selectedTagText,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { tagDescription, setDescription, deleteTag } },
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { tagMember, tagValue, setValue } },
-            },
-        };
-        var tagsDock = new DockPanel { Margin = new Thickness(8) };
-        DockPanel.SetDock(tagHeader, Dock.Top);
-        DockPanel.SetDock(tagAdder, Dock.Bottom);
-        DockPanel.SetDock(tagEditor, Dock.Bottom);
-        tagsDock.Children.AddRange([tagHeader, tagAdder, tagEditor, tagList]);
-        tagsPanel = tagsDock;
 
         toolbox.ItemChosen += PaletteClicked;
         organizer.RoutineChosen += (program, routine) => OpenDocument(new Document(program, routine));
@@ -229,6 +192,14 @@ public sealed class MainView : UserControl
         delete.Click += (_, _) => DeleteRung();
         undoButton.Click += (_, _) => Undo();
         redoButton.Click += (_, _) => Redo();
+        editOnline.Click += (_, _) => StartOnlineEdits();
+        finalizeEdits.Click += (_, _) => FinalizeOnlineEdits();
+        cancelEdits.Click += (_, _) => CancelOnlineEdits();
+        ToolTip.SetTip(editOnline, "Edit a copy of this routine while the controller runs it (Studio 5000: Start Pending Rung Edits)");
+        ToolTip.SetTip(finalizeEdits, "Put the pending edits in the running routine (Studio 5000: Finalize All Edits)");
+        ToolTip.SetTip(cancelEdits, "Discard the pending edits");
+        organizer.RoutineAdded += AddRoutine;
+        organizer.RoutineDeleted += DeleteRoutine;
         var cutButton = new Button { Content = "Cut" };
         var copyButton = new Button { Content = "Copy" };
         var pasteButton = new Button { Content = "Paste" };
@@ -249,7 +220,7 @@ public sealed class MainView : UserControl
         ladder.SelectionChanged += (_, _) => ShowSelectedRung();
         ladder.OperandClicked += (element, index, area) =>
         {
-            if (CheckProgramMode())
+            if (CheckMayEdit())
             {
                 operandEditor!.Open(element, index, area);
             }
@@ -257,6 +228,25 @@ public sealed class MainView : UserControl
         ladder.KeyDown += LadderKeyDown;
         ladder.ElementDropped += ElementDropped;
         ladder.RungsDropped += RungsDropped;
+        ladder.BranchEndDropped += (branch, right, to) =>
+        {
+            CrashLog.Note($"move the {(right ? "right" : "left")} end of a branch");
+            if (!CheckMayEdit())
+            {
+                return;
+            }
+            BeginEdit();
+            var moved = LadderEdit.MoveBranchEnd(to.Rung, branch, right, to.Series, to.Index);
+            if (null == moved)
+            {
+                undo.Pop();
+                messageText.Foreground = Brushes.Firebrick;
+                messageText.Text = "Drop a branch's end at a place on the wire beside the branch, or on its top leg.";
+                return;
+            }
+            ladder.EditCursor = moved;
+            AfterEdit();
+        };
         operandEditor = new OperandEditor(ladder);
         operandEditor.Entered += OperandEntered;
         var ladderScroll = new ScrollViewer
@@ -334,7 +324,7 @@ public sealed class MainView : UserControl
         taskOverlay.Child = TaskProperties();
         Content = new Panel { Children = { root, overlay, taskOverlay } };
 
-        CrashLog.ProjectL5x = () => L5xFile.Save(controller);
+        CrashLog.ProjectL5x = () => L5xFile.Save(controller, station);
         // A crash report shows in a panel that offers to send it; a crash that ended the last run shows once the
         // window is open.
         AttachedToVisualTree += (_, _) =>
@@ -348,7 +338,7 @@ public sealed class MainView : UserControl
         DetachedFromVisualTree += (_, _) => CrashLog.Reported -= OnCrashReported;
         Show(controller, fileName);
         // The example as it opens is not kept: only a change to it, or another project, is the student's work.
-        keptL5x = fileName + "\n" + L5xFile.Save(controller);
+        keptL5x = fileName + "\n" + L5xFile.Save(controller, station);
         RestoreWork();
         DispatcherTimer.Run(Tick, TimeSpan.FromMilliseconds(16));
     }
@@ -372,13 +362,117 @@ public sealed class MainView : UserControl
 
     private Core.Program Program => currentProgram;
 
-    private Routine Routine => currentRoutine;
+    /// <summary>The routine being edited: the pending copy when online edits are open, or the routine itself.</summary>
+    private Routine Routine => onlineEdits.TryGetValue(currentRoutine, out var edit) ? edit.Pending : currentRoutine;
 
-    private void Show(Controller next, string name)
+    private readonly Dictionary<Routine, OnlineEdit> onlineEdits = [];
+
+    /// <summary>Begins online edits of the open routine: the controller goes on running it while a copy is edited.</summary>
+    private void StartOnlineEdits()
+    {
+        if (activeDocument?.Routine is null || onlineEdits.ContainsKey(currentRoutine))
+        {
+            return;
+        }
+        CrashLog.Note($"start online edits of {currentRoutine.Name}");
+        onlineEdits[currentRoutine] = new OnlineEdit(currentRoutine);
+        ShowEditedRungs();
+        messageText.Foreground = Brushes.DimGray;
+        messageText.Text = "Edits are pending: the controller runs the routine as it was until Finalize edits.";
+    }
+
+    private void FinalizeOnlineEdits()
+    {
+        if (!onlineEdits.TryGetValue(currentRoutine, out var edit))
+        {
+            return;
+        }
+        CrashLog.Note($"finalize online edits of {currentRoutine.Name}");
+        var errors = edit.Finalize(controller);
+        if (errors.Count > 0)
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = "The edits are not in the controller, because of errors:\n" + string.Join("\n", errors.Take(8));
+            return;
+        }
+        onlineEdits.Remove(currentRoutine);
+        ShowEditedRungs();
+        messageText.Foreground = Brushes.DarkGreen;
+        messageText.Text = ControllerMode.Run == controller.Mode ? "The controller is running the edited routine." : "The edits are in the routine.";
+    }
+
+    private void CancelOnlineEdits()
+    {
+        CrashLog.Note($"cancel online edits of {currentRoutine.Name}");
+        if (onlineEdits.Remove(currentRoutine))
+        {
+            ShowEditedRungs();
+        }
+    }
+
+    /// <summary>Shows the routine, or its pending copy, after online edits begin or end.</summary>
+    private void ShowEditedRungs()
+    {
+        int selected = ladder.SelectedRung;
+        ladder.Routine = Routine;
+        ladder.EditCursor = null;
+        ladder.SelectedRung = Math.Min(selected, Routine.Rungs.Count);
+        undo.Clear();
+        redo.Clear();
+        AfterEdit();
+    }
+
+    /// <summary>Adds an empty ladder routine to the program of the open tab, or the first program, and opens it.</summary>
+    private void AddRoutine(string name)
+    {
+        var program = activeDocument?.Program ?? controller.Programs[0];
+        CrashLog.Note($"add routine {name} to {program.Name}");
+        string? problem = !Core.Data.Tag.IsValidName(name) ? $"\"{name}\" is not a valid routine name: use letters, numbers, and underscores, up to 40."
+            : program.Routines.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)) ? $"{program.Name} already has a routine named {name}."
+            : ControllerMode.Run == controller.Mode ? "Go to Program mode to add a routine." : null;
+        if (null != problem)
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = problem;
+            return;
+        }
+        var routine = new Routine(name) { Rungs = { new Rung([]) } };
+        program.Routines.Add(routine);
+        organizer.Show(controller);
+        OpenDocument(new Document(program, routine));
+        messageText.Foreground = Brushes.DimGray;
+        messageText.Text = $"{name} runs when a JSR or a FOR in {program.Name} calls it.";
+    }
+
+    /// <summary>Deletes the open routine, unless it is its program's main routine.</summary>
+    private void DeleteRoutine()
+    {
+        if (activeDocument is not { Routine: { } routine, Program: { } program } document || !CheckProgramMode())
+        {
+            return;
+        }
+        if (ReferenceEquals(program.MainRoutine, routine))
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = $"{routine.Name} is the main routine of {program.Name}, so it cannot be deleted.";
+            return;
+        }
+        CrashLog.Note($"delete routine {routine.Name} of {program.Name}");
+        program.Routines.Remove(routine);
+        onlineEdits.Remove(routine);
+        organizer.Show(controller);
+        CloseDocument(document);
+        AfterEdit();
+        messageText.Foreground = Brushes.DimGray;
+        messageText.Text = $"Deleted {routine.Name}. A JSR or FOR that calls it no longer verifies.";
+    }
+
+    private void Show(Controller next, string name, string? l5x = null)
     {
         CrashLog.Note($"show project {name}, {next.Programs.Count} programs");
         controller = next;
         fileName = name;
+        onlineEdits.Clear();
         if (0 == controller.Programs.Count)
         {
             controller.Programs.Add(new Core.Program("MainProgram"));
@@ -387,9 +481,14 @@ public sealed class MainView : UserControl
         {
             program.Routines.Add(new Routine(program.MainRoutineName));
         }
+        controller.SetClock(DateTimeOffset.Now, TimeZoneInfo.Local);
         ladder.Controller = controller;
         operandEditor.Controller = controller;
         station = LabStation.Create(controller);
+        foreach (var (from, to) in null == l5x ? [] : L5xFile.LoadPatchLeads(l5x))
+        {
+            station.TryPatch(from, to);
+        }
         stationView.Station = station;
         stationView.Controller = controller;
         organizer.Show(controller);
@@ -417,10 +516,8 @@ public sealed class MainView : UserControl
         }
         else
         {
-            tagList.ItemsSource = null;
-            tagHeader.Text = DocumentTitle(existing);
-            documentHost.Content = tagsPanel;
-            RefreshTags();
+            tagsView.Show(controller, existing.Program, DocumentTitle(existing));
+            documentHost.Content = tagsView;
         }
         RefreshTabs();
     }
@@ -495,14 +592,14 @@ public sealed class MainView : UserControl
 
     private void ShowRoutine(Core.Program program, Routine routine)
     {
-        if (ReferenceEquals(currentRoutine, routine) && ReferenceEquals(ladder.Routine, routine))
+        if (ReferenceEquals(currentRoutine, routine) && ReferenceEquals(ladder.Routine, Routine))
         {
             return;
         }
         currentProgram = program;
         currentRoutine = routine;
         ladder.Program = program;
-        ladder.Routine = routine;
+        ladder.Routine = Routine;
         ladder.SelectedRung = -1;
         ladder.EditCursor = null;
         operandEditor.Program = program;
@@ -558,7 +655,7 @@ public sealed class MainView : UserControl
                 Spacing = 6,
                 Children =
                 {
-                    new TextBlock { Text = "Task Properties - MainTask", FontSize = 18, FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = "Continuous Task Properties", FontSize = 18, FontWeight = FontWeight.SemiBold },
                     new TextBlock { Text = "Monitor", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 8, 0, 0) },
                     new TextBlock { Text = "Scan times (elapsed time):" },
                     times,
@@ -637,8 +734,9 @@ public sealed class MainView : UserControl
     });
 
     /// <summary>Runs the controller for the real time since the last tick (at most 100 ms, so a pause does not
-    /// make it race), then updates the display.</summary>
-    private bool Tick()
+    /// make it race), then updates the display. A timer calls it for each frame; the screenshot tool calls it itself.
+    /// Returns false when the same error keeps repeating and the frames must stop.</summary>
+    public bool Tick()
     {
         long now = clock.ElapsedTicks;
         long micro = (now - lastTicks) * 1_000_000 / Stopwatch.Frequency;
@@ -679,7 +777,7 @@ public sealed class MainView : UserControl
         try
         {
             var loaded = L5xFile.Load(kept.Value.L5x, out _);
-            Show(loaded, kept.Value.FileName);
+            Show(loaded, kept.Value.FileName, kept.Value.L5x);
             keptL5x = fileName + "\n" + kept.Value.L5x;
             messageText.Foreground = Brushes.DimGray;
             messageText.Text = $"Your work from your last visit ({fileName}) is open again; this browser keeps it as you "
@@ -700,7 +798,7 @@ public sealed class MainView : UserControl
         {
             return;
         }
-        string l5x = L5xFile.Save(controller);
+        string l5x = L5xFile.Save(controller, station);
         string kept = fileName + "\n" + l5x;
         if (kept != keptL5x && store.Save(l5x, fileName))
         {
@@ -710,7 +808,7 @@ public sealed class MainView : UserControl
 
     private void RefreshAll()
     {
-        modeText.Text = controller.Mode switch
+        modeText.Text = !controller.IsPowered ? "No Power" : controller.Mode switch
         {
             ControllerMode.Run => "Rem Run",
             ControllerMode.Program => "Rem Prog",
@@ -724,7 +822,7 @@ public sealed class MainView : UserControl
         };
         foreach (var (led, status) in statusLights)
         {
-            led.Background = status switch
+            led.Background = !controller.IsPowered ? LedOff : status switch
             {
                 ControllerStatus.RunMode => ControllerMode.Run == controller.Mode ? LedOn : LedOff,
                 ControllerStatus.ControllerOk => null == controller.MajorFault ? LedOn : LedFault,
@@ -744,88 +842,44 @@ public sealed class MainView : UserControl
         rungPosition.Text = activeDocument?.Routine is null ? ""
             : selected == rungs ? $"Rung (End) of {rungs}"
             : selected >= 0 ? $"Rung {selected} of {rungs}" : $"{rungs} rung{(1 == rungs ? "" : "s")}";
+        bool pending = onlineEdits.ContainsKey(currentRoutine);
+        editOnline.IsVisible = ControllerMode.Run == controller.Mode && !pending && activeDocument?.Routine is not null;
+        finalizeEdits.IsVisible = pending;
+        cancelEdits.IsVisible = pending;
+        editsText.Text = onlineEdits.Count > 0 ? "Edits Pending" : "No Edits";
         stationView.InvalidateVisual();
         ladder.InvalidateVisual();
         RefreshTags();
     }
 
-    /// <summary>Lists the tags of the open tags tab: the controller's, or one program's.</summary>
     private void RefreshTags()
     {
-        if (activeDocument is not { IsTags: true } document)
+        if (activeDocument is { IsTags: true })
         {
-            return;
-        }
-        var scope = document.Program?.Tags ?? controller.Tags;
-        var lines = new List<string> { $"{"Name",-16} {"Data Type",-9} Value" };
-        lines.AddRange(scope.Tags.Where(tag => Core.Data.Tag.IsValidName(tag.Name)).Select(Describe)
-            .Concat(scope.Aliases.Select(alias => $"{alias.Key,-16} {"alias",-9} {alias.Value}")));
-        if (tagList.ItemsSource is not List<string> old || !old.SequenceEqual(lines))
-        {
-            // Values change while the controller runs: keep the selection on the same tag, by name.
-            string? selected = SelectedTagName;
-            refreshingTags = true;
-            tagList.ItemsSource = lines;
-            tagList.SelectedIndex = null == selected ? -1 : lines.FindIndex(1, line => line.Split(' ', 2)[0] == selected);
-            if (tagList.SelectedIndex > 0)
-            {
-                tagList.ScrollIntoView(tagList.SelectedIndex);
-            }
-            refreshingTags = false;
-            ShowTagValue();
+            tagsView.Refresh();
         }
     }
-
-    private static string Describe(Core.Data.Tag tag)
-    {
-        var place = tag.Ref;
-        string value = tag.Type switch
-        {
-            AtomicType atomic when tag.IsArray => ArrayValues(tag, atomic),
-            _ when tag.IsArray => "",
-            StructType s when s == StructType.Control =>
-                $"LEN {place.Member("LEN")!.Value.GetInteger()} POS {place.Member("POS")!.Value.GetInteger()}{Bits(place, "EN", "DN", "ER", "UL")}",
-            StructType s when s == StructType.Timer =>
-                $"PRE {place.Member("PRE")!.Value.GetInteger()} ACC {place.Member("ACC")!.Value.GetInteger()}{Bits(place, "EN", "TT", "DN")}",
-            StructType s when s == StructType.Counter =>
-                $"PRE {place.Member("PRE")!.Value.GetInteger()} ACC {place.Member("ACC")!.Value.GetInteger()}{Bits(place, "CU", "CD", "DN", "OV", "UN")}",
-            StructType s when s == StructType.Pid =>
-                $"SP {Real(place, "SP")} PV {Real(place, "PV")} OUT {Real(place, "OUT")}%{Bits(place, "EN", "MO", "SWM", "OLH", "OLL")}",
-            AtomicType { Kind: AtomicKind.Real } => place.GetReal().ToString("G7", CultureInfo.InvariantCulture),
-            AtomicType => place.GetInteger().ToString(CultureInfo.InvariantCulture),
-            _ => "",
-        };
-        string type = tag.IsArray ? $"{tag.Type.Name}[{tag.Length}]" : tag.Type.Name;
-        string description = string.IsNullOrWhiteSpace(tag.Description) ? "" : $"   ({tag.Description.ReplaceLineEndings(" ")})";
-        return $"{tag.Name,-16} {type,-9} {value}{description}";
-    }
-
-    private static string Real(DataRef place, string member) =>
-        place.Member(member)!.Value.GetReal().ToString("G5", CultureInfo.InvariantCulture);
-
-    /// <summary>The first elements of an array of numbers, as "{1, 0, 5, ...}".</summary>
-    private static string ArrayValues(Core.Data.Tag tag, AtomicType type)
-    {
-        const int Shown = 8;
-        var values = Enumerable.Range(0, Math.Min(tag.Length, Shown)).Select(i =>
-        {
-            var element = new DataRef(tag.Data, i * type.Size, type);
-            return element.IsReal ? element.GetReal().ToString("G7", CultureInfo.InvariantCulture) : element.GetInteger().ToString(CultureInfo.InvariantCulture);
-        });
-        return "{" + string.Join(", ", values) + (tag.Length > Shown ? ", ..." : "") + "}";
-    }
-
-    private static string Bits(DataRef place, params string[] names) =>
-        string.Concat(names.Where(name => place.Member(name)!.Value.GetBool()).Select(name => " ." + name));
 
     // Editing -----------------------------------------------------------------------------------------------------
+
+    /// <summary>Whether the ladder may be edited: in Program mode, or in Run once online edits are begun.</summary>
+    private bool CheckMayEdit()
+    {
+        if (ControllerMode.Run == controller.Mode && !onlineEdits.ContainsKey(currentRoutine))
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = "The controller is running: click Edit online to edit this routine while it runs, or go to Program mode.";
+            return false;
+        }
+        return true;
+    }
 
     private bool CheckProgramMode()
     {
         if (ControllerMode.Run == controller.Mode)
         {
             messageText.Foreground = Brushes.Firebrick;
-            messageText.Text = "Go to Program mode to edit (Studio 5000's online editing is not supported yet).";
+            messageText.Text = "Go to Program mode to make this change.";
             return false;
         }
         return true;
@@ -852,7 +906,7 @@ public sealed class MainView : UserControl
     private void Undo()
     {
         CrashLog.Note("undo");
-        if (CheckProgramMode() && undo.Count > 0)
+        if (CheckMayEdit() && undo.Count > 0)
         {
             redo.Push(Snapshot());
             Restore(undo.Pop());
@@ -862,7 +916,7 @@ public sealed class MainView : UserControl
     private void Redo()
     {
         CrashLog.Note("redo");
-        if (CheckProgramMode() && redo.Count > 0)
+        if (CheckMayEdit() && redo.Count > 0)
         {
             undo.Push(Snapshot());
             Restore(redo.Pop());
@@ -875,12 +929,13 @@ public sealed class MainView : UserControl
         ladder.RungErrors.Clear();
         foreach (var rung in Routine.Rungs)
         {
-            var errors = controller.VerifyRung(Program, rung);
+            var errors = controller.VerifyRung(Program, rung, Routine);
             if (errors.Count > 0)
             {
                 ladder.RungErrors[rung] = errors;
             }
         }
+        ladder.PendingRungs = onlineEdits.TryGetValue(currentRoutine, out var edit) ? edit.ChangedRungs() : [];
         ladder.InvalidateMeasure();
         ladder.InvalidateVisual();
         ShowSelectedRung();
@@ -933,7 +988,7 @@ public sealed class MainView : UserControl
     private void PaletteClicked(string item)
     {
         CrashLog.Note($"toolbox {item}, rung {ladder.SelectedRung}");
-        if (!CheckProgramMode())
+        if (!CheckMayEdit())
         {
             return;
         }
@@ -999,7 +1054,7 @@ public sealed class MainView : UserControl
     private void DeleteSelection()
     {
         CrashLog.Note($"delete selection, rung {ladder.SelectedRung}");
-        if (!CheckProgramMode())
+        if (!CheckMayEdit())
         {
             return;
         }
@@ -1024,7 +1079,7 @@ public sealed class MainView : UserControl
     private void OperandEntered(InstructionElement element, int index, string text, NewTag? create)
     {
         CrashLog.Note($"operand {index} of {element.Mnemonic} set to {text}" + (null == create ? "" : $", creating a {create.Type.Name}"));
-        if (!CheckProgramMode())
+        if (!CheckMayEdit())
         {
             return;
         }
@@ -1037,7 +1092,7 @@ public sealed class MainView : UserControl
         // A pseudo-operand entered in the rung (a timer's preset, a sequencer's position) goes into its structure.
         var definition = InstructionSet.Find(element.Mnemonic);
         if (null != definition && definition.PseudoOperands.Members.Any(m => m.Operand == index)
-            && ladder.EditCursor?.Rung is { } rung && 0 == controller.VerifyRung(Program, rung).Count)
+            && ladder.EditCursor?.Rung is { } rung && 0 == controller.VerifyRung(Program, rung, Routine).Count)
         {
             controller.ApplyInstructionValues(Program, element);
         }
@@ -1071,7 +1126,7 @@ public sealed class MainView : UserControl
                 _ = PasteAsync();
                 break;
             case Key.R when command:
-                if (CheckProgramMode())
+                if (CheckMayEdit())
                 {
                     AddRung();
                 }
@@ -1095,7 +1150,7 @@ public sealed class MainView : UserControl
     private void EditRungText(bool replace)
     {
         CrashLog.Note($"{(replace ? "replace" : "insert")} rung text at rung {ladder.SelectedRung}: {rungTextBox.Text}");
-        if (!CheckProgramMode())
+        if (!CheckMayEdit())
         {
             return;
         }
@@ -1124,7 +1179,7 @@ public sealed class MainView : UserControl
         }
         ladder.SelectedRung = index;
         ladder.EditCursor = null;
-        if (0 == controller.VerifyRung(Program, rung).Count)
+        if (0 == controller.VerifyRung(Program, rung, Routine).Count)
         {
             controller.ApplyRungValues(Program, rung);
         }
@@ -1143,13 +1198,13 @@ public sealed class MainView : UserControl
     /// </summary>
     private async Task CopyAsync(bool cut)
     {
-        if (cut && !CheckProgramMode())
+        if (cut && !CheckMayEdit())
         {
             return;
         }
-        if (ladder.EditCursor?.Element is { } element)
+        if (ladder.EditCursor is { Element: not null } cursor)
         {
-            copiedText = RungText.FormatElements([element]);
+            copiedText = RungText.FormatElements(cursor.Selected);
             copiedRungs = null;
         }
         else if (ladder.SelectedRungs is var (first, last))
@@ -1196,7 +1251,7 @@ public sealed class MainView : UserControl
     /// </summary>
     private async Task PasteAsync()
     {
-        if (!CheckProgramMode())
+        if (!CheckMayEdit())
         {
             return;
         }
@@ -1234,7 +1289,7 @@ public sealed class MainView : UserControl
                 ladder.EditCursor = null;
                 foreach (var rung in rungs)
                 {
-                    if (0 == controller.VerifyRung(Program, rung).Count)
+                    if (0 == controller.VerifyRung(Program, rung, Routine).Count)
                     {
                         controller.ApplyRungValues(Program, rung);
                     }
@@ -1270,7 +1325,7 @@ public sealed class MainView : UserControl
     {
         ladder.EditCursor = null;
         CrashLog.Note($"delete rungs {ladder.SelectedRungs}");
-        if (!CheckProgramMode() || ladder.SelectedRungs is not var (first, last))
+        if (!CheckMayEdit() || ladder.SelectedRungs is not var (first, last))
         {
             return;
         }
@@ -1283,8 +1338,8 @@ public sealed class MainView : UserControl
     /// <summary>An instruction or branch dragged to a place on a wire: moved there, or copied with Ctrl (Command).</summary>
     private void ElementDropped(LadderCursor from, LadderCursor to, bool copy)
     {
-        CrashLog.Note($"{(copy ? "copy" : "move")} {RungText.FormatElements([from.Element!])} by dragging");
-        if (!CheckProgramMode())
+        CrashLog.Note($"{(copy ? "copy" : "move")} {RungText.FormatElements(from.Selected)} by dragging");
+        if (!CheckMayEdit())
         {
             return;
         }
@@ -1306,7 +1361,7 @@ public sealed class MainView : UserControl
     private void RungsDropped(int first, int last, int to, bool copy)
     {
         CrashLog.Note($"{(copy ? "copy" : "move")} rungs {first} to {last} before rung {to} by dragging");
-        if (!CheckProgramMode())
+        if (!CheckMayEdit())
         {
             return;
         }
@@ -1319,178 +1374,6 @@ public sealed class MainView : UserControl
             ladder.ExtendSelection(at + last - first);
         }
         AfterEdit();
-    }
-
-    private void AddTag()
-    {
-        CrashLog.Note($"add tag {newTagName.Text} ({newTagType.SelectedItem}, {newTagLength.Text}, alias for {newAliasFor.Text})");
-        string name = (newTagName.Text ?? "").Trim();
-        var type = StructType.Predefined((string)newTagType.SelectedItem!)!;
-        var scope = activeDocument?.Program?.Tags ?? controller.Tags;
-        string target = (newAliasFor.Text ?? "").Trim();
-        if (target.Length > 0)
-        {
-            AddAlias(scope, name, target);
-            return;
-        }
-        string lengthText = (newTagLength.Text ?? "").Trim();
-        int length = 0;
-        if (lengthText.Length > 0
-            && (!int.TryParse(lengthText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out length) || length < 1))
-        {
-            messageText.Foreground = Brushes.Firebrick;
-            messageText.Text = "The number of elements must be 1 or more, or empty for a tag that is not an array.";
-            return;
-        }
-        try
-        {
-            scope.Add(new Core.Data.Tag(name, type, length));
-            newTagName.Text = "";
-            newTagLength.Text = "";
-            AfterEdit();
-        }
-        catch (ArgumentException exception)
-        {
-            messageText.Foreground = Brushes.Firebrick;
-            messageText.Text = exception.Message;
-        }
-    }
-
-    /// <summary>Adds an alias tag, a second name for another tag or part of one (Start for Local:1:I.Data.2). The
-    /// target must already exist, as Studio 5000 requires.</summary>
-    private void AddAlias(TagScope scope, string name, string target)
-    {
-        try
-        {
-            Operand.Parse(target).Resolve(activeDocument?.Program?.Tags, controller.Tags);
-            scope.AddAlias(name, target);
-            newTagName.Text = "";
-            newAliasFor.Text = "";
-            AfterEdit();
-            RefreshTags();
-        }
-        catch (Exception exception) when (exception is ArgumentException or OperandException)
-        {
-            messageText.Foreground = Brushes.Firebrick;
-            messageText.Text = exception.Message;
-        }
-    }
-
-    /// <summary>The scope of the open tags tab.</summary>
-    private TagScope TagTabScope => activeDocument?.Program?.Tags ?? controller.Tags;
-
-    /// <summary>The name of the tag selected in the tag list, or null (the first row is the column headings).</summary>
-    private string? SelectedTagName =>
-        tagList.SelectedIndex > 0 && tagList.SelectedItem is string line ? line.Split(' ', 2)[0] : null;
-
-    /// <summary>Shows the selected tag's description and value, and the members a structure has.</summary>
-    private void ShowSelectedTag()
-    {
-        if (refreshingTags)
-        {
-            return;
-        }
-        string? name = SelectedTagName;
-        tagEditor.IsVisible = null != name;
-        if (null == name || name == shownTagName)
-        {
-            shownTagName = name;
-            return;
-        }
-        shownTagName = name;
-        var tag = TagTabScope.Find(name);
-        string? aliasFor = TagTabScope.FindAlias(name);
-        tagDescription.IsEnabled = null != tag;
-        tagDescription.Text = tag?.Description ?? "";
-        string what = null != aliasFor ? $"{name}, alias for {aliasFor}" : $"{name} ({tag!.Type.Name}{(tag.IsArray ? $"[{tag.Length}]" : "")})";
-        string members = tag?.Type is StructType structure
-            ? "  Members: " + string.Join(", ", structure.Members.Where(m => !m.Hidden).Select(m => "." + m.Name))
-            : tag is { IsArray: true } ? $"  Elements: [0] to [{tag.Length - 1}]" : "";
-        selectedTagText.Text = what + members;
-        tagMember.Text = "";
-        ShowTagValue();
-    }
-
-    /// <summary>The place the selected tag and the member box name, or null with the reason in the message line.</summary>
-    private DataRef? SelectedPlace(out string? problem)
-    {
-        problem = null;
-        string? name = SelectedTagName;
-        if (null == name)
-        {
-            return null;
-        }
-        string member = (tagMember.Text ?? "").Trim();
-        if (TagTabScope.Find(name) is { IsArray: true } && !member.StartsWith('['))
-        {
-            problem = "Choose an element of the array, such as [0].";
-            return null;
-        }
-        try
-        {
-            var place = Operand.Parse(name + member).Resolve(activeDocument?.Program?.Tags, controller.Tags);
-            if (place.Type is not AtomicType)
-            {
-                problem = $"A {place.Type.Name} has no single value: choose one of its members.";
-                return null;
-            }
-            return place;
-        }
-        catch (OperandException exception)
-        {
-            problem = exception.Message;
-            return null;
-        }
-    }
-
-    private void ShowTagValue()
-    {
-        if (SelectedPlace(out _) is { } place && !tagValue.IsFocused)
-        {
-            tagValue.Text = place.Format();
-        }
-        else if (!tagValue.IsFocused)
-        {
-            tagValue.Text = "";
-        }
-    }
-
-    /// <summary>Sets a value of the selected tag, as Studio 5000's Monitor Tags view does, in either mode.</summary>
-    private void SetTagValue()
-    {
-        CrashLog.Note($"set {SelectedTagName}{tagMember.Text} to {tagValue.Text}");
-        var place = SelectedPlace(out string? problem);
-        problem ??= place?.SetFromText(tagValue.Text ?? "");
-        messageText.Foreground = null == problem ? Brushes.DarkGreen : Brushes.Firebrick;
-        messageText.Text = problem ?? $"{SelectedTagName}{(tagMember.Text ?? "").Trim()} is {place?.Format()}.";
-        RefreshTags();
-    }
-
-    private void SetTagDescription()
-    {
-        if (SelectedTagName is { } name && TagTabScope.Find(name) is { } tag)
-        {
-            CrashLog.Note($"describe tag {name}");
-            tag.Description = (tagDescription.Text ?? "").Trim();
-            RefreshTags();
-        }
-    }
-
-    /// <summary>Deletes the selected tag (Program mode only). Rungs that use it then show verify errors.</summary>
-    private void DeleteTag()
-    {
-        if (SelectedTagName is not { } name || !CheckProgramMode())
-        {
-            return;
-        }
-        CrashLog.Note($"delete tag {name}");
-        TagTabScope.Remove(name);
-        tagList.SelectedIndex = -1;
-        shownTagName = null;
-        AfterEdit();
-        RefreshTags();
-        messageText.Foreground = Brushes.DarkGreen;
-        messageText.Text = $"Deleted {name}. Rungs that use it no longer verify until a tag of that name is created.";
     }
 
     private void Report(List<string> errors)
@@ -1520,8 +1403,9 @@ public sealed class MainView : UserControl
         {
             await using var stream = await files[0].OpenReadAsync();
             using var reader = new StreamReader(stream);
-            var loaded = L5xFile.Load(await reader.ReadToEndAsync(), out var warnings);
-            Show(loaded, files[0].Name);
+            string l5x = await reader.ReadToEndAsync();
+            var loaded = L5xFile.Load(l5x, out var warnings);
+            Show(loaded, files[0].Name, l5x);
             if (warnings.Count > 0)
             {
                 ShowOverlay($"Opened {files[0].Name}",
@@ -1555,7 +1439,7 @@ public sealed class MainView : UserControl
         }
         await using var stream = await file.OpenWriteAsync();
         await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(L5xFile.Save(controller));
+        await writer.WriteAsync(L5xFile.Save(controller, station));
         fileName = file.Name;
         CrashLog.Note($"saved {fileName}");
     }

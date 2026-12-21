@@ -23,7 +23,20 @@ public sealed class ControllerOrganizer : UserControl
         var panel = new DockPanel();
         var title = Toolbox.PaneHeader("Controller Organizer");
         DockPanel.SetDock(title, Dock.Top);
-        panel.Children.AddRange([title, new ScrollViewer { Content = tree, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto }]);
+        var name = new TextBox { PlaceholderText = "New routine name", FontSize = 12, Width = 124 };
+        var add = new Button { Content = "Add", FontSize = 12 };
+        var delete = new Button { Content = "Delete", FontSize = 12 };
+        ToolTip.SetTip(add, "Add a ladder routine to the open program, for a JSR or FOR to call");
+        ToolTip.SetTip(delete, "Delete the open routine");
+        add.Click += (_, _) =>
+        {
+            RoutineAdded?.Invoke((name.Text ?? "").Trim());
+            name.Text = "";
+        };
+        delete.Click += (_, _) => RoutineDeleted?.Invoke();
+        var routines = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 4, Margin = new Thickness(4), Children = { name, add, delete } };
+        DockPanel.SetDock(routines, Dock.Bottom);
+        panel.Children.AddRange([title, routines, new ScrollViewer { Content = tree, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto }]);
         Content = panel;
         tree.SelectionChanged += (_, e) =>
         {
@@ -37,10 +50,16 @@ public sealed class ControllerOrganizer : UserControl
     /// <summary>Raised when a routine is clicked.</summary>
     public event Action<Core.Program, Routine>? RoutineChosen;
 
+    /// <summary>Raised with a name to add a routine.</summary>
+    public event Action<string>? RoutineAdded;
+
+    /// <summary>Raised to delete the open routine.</summary>
+    public event Action? RoutineDeleted;
+
     /// <summary>Raised when a set of tags is clicked: a program's, or the controller's (null).</summary>
     public event Action<Core.Program?>? TagsChosen;
 
-    /// <summary>Raised when the continuous task (MainTask) is clicked, to show its properties.</summary>
+    /// <summary>Raised when the continuous task is clicked, to show its properties.</summary>
     public event Action? TaskChosen;
 
     /// <summary>Builds the tree for a controller's project.</summary>
@@ -49,7 +68,7 @@ public sealed class ControllerOrganizer : UserControl
         building = true;
         var tasks = Node("Tasks");
         // The task opens a panel, not a tab: clear the selection so a second click opens it again.
-        var mainTask = Node("MainTask", () =>
+        var mainTask = Node(controller.TaskName, () =>
         {
             TaskChosen?.Invoke();
             Avalonia.Threading.Dispatcher.UIThread.Post(() => tree.SelectedItem = null);

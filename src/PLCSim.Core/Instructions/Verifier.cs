@@ -9,8 +9,9 @@ namespace PLCSim.Core.Instructions;
 /// <summary>Checks instructions and their operands before a routine runs, as Studio 5000 verifies a routine.</summary>
 internal static class Verifier
 {
-    public static string? Check(InstructionElement element, Program owner, TagScope controller)
+    public static string? Check(InstructionElement element, Program owner, Controller device)
     {
+        var controller = device.Tags;
         var program = owner.Tags;
         var definition = InstructionSet.Find(element.Mnemonic);
         if (null == definition)
@@ -44,6 +45,20 @@ internal static class Verifier
                 if (null != nameError)
                 {
                     return $"{element.Mnemonic} operand {i + 1} ({text}): {nameError}";
+                }
+                operands[i] = Operand.Parse("0");
+                continue;
+            }
+            if (OperandKind.SystemName == kinds[i])
+            {
+                operands[i] = Operand.Parse("0"); // checked together below
+                continue;
+            }
+            if (OperandKind.Mode == kinds[i])
+            {
+                if (null == ArrayLoop.ParseMode(text))
+                {
+                    return $"{element.Mnemonic} operand {i + 1} ({text}): must be ALL, INC, or the number of elements for each scan";
                 }
                 operands[i] = Operand.Parse("0");
                 continue;
@@ -85,6 +100,10 @@ internal static class Verifier
                 return $"{element.Mnemonic} operand {i + 1} ({text}): {error}";
             }
             operands[i] = operand;
+        }
+        if (definition is SystemValue systemValue && systemValue.CheckNames(element.OperandTexts, device) is { } nameProblem)
+        {
+            return nameProblem;
         }
         string? problem2 = definition.CheckOperands(operands, operand => operand.Resolve(program, controller));
         if (null != problem2)
@@ -163,11 +182,32 @@ internal static class Verifier
         Expression expression;
         try
         {
-            expression = Expression.Parse(text, definition is Cmp);
+            expression = Expression.Parse(text, definition is Cmp or Fsc);
         }
         catch (OperandException exception)
         {
             return exception.Message;
+        }
+        bool IsString(Operand operand)
+        {
+            try
+            {
+                return !operand.IsConstant && operand.Resolve(program, controller).IsString;
+            }
+            catch (OperandException)
+            {
+                return false; // CheckKind reports it
+            }
+        }
+        if (expression.Operands.Any(IsString))
+        {
+            if (!expression.IsComparisonOfTwoOperands || !expression.Operands.All(IsString))
+            {
+                return "a STRING tag can only be compared with another STRING tag, as in NameA = NameB";
+            }
+            expression.ComparesStrings = true;
+            element.Expression = expression;
+            return null;
         }
         foreach (var operand in expression.Operands)
         {
@@ -199,7 +239,7 @@ internal static class Verifier
         }
         if (operand.IsConstant)
         {
-            return OperandKind.Source == kind || OperandKind.Parameter == kind ? null : "must be a tag, not a number";
+            return kind is OperandKind.Source or OperandKind.SourceOrString or OperandKind.Parameter ? null : "must be a tag, not a number";
         }
         DataRef place;
         try
@@ -237,6 +277,10 @@ internal static class Verifier
                 && !place.IsBoolean
                 ? null
                 : $"must be a SINT, INT, or DINT, not a {place.Type}",
+            OperandKind.String => place.IsString ? null : $"must be a STRING, not a {place.Type}",
+            OperandKind.SourceOrString => place.IsString || place.IsBoolean || place.Type is AtomicType
+                ? null
+                : $"must be a number or a STRING, not a {place.Type}",
             OperandKind.Source or OperandKind.Destination =>
                 place.IsBoolean || place.Type is AtomicType ? null : $"must be a number, not a {place.Type}",
             OperandKind.Parameter or OperandKind.ParameterTag => null,

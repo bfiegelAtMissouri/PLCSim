@@ -43,7 +43,7 @@ public sealed class Tag
         }
     }
 
-    public string Name { get; }
+    public string Name { get; internal set; }
 
     public DataType Type { get; }
 
@@ -171,6 +171,28 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
 
     public bool IsReal => !IsBit && Type is AtomicType { Kind: AtomicKind.Real };
 
+    public bool IsString => ReferenceEquals(Type, StructType.String);
+
+    /// <summary>The characters of a STRING, or null when its .LEN is outside 0 to the size of .DATA.</summary>
+    public string? GetText()
+    {
+        int length = BinaryPrimitives.ReadInt32LittleEndian(Buffer.AsSpan(Offset));
+        return length is < 0 or > StructType.StringCapacity
+            ? null
+            : System.Text.Encoding.Latin1.GetString(Buffer, Offset + 4, length);
+    }
+
+    /// <summary>Sets a STRING's characters and .LEN. The rest of .DATA is cleared. Characters past its size are left
+    /// out.</summary>
+    public void SetText(string text)
+    {
+        var bytes = System.Text.Encoding.Latin1.GetBytes(text.Length > StructType.StringCapacity ? text[..StructType.StringCapacity] : text);
+        BinaryPrimitives.WriteInt32LittleEndian(Buffer.AsSpan(Offset), bytes.Length);
+        var data = Buffer.AsSpan(Offset + 4, StructType.StringCapacity);
+        data.Clear();
+        bytes.CopyTo(data);
+    }
+
     /// <summary>The value as a double, for comparisons and display.</summary>
     public double GetNumber() => IsReal ? GetReal() : GetInteger();
 
@@ -182,9 +204,11 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
     public DataRef? Member(string name) =>
         Type is StructType structure && structure.Find(name) is { } member ? Member(member) : null;
 
-    /// <summary>The value as the tag list shows it: 0 or 1, an integer, or a REAL; empty for a structure.</summary>
+    /// <summary>The value as the tag list shows it: 0 or 1, an integer, a REAL, or a STRING's characters in quotes;
+    /// empty for another structure.</summary>
     public string Format() =>
-        IsBoolean ? (GetBool() ? "1" : "0")
+        IsString ? StringText.Quote(GetText() ?? "")
+        : IsBoolean ? (GetBool() ? "1" : "0")
         : IsReal ? GetReal().ToString("G7", System.Globalization.CultureInfo.InvariantCulture)
         : Type is AtomicType ? GetInteger().ToString(System.Globalization.CultureInfo.InvariantCulture)
         : "";
@@ -196,6 +220,20 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
     /// </summary>
     public string? SetFromText(string text)
     {
+        if (IsString)
+        {
+            string characters = StringText.Unquote(text);
+            if (characters.Length > StructType.StringCapacity)
+            {
+                return $"A STRING holds up to {StructType.StringCapacity} characters.";
+            }
+            if (characters.Any(c => c > 255))
+            {
+                return "A STRING holds ASCII characters only.";
+            }
+            SetText(characters);
+            return null;
+        }
         if (Type is not AtomicType atomic)
         {
             return $"A {Type.Name} has no single value: choose one of its members or elements.";
@@ -235,5 +273,58 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
         }
         SetInteger(integer);
         return null;
+    }
+}
+
+/// <summary>
+/// Strings as Logix Designer shows and L5X files write them: in single quotes, with a dollar sign before a character
+/// that needs one ($$, $'), for a control character ($L line feed, $N new line, $P form feed, $R carriage return, $T
+/// tab), and with two hexadecimal digits for any other code ($06).
+/// </summary>
+public static class StringText
+{
+    public static string Quote(string text)
+    {
+        var quoted = new System.Text.StringBuilder("'");
+        foreach (char c in text)
+        {
+            quoted.Append(c switch
+            {
+                '$' => "$$",
+                '\'' => "$'",
+                '\n' => "$L",
+                '\f' => "$P",
+                '\r' => "$R",
+                '\t' => "$T",
+                < ' ' or > '~' => $"${(int)c:X2}",
+                _ => c.ToString(),
+            });
+        }
+        return quoted.Append('\'').ToString();
+    }
+
+    /// <summary>The characters that text stands for, with or without its quotes.</summary>
+    public static string Unquote(string text)
+    {
+        string t = text.Trim();
+        t = t.Length >= 2 && t.StartsWith('\'') && t.EndsWith('\'') ? t[1..^1] : text;
+        var characters = new System.Text.StringBuilder();
+        for (int i = 0; i < t.Length; ++i)
+        {
+            if ('$' != t[i] || i + 1 == t.Length)
+            {
+                characters.Append(t[i]);
+                continue;
+            }
+            char next = char.ToUpperInvariant(t[++i]);
+            if (i + 1 < t.Length && char.IsAsciiHexDigit(next) && char.IsAsciiHexDigit(t[i + 1]))
+            {
+                characters.Append((char)Convert.ToInt32(t.Substring(i, 2), 16));
+                ++i;
+                continue;
+            }
+            characters.Append(next switch { 'L' => "\n", 'N' => "\r\n", 'P' => "\f", 'R' => "\r", 'T' => "\t", _ => t[i].ToString() });
+        }
+        return characters.ToString();
     }
 }

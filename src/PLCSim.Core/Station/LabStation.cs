@@ -11,7 +11,7 @@ namespace PLCSim.Core.Station;
 /// modules (a box of selector switches, pushbuttons, and lights, two LabVolt 3201-00 Push Buttons and Lights modules,
 /// and a LabVolt 3205-00 jack box). Which controller points the desk box and the 3205-00 are wired to is not known yet;
 /// the wiring here is a placeholder listed in GAPS.md. The analog panel's knob drives channel 0 of the 1734-IE2V and its
-/// meter shows channel 0 of the 1734-OE2V, also placeholders.
+/// meter shows channel 0 of the 1734-OE2V, also placeholders; its rocker switch powers the whole station.
 /// </summary>
 public static class LabStation
 {
@@ -117,7 +117,7 @@ public static class LabStation
         station.Add(new Fixture("HMI", "PanelView 800 2711R-T4T"));
         station.Add(new Fixture("MOTOR", "Motor") { Knob = 0.5 });
         var (analogIn, analogOut) = AddAnalogModules(controller);
-        station.Add(new AnalogPanel("ANALOG", "Analog panel", analogIn, 0, analogOut, 0) { Knob = 0.3 });
+        station.Add(new AnalogPanel("ANALOG", "Analog panel", controller, supply, analogIn, 0, analogOut, 0) { Knob = 0.3 });
         station.Solve();
         return station;
     }

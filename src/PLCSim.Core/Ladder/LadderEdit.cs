@@ -6,12 +6,24 @@ namespace PLCSim.Core.Ladder;
 /// <summary>
 /// A place in a rung that an edit acts on: a position in one series (the rung itself or one leg of a branch), and
 /// the element at that position when one is selected. With no element, the position is an insertion point between
-/// elements (Index 0 is before the first).
+/// elements (Index 0 is before the first). Through, when set, is the other end of a selection of several elements of
+/// the series that starts or ends at Element.
 /// </summary>
-public sealed record LadderCursor(Rung Rung, List<RungElement> Series, int Index, RungElement? Element = null)
+public sealed record LadderCursor(Rung Rung, List<RungElement> Series, int Index, RungElement? Element = null, RungElement? Through = null)
 {
+    /// <summary>The selected elements, in order: none at an insertion point.</summary>
+    public IReadOnlyList<RungElement> Selected
+    {
+        get
+        {
+            int a = null == Element ? -1 : Series.IndexOf(Element);
+            int b = null == Through ? a : Series.IndexOf(Through);
+            return a < 0 || b < 0 ? [] : Series.GetRange(Math.Min(a, b), Math.Abs(a - b) + 1);
+        }
+    }
+
     /// <summary>Where a new instruction goes: after the selected element, or at the insertion point.</summary>
-    public int InsertIndex => null == Element ? Index : Index + 1;
+    public int InsertIndex => 0 == Selected.Count ? Index : Series.IndexOf(Selected[^1]) + 1;
 
     /// <summary>A cursor selecting an element, or null when the element is not on the rung.</summary>
     public static LadderCursor? Select(Rung rung, RungElement element)
@@ -44,8 +56,8 @@ public static class LadderEdit
     }
 
     /// <summary>
-    /// Adds a branch. With an element selected, the element becomes the top leg of a new branch with an empty leg
-    /// below it (a parallel path around it); at an insertion point, a branch with two empty legs is added there.
+    /// Adds a branch. With elements selected, they become the top leg of a new branch with an empty leg below it (a
+    /// parallel path around them); at an insertion point, a branch with two empty legs is added there.
     /// Selects the new branch.
     /// </summary>
     public static LadderCursor AddBranch(LadderCursor at)
@@ -54,9 +66,11 @@ public static class LadderEdit
         int index;
         if (null != at.Element)
         {
-            index = at.Series.IndexOf(at.Element);
-            branch = new BranchElement([[at.Element], []]);
-            at.Series[index] = branch;
+            var selected = at.Selected.ToList();
+            index = at.Series.IndexOf(selected[0]);
+            branch = new BranchElement([selected, []]);
+            at.Series.RemoveRange(index, selected.Count);
+            at.Series.Insert(index, branch);
         }
         else
         {
@@ -76,7 +90,53 @@ public static class LadderEdit
     }
 
     /// <summary>
-    /// Deletes the selected element (a branch with everything on it). An empty leg selected as an insertion point is
+    /// Moves one end of a branch along the rung, as dragging a branch's end does in Studio 5000. Moved out past
+    /// elements beside the branch, it takes them onto the branch's top leg; moved in along the top leg, it leaves the
+    /// elements it passes beside the branch.
+    /// </summary>
+    /// <param name="rung">The rung.</param>
+    /// <param name="branch">The branch.</param>
+    /// <param name="right">True for the branch's right end, false for its left.</param>
+    /// <param name="series">The series the end is moved to: the one that holds the branch, or its top leg.</param>
+    /// <param name="index">The insertion point in that series.</param>
+    /// <returns>The cursor selecting the branch, or null when the end cannot go there.</returns>
+    public static LadderCursor? MoveBranchEnd(Rung rung, BranchElement branch, bool right, List<RungElement> series, int index)
+    {
+        if (SeriesOf(rung.Elements, branch) is not { } parent)
+        {
+            return null;
+        }
+        int at = parent.IndexOf(branch);
+        var top = branch.Legs[0];
+        if (ReferenceEquals(series, parent) && right && index > at + 1)
+        {
+            top.AddRange(parent.GetRange(at + 1, index - at - 1));
+            parent.RemoveRange(at + 1, index - at - 1);
+        }
+        else if (ReferenceEquals(series, parent) && !right && index < at)
+        {
+            top.InsertRange(0, parent.GetRange(index, at - index));
+            parent.RemoveRange(index, at - index);
+        }
+        else if (ReferenceEquals(series, top) && right && index < top.Count)
+        {
+            parent.InsertRange(at + 1, top.GetRange(index, top.Count - index));
+            top.RemoveRange(index, top.Count - index);
+        }
+        else if (ReferenceEquals(series, top) && !right && index > 0)
+        {
+            parent.InsertRange(at, top.GetRange(0, index));
+            top.RemoveRange(0, index);
+        }
+        else
+        {
+            return null;
+        }
+        return LadderCursor.Select(rung, branch);
+    }
+
+    /// <summary>
+    /// Deletes the selected elements (a branch with everything on it). An empty leg selected as an insertion point is
     /// deleted from its branch; a branch left with one leg is replaced by that leg's elements. Returns the cursor to
     /// select next, or null when nothing was deleted.
     /// </summary>
@@ -84,12 +144,13 @@ public static class LadderEdit
     {
         if (null != at.Element)
         {
-            int index = at.Series.IndexOf(at.Element);
-            if (index < 0)
+            var selected = at.Selected;
+            if (0 == selected.Count)
             {
                 return null;
             }
-            at.Series.RemoveAt(index);
+            int index = at.Series.IndexOf(selected[0]);
+            at.Series.RemoveRange(index, selected.Count);
             return new LadderCursor(at.Rung, at.Series, index);
         }
         if (0 == at.Series.Count && BranchOf(at.Rung.Elements, at.Series) is var (branch, parent) && null != branch)
@@ -119,36 +180,38 @@ public static class LadderEdit
     }
 
     /// <summary>
-    /// Moves an element (an instruction, or a branch with everything on it) to a place on a wire, as dragging it in
-    /// Studio 5000 does, or with <paramref name="copy"/> puts a copy there and leaves the element where it was. The
-    /// place may be on another rung. Returns the cursor selecting the element at its new place, or null when the
-    /// place is inside the branch being moved, where it cannot go.
+    /// Moves the selected elements (instructions, and branches with everything on them) to a place on a wire, as dragging
+    /// them in Studio 5000 does, or with <paramref name="copy"/> puts copies there and leaves them where they were. The
+    /// place may be on another rung. Returns the cursor selecting the elements at their new place, or null when the
+    /// place is inside a branch being moved, where it cannot go.
     /// </summary>
     public static LadderCursor? Move(LadderCursor from, LadderCursor to, bool copy)
     {
-        if (from.Element is not { } element || SeriesOf(from.Rung.Elements, element) is not { } source)
+        var moving = from.Selected.ToList();
+        if (0 == moving.Count || SeriesOf(from.Rung.Elements, moving[0]) is not { } source)
         {
             return null;
         }
-        if (element is BranchElement branch && branch.Legs.Any(leg => ReferenceEquals(leg, to.Series) || null != FindSeries(leg, to.Series)))
+        if (moving.OfType<BranchElement>().SelectMany(branch => branch.Legs).Any(leg => ReferenceEquals(leg, to.Series) || null != FindSeries(leg, to.Series)))
         {
             return null;
         }
         int index = Math.Clamp(to.InsertIndex, 0, to.Series.Count);
         if (copy)
         {
-            var clone = RungText.Parse(RungText.FormatElements([element]))[0];
-            to.Series.Insert(index, clone);
-            return new LadderCursor(to.Rung, to.Series, index, clone);
+            moving = RungText.Parse(RungText.FormatElements(moving));
         }
-        int at = source.IndexOf(element);
-        if (ReferenceEquals(source, to.Series) && at < index)
+        else
         {
-            --index;
+            int at = source.IndexOf(moving[0]);
+            if (ReferenceEquals(source, to.Series) && at < index)
+            {
+                index -= Math.Min(moving.Count, index - at);
+            }
+            source.RemoveRange(at, moving.Count);
         }
-        source.RemoveAt(at);
-        to.Series.Insert(index, element);
-        return new LadderCursor(to.Rung, to.Series, index, element);
+        to.Series.InsertRange(index, moving);
+        return new LadderCursor(to.Rung, to.Series, index, moving[0], moving.Count > 1 ? moving[^1] : null);
     }
 
     /// <summary>
@@ -194,8 +257,16 @@ public static class LadderEdit
     }
 
     /// <summary>Replaces one operand of an instruction.</summary>
-    public static void SetOperand(InstructionElement element, int index, string text) =>
+    public static void SetOperand(InstructionElement element, int index, string text)
+    {
         element.OperandTexts[index] = string.IsNullOrWhiteSpace(text) ? "?" : text.Trim();
+        // GSV and SSV: a class with one object, such as WallClockTime, has an empty Instance Name.
+        if (element.Mnemonic is "GSV" or "SSV" && index < 2)
+        {
+            bool none = Instructions.SystemObjects.HasNoInstance(element.OperandTexts[0]);
+            element.OperandTexts[1] = none ? "" : "" == element.OperandTexts[1] ? "?" : element.OperandTexts[1];
+        }
+    }
 
     /// <summary>The series (the rung's or a leg's) that holds an element, or null.</summary>
     public static List<RungElement>? SeriesOf(List<RungElement> series, RungElement element)

@@ -4,17 +4,19 @@
 using PLCSim.Core;
 using PLCSim.Core.Data;
 using PLCSim.Core.L5X;
+using PLCSim.Core.Ladder;
 
 namespace PLCSim.Tests;
 
 /// <summary>
-/// The lab check program (tools/LabChecks) gives the values a lab 1769-L16ER-BB1B gave, as its README lists them.
+/// The lab check program (tools/LabChecks) gives the values its README lists: those a lab 1769-L16ER-BB1B gave, and
+/// PLCSim's own answers for the checks still to measure.
 /// When a check is added or a controller answers differently, change PLCSim, this test, the README, and GAPS.md
 /// together.
 /// </summary>
 public class LabCheckTests
 {
-    private static Controller RunLabChecks()
+    private static Controller RunLabChecks(Action<Controller>? addByHand = null)
     {
         string folder = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(folder, "PLCSim.sln")))
@@ -22,6 +24,7 @@ public class LabCheckTests
             folder = Path.GetDirectoryName(folder) ?? throw new DirectoryNotFoundException("PLCSim.sln was not found.");
         }
         var controller = L5xFile.Load(File.ReadAllText(Path.Combine(folder, "tools", "LabChecks", "PLCSim-lab-checks.L5X")));
+        addByHand?.Invoke(controller);
         Assert.Empty(controller.GoToRun());
         for (int i = 0; i < 5; ++i)
         {
@@ -59,5 +62,21 @@ public class LabCheckTests
         {
             Assert.True(value == Value(controller, operand), $"{operand} is {Value(controller, operand)}, not {value}");
         }
+    }
+
+    /// <summary>T21 and T22 are not measured yet; these are PLCSim's answers, as the README lists them.</summary>
+    [Fact]
+    public void TheRestOfARungRunsAfterATrueTndOrRetUntilALabControllerSaysOtherwise()
+    {
+        var controller = RunLabChecks(controller =>
+        {
+            var program = controller.Programs[0];
+            var subroutine = new Routine("T22_Sub");
+            subroutine.Rungs.Add(Rung.Parse("RET()MOVE(1,T22_AfterRet);"));
+            program.Routines.Add(subroutine);
+            program.MainRoutine!.Rungs.Insert(0, Rung.Parse("JSR(T22_Sub,0);"));
+        });
+        Assert.Equal(1, Value(controller, "T21_AfterTnd"));
+        Assert.Equal(1, Value(controller, "T22_AfterRet"));
     }
 }

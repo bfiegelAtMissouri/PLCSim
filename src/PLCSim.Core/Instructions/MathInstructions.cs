@@ -7,18 +7,31 @@ using PLCSim.Core.Ladder;
 namespace PLCSim.Core.Instructions;
 
 /// <summary>A comparison of two sources (EQ, NE, LT, LE, GT, GE; EQU, NEQ, LES, LEQ, GRT, and GEQ before Logix
-/// Designer version 36). Mixed REAL and integer operands compare as REAL values.</summary>
+/// Designer version 36). Mixed REAL and integer operands compare as REAL values. Two STRING tags compare character by
+/// character by their ASCII codes, as in a telephone directory, so case matters (1756-RM018).</summary>
 public sealed class Compare(string mnemonic, string title, Func<double, double, bool> test) : Instruction
 {
     public override string Mnemonic => mnemonic;
     public override string Title => title;
-    public override OperandKind[] Operands => [OperandKind.Source, OperandKind.Source];
+    public override OperandKind[] Operands => [OperandKind.SourceOrString, OperandKind.SourceOrString];
+
+    public override string? CheckOperands(IReadOnlyList<Operand> operands, Func<Operand, DataRef> resolve)
+    {
+        bool IsString(Operand operand) => !operand.IsConstant && resolve(operand).IsString;
+        return IsString(operands[0]) == IsString(operands[1]) ? null : $"{mnemonic} compares two numbers or two STRING tags, not one of each.";
+    }
 
     public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
     {
         if (!rungIn)
         {
             return false;
+        }
+        if (!element.Operands[0].IsConstant && context.Resolve(element.Operands[0]).IsString)
+        {
+            return StringInstruction.Read(context, element.Operands[0]) is { } first
+                && StringInstruction.Read(context, element.Operands[1]) is { } second
+                && test(string.CompareOrdinal(first, second), 0);
         }
         var a = context.GetNumber(element.Operands[0]);
         var b = context.GetNumber(element.Operands[1]);

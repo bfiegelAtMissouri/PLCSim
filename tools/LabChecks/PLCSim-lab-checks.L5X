@@ -204,6 +204,16 @@
 <![CDATA[0.0]]>
 </Data>
 </Tag>
+<Tag Name="T21_AfterTnd" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
+<Tag Name="T22_AfterRet" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+<Data Format="L5K">
+<![CDATA[0]]>
+</Data>
+</Tag>
 </Tags>
 <Programs Use="Context">
 <Program Use="Context" Name="MainProgram">
@@ -376,6 +386,14 @@
 </Comment>
 <Text>
 <![CDATA[XIC(T18_Load)FFL(5,T18_Fifo[0],T18_FifoCtl,4,0);]]>
+</Text>
+</Rung>
+<Rung Use="Target" Number="21" Type="N">
+<Comment>
+<![CDATA[T21: does the rest of a rung run after a true TND? Keep this rung last: nothing below it runs.]]>
+</Comment>
+<Text>
+<![CDATA[TND()MOVE(1,T21_AfterTnd);]]>
 </Text>
 </Rung>
 </RLLContent>

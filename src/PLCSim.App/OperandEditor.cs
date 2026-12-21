@@ -35,7 +35,7 @@ public sealed class OperandEditor
     private Func<IEnumerable<string>>? candidates;
 
     /// <summary>The data types a new tag can have.</summary>
-    public static readonly string[] TypeNames = ["BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER", "CONTROL", "PID"];
+    public static readonly string[] TypeNames = ["BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER", "CONTROL", "PID", "STRING"];
 
     public OperandEditor(Control target)
     {
@@ -102,7 +102,7 @@ public sealed class OperandEditor
         var definition = InstructionSet.Find(instruction.Mnemonic);
         var kind = definition?.OperandsFor(instruction.OperandTexts).ElementAtOrDefault(operandIndex) ?? OperandKind.Source;
         namesNotTags = kind is OperandKind.Routine or OperandKind.Label or OperandKind.Immediate or OperandKind.Expression
-            or OperandKind.Choice;
+            or OperandKind.Choice or OperandKind.Mode or OperandKind.SystemName;
         title.Text = $"{instruction.Mnemonic} operand {operandIndex + 1}: {Describe(kind, definition, operandIndex)}";
         createType.SelectedItem = DefaultType(kind, definition);
         candidates = () => Candidates(kind, definition);
@@ -186,6 +186,10 @@ public sealed class OperandEditor
         OperandKind.AnyTag => "a tag, array element, or member",
         OperandKind.AnyArray => "the first element of an array, such as Queue[0]",
         OperandKind.ArrayTag => "an array tag, such as Values",
+        OperandKind.Mode => "ALL, INC, or the number of elements for each scan",
+        OperandKind.SystemName => index switch { 0 => "a class name", 1 => "an instance name", _ => "an attribute name" },
+        OperandKind.String => "a STRING tag",
+        OperandKind.SourceOrString => "a number, a numeric tag, or a STRING tag",
         OperandKind.Choice => "one of " + string.Join(", ", definition?.Choices(index) ?? []),
         _ => "a number",
     };
@@ -193,6 +197,7 @@ public sealed class OperandEditor
     private static string DefaultType(OperandKind kind, Instruction? definition) => kind switch
     {
         OperandKind.Bit => "BOOL",
+        OperandKind.String => "STRING",
         OperandKind.Structure => definition?.StructureType?.Name ?? "TIMER",
         OperandKind.Source when definition is Trunc => "REAL",
         _ => "DINT",
@@ -210,6 +215,16 @@ public sealed class OperandEditor
             foreach (string choice in definition?.Choices(index) ?? [])
             {
                 yield return choice;
+            }
+            yield break;
+        }
+        if (OperandKind.Mode == kind || OperandKind.SystemName == kind)
+        {
+            var names = OperandKind.Mode == kind ? ArrayLoop.ModeWords
+                : (definition as SystemValue)?.Names(index, element!.OperandTexts, Controller) ?? [];
+            foreach (string name in names)
+            {
+                yield return name;
             }
             yield break;
         }
@@ -252,6 +267,8 @@ public sealed class OperandEditor
                     || (definition is Res && Res.Resets(target.Type))),
                 OperandKind.Array or OperandKind.AnyArray or OperandKind.ArrayTag => false,
                 OperandKind.AnyTag => !target.IsBit,
+                OperandKind.String => target.IsString,
+                OperandKind.SourceOrString => target.IsString || (target.Type is AtomicType && !target.IsBoolean),
                 OperandKind.Integer or OperandKind.IntegerTag => target.Type is AtomicType { IsInteger: true } && !target.IsBoolean,
                 _ => target.Type is AtomicType && !target.IsBoolean,
             };
@@ -311,6 +328,15 @@ public sealed class OperandEditor
                             }
                         }
                     }
+                    break;
+                case OperandKind.String:
+                    if (place.IsString)
+                    {
+                        yield return tag.Name;
+                    }
+                    break;
+                case OperandKind.SourceOrString when place.IsString:
+                    yield return tag.Name;
                     break;
                 case OperandKind.Structure:
                     if (tag.Type == definition?.StructureType || (definition is Res && Res.Resets(tag.Type)))

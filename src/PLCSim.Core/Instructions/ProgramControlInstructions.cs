@@ -83,7 +83,7 @@ public sealed class Jsr : Instruction
     public override void Prescan(ScanContext context, InstructionElement element) =>
         context.Controller.PrescanSubroutine(context.Program!, Subroutine(context, element));
 
-    private static Routine Subroutine(ScanContext context, InstructionElement element)
+    internal static Routine Subroutine(ScanContext context, InstructionElement element)
     {
         string name = element.OperandTexts[0];
         return context.Program?.Routines.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase))

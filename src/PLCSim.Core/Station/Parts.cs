@@ -19,7 +19,11 @@ public sealed class Supply24 : Part
 
     public Terminal Minus { get; }
 
-    public override IEnumerable<(Terminal, Potential)> Sources() => [(Plus, Potential.Plus24), (Minus, Potential.Zero)];
+    /// <summary>Whether the supply has power. While it is off, both terminals float.</summary>
+    public bool On { get; set; } = true;
+
+    public override IEnumerable<(Terminal, Potential)> Sources() =>
+        On ? [(Plus, Potential.Plus24), (Minus, Potential.Zero)] : [];
 }
 
 /// <summary>
@@ -244,18 +248,26 @@ public class Fixture : Part
 }
 
 /// <summary>
-/// The analog panel: its Analog In knob sets the voltage at an analog input channel, 0 to 10 V across the knob's turn
-/// while the panel's switch is on and 0 V while it is off, and its 0 to 10 V meter shows the voltage of an analog
-/// output channel. Which channels they are wired to, and what the switch powers, are placeholders (GAPS.md).
+/// The analog panel: its Analog In knob sets the voltage at an analog input channel, 0 to 10 V across the knob's turn,
+/// and its 0 to 10 V meter shows the voltage of an analog output channel. Which channels they are wired to is a
+/// placeholder (GAPS.md). Its On/Off rocker is the station's power switch, as a trace at a lab station showed: off, the
+/// 24 V supply and the controller have no power.
 /// </summary>
 public sealed class AnalogPanel : Fixture
 {
     /// <summary>The knob's voltage with the knob turned fully clockwise.</summary>
     public const double FullScale = 10;
 
-    public AnalogPanel(string id, string label, AnalogInputModule input, int inputChannel, AnalogOutputModule output, int outputChannel)
+    private readonly Controller controller;
+    private readonly Supply24 supply;
+
+    public AnalogPanel(string id, string label, Controller controller, Supply24 supply, AnalogInputModule input,
+        int inputChannel, AnalogOutputModule output, int outputChannel)
         : base(id, label)
     {
+        this.controller = controller;
+        this.supply = supply;
+        On = true;
         Input = input;
         InputChannel = inputChannel;
         Output = output;
@@ -279,6 +291,16 @@ public sealed class AnalogPanel : Fixture
     public override bool Update(Station station)
     {
         Input.FieldVolts[InputChannel] = KnobVolts;
-        return false;
+        bool changed = supply.On != On;
+        supply.On = On;
+        if (On)
+        {
+            controller.PowerOn();
+        }
+        else
+        {
+            controller.PowerOff();
+        }
+        return changed;
     }
 }

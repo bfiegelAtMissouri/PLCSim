@@ -112,6 +112,7 @@ public static class L5xFile
                 notes.Add($"Task {name} is a {type.ToLowerInvariant()} task; only the continuous task runs so far, so its programs ({string.Join(", ", scheduled)}) do not run.");
                 continue;
             }
+            controller.TaskName = 0 == name.Length ? controller.TaskName : name;
             foreach (string programName in scheduled)
             {
                 var program = controller.Programs.FirstOrDefault(p => string.Equals(p.Name, programName, StringComparison.OrdinalIgnoreCase));
@@ -166,6 +167,11 @@ public static class L5xFile
                 }
                 var tag = scope.Add(new Tag(name, type, length));
                 tag.Description = ((string?)element.Element("Description") ?? "").Trim();
+                if (StructType.String == type)
+                {
+                    ReadStrings(tag, element);
+                    continue;
+                }
                 string? l5k = element.Elements("Data").FirstOrDefault(data => "L5K" == (string?)data.Attribute("Format"))?.Value;
                 if (null != l5k)
                 {
@@ -176,6 +182,33 @@ public static class L5xFile
             {
                 notes.Add($"Tag {name} ({where}) could not be read ({exception.Message}); it is left out.");
             }
+        }
+    }
+
+    /// <summary>
+    /// Reads a STRING tag's characters: from the String form of its data ('text' with a Length), or for an array from the
+    /// L5K form ([[5,'Hello$00$00'],[3,'abc$00']]), where .LEN says how many of the characters count.
+    /// </summary>
+    private static void ReadStrings(Tag tag, XElement element)
+    {
+        var data = element.Elements("Data").ToList();
+        if (!tag.IsArray && data.FirstOrDefault(d => "String" == (string?)d.Attribute("Format")) is { } single)
+        {
+            tag.Ref.SetText(StringText.Unquote(single.Value.Trim()));
+            return;
+        }
+        string l5k = data.FirstOrDefault(d => "L5K" == (string?)d.Attribute("Format"))?.Value ?? "";
+        int index = 0;
+        foreach (System.Text.RegularExpressions.Match match in
+            System.Text.RegularExpressions.Regex.Matches(l5k, @"([0-9]+)\s*,\s*'((?:\$.|[^'$])*)'", System.Text.RegularExpressions.RegexOptions.Singleline))
+        {
+            if (index >= Math.Max(1, tag.Length))
+            {
+                return;
+            }
+            string text = StringText.Unquote($"'{match.Groups[2].Value}'");
+            int length = Math.Min(text.Length, int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture));
+            new DataRef(tag.Data, index++ * tag.Type.Size, tag.Type).SetText(text[..length]);
         }
     }
 
@@ -225,13 +258,35 @@ public static class L5xFile
 
     private static string WriteL5k(Tag tag)
     {
+        if (StructType.String == tag.Type)
+        {
+            var strings = Enumerable.Range(0, Math.Max(1, tag.Length)).Select(i =>
+            {
+                string text = new DataRef(tag.Data, i * tag.Type.Size, tag.Type).GetText() ?? "";
+                return $"[{text.Length},{StringText.Quote(text.PadRight(StructType.StringCapacity, '\0'))}]";
+            });
+            return tag.IsArray ? $"[{string.Join(',', strings)}]" : strings.First();
+        }
         var values = Places(tag).Select(place => place.IsReal
             ? place.GetReal().ToString("R", CultureInfo.InvariantCulture)
             : place.GetInteger().ToString(CultureInfo.InvariantCulture)).ToList();
         return tag.IsArray || tag.Type is StructType ? $"[{string.Join(',', values)}]" : values[0];
     }
 
-    public static string Save(Controller controller)
+    /// <summary>The XML processing instruction that holds one patch lead, as its two jacks separated by a space. A
+    /// program that does not know it, such as Studio 5000, must skip it by XML's rules (GAPS.md).</summary>
+    private const string LeadInstruction = "PLCSim-lead";
+
+    /// <summary>The patch leads saved in a project, to add to a station with <see cref="Station.Station.TryPatch"/>.</summary>
+    public static List<(string From, string To)> LoadPatchLeads(string xml) => XDocument.Parse(xml).Root!.Nodes()
+        .OfType<XProcessingInstruction>()
+        .Where(instruction => LeadInstruction == instruction.Target)
+        .Select(instruction => instruction.Data.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        .Where(jacks => 2 == jacks.Length)
+        .Select(jacks => (jacks[0], jacks[1])).ToList();
+
+    /// <summary>Writes the project as L5X, with the station's patch leads when a station is given.</summary>
+    public static string Save(Controller controller, Station.Station? station = null)
     {
         var controllerElement = new XElement("Controller",
             new XAttribute("Use", "Target"),
@@ -242,7 +297,7 @@ public static class L5xFile
             new XElement("Tags", WriteTags(controller.Tags)),
             new XElement("Programs", controller.Programs.Select(WriteProgram)),
             new XElement("Tasks", new XElement("Task",
-                new XAttribute("Name", "MainTask"),
+                new XAttribute("Name", controller.TaskName),
                 new XAttribute("Type", "CONTINUOUS"),
                 new XElement("ScheduledPrograms", controller.Programs.Where(program => program.Scheduled).Select(program =>
                     new XElement("ScheduledProgram", new XAttribute("Name", program.Name)))))));
@@ -252,6 +307,7 @@ public static class L5xFile
             new XAttribute("TargetName", controller.Name),
             new XAttribute("TargetType", "Controller"),
             new XAttribute("ContainsContext", "false"),
+            station?.PatchLeads.Select(lead => new XProcessingInstruction(LeadInstruction, $"{lead.From} {lead.To}")),
             controllerElement);
         return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root).ToString();
     }
@@ -286,5 +342,9 @@ public static class L5xFile
             new XAttribute("DataType", tag.Type.Name),
             tag.IsArray ? new XAttribute("Dimensions", tag.Length) : null,
             string.IsNullOrEmpty(tag.Description) ? null : new XElement("Description", new XCData(tag.Description)),
-            new XElement("Data", new XAttribute("Format", "L5K"), new XCData(WriteL5k(tag)))));
+            new XElement("Data", new XAttribute("Format", "L5K"), new XCData(WriteL5k(tag))),
+            StructType.String == tag.Type && !tag.IsArray
+                ? new XElement("Data", new XAttribute("Format", "String"), new XAttribute("Length", (tag.Ref.GetText() ?? "").Length),
+                    new XCData(tag.Ref.Format()))
+                : null));
 }

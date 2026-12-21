@@ -64,6 +64,18 @@ public enum OperandKind
 
     /// <summary>One of a list of words (SWPB's Order Mode); the words are in <see cref="Instruction.Choices"/>.</summary>
     Choice,
+
+    /// <summary>How FAL and FSC spread their work over scans: ALL, INC, or a number of elements for each scan.</summary>
+    Mode,
+
+    /// <summary>The class, instance, or attribute name of a system object (GSV and SSV).</summary>
+    SystemName,
+
+    /// <summary>A STRING tag, element, or member.</summary>
+    String,
+
+    /// <summary>A number, or a STRING tag to compare with another (EQ, NE, LT, LE, GT, and GE).</summary>
+    SourceOrString,
 }
 
 /// <summary>

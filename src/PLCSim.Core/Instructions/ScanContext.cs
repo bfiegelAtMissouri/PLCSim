@@ -43,6 +43,15 @@ public sealed class ScanContext
     /// <summary>Set by a true RET: the subroutine ends after this rung.</summary>
     internal bool Returning { get; set; }
 
+    /// <summary>Set by a true BRK: every routine up to the innermost FOR ends after its rung.</summary>
+    internal bool Breaking { get; set; }
+
+    /// <summary>How many FOR instructions are running, one inside another.</summary>
+    internal int ForDepth { get; set; }
+
+    /// <summary>The routines prescanned so far on this change to Run, which a FOR does not prescan again.</summary>
+    internal HashSet<Routine> Prescanned { get; } = [];
+
     /// <summary>The program's MCR override: while it is on, each rung runs as if its rung-condition-in were false
     /// (1756-RM018, MCR).</summary>
     internal bool McrOverride { get; set; }

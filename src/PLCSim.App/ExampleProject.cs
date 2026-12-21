@@ -45,7 +45,7 @@ public static class ExampleProject
             ("XIC(Parts.DN)OTE(CountLight);", "DO 5 (CountLight, output 5) turns on after 5 parts."),
             ("XIC(ResetCount)RES(Parts);", "DI 5 (ResetCount, input 5) resets the part count."),
             ("MOVE(AnalogIn,AnalogOut);",
-                "Turn on the analog panel: the Analog Out meter follows the Analog In knob. Both channels count 0 to 10,000 for 0 to 10 V, so MOVE copies one to the other."),
+                "The Analog Out meter follows the Analog In knob. Both channels count 0 to 10,000 for 0 to 10 V, so MOVE copies one to the other."),
         ];
         foreach (var (text, comment) in rungs)
         {

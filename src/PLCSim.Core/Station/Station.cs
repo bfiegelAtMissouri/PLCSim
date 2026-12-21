@@ -140,6 +140,25 @@ public sealed class Station
         return wire;
     }
 
+    /// <summary>The patch leads, each as its two jacks written as part and terminal ("TB.24V", "LV1_PB1.A").</summary>
+    public IEnumerable<(string From, string To)> PatchLeads =>
+        Wires.Where(wire => wire.IsPatchLead).Select(wire => (wire.From.ToString(), wire.To.ToString()));
+
+    /// <summary>Adds a patch lead between two jacks named as <see cref="PatchLeads"/> gives them. Returns false when
+    /// the station has no such jacks.</summary>
+    public bool TryPatch(string from, string to)
+    {
+        var jacks = Parts.SelectMany(part => part.Terminals).Where(terminal => terminal.IsJack).ToList();
+        var a = jacks.FirstOrDefault(jack => jack.ToString() == from);
+        var b = jacks.FirstOrDefault(jack => jack.ToString() == to);
+        if (null == a || null == b || ReferenceEquals(a, b))
+        {
+            return false;
+        }
+        Patch(a, b);
+        return true;
+    }
+
     public Potential PotentialOf(Terminal terminal) => potentials.GetValueOrDefault(terminal);
 
     /// <summary>Solves the circuit and updates the parts.</summary>

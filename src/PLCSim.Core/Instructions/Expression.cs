@@ -44,6 +44,14 @@ public sealed class Expression
 
     public string Text { get; }
 
+    /// <summary>True for one comparison between two operands (A = B), the only expression that can compare STRING
+    /// tags.</summary>
+    internal bool IsComparisonOfTwoOperands =>
+        root is Binary { Left: Value, Right: Value, Operator: "=" or "<>" or "<" or "<=" or ">" or ">=" };
+
+    /// <summary>Set by the verifier when the two operands are STRING tags.</summary>
+    internal bool ComparesStrings { get; set; }
+
     /// <summary>The tags and immediate values in the expression, left to right.</summary>
     public IReadOnlyList<Operand> Operands { get; }
 
@@ -66,6 +74,13 @@ public sealed class Expression
     /// </summary>
     public Number Evaluate(ScanContext context, out string? overflow, bool realDestination = false)
     {
+        overflow = null;
+        if (ComparesStrings)
+        {
+            bool match = StringInstruction.Read(context, Operands[0]) is { } a && StringInstruction.Read(context, Operands[1]) is { } b
+                && Evaluator.Compare(((Binary)root).Operator, string.CompareOrdinal(a, b), 0);
+            return Number.FromInteger(match ? 1 : 0);
+        }
         bool real = usesRealFunction || realDestination;
         var values = new Dictionary<Operand, Number>(ReferenceEqualityComparer.Instance);
         foreach (var operand in Operands)
@@ -459,7 +474,7 @@ public sealed class Expression
 
         private static int ToDint(double value) => unchecked((int)(long)Math.Round(value, MidpointRounding.ToEven));
 
-        private static bool Compare<T>(string op, T a, T b) where T : IComparable<T> => op switch
+        public static bool Compare<T>(string op, T a, T b) where T : IComparable<T> => op switch
         {
             "=" => 0 == a.CompareTo(b),
             "<>" => 0 != a.CompareTo(b),

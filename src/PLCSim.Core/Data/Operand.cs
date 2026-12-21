@@ -50,6 +50,51 @@ public sealed class TagScope
         return tag;
     }
 
+    /// <summary>True when the scope has a tag or alias tag of this name.</summary>
+    public bool Contains(string name) => tags.ContainsKey(name) || aliases.ContainsKey(name);
+
+    /// <summary>Renames a tag or alias tag, keeping its place. An ArgumentException says why the name was refused.</summary>
+    internal void Rename(string from, string to)
+    {
+        if (!Tag.IsValidName(to))
+        {
+            throw new ArgumentException($"\"{to}\" is not a valid tag name.");
+        }
+        if (!string.Equals(from, to, StringComparison.OrdinalIgnoreCase) && Contains(to))
+        {
+            throw new ArgumentException($"A tag named {to} already exists.");
+        }
+        if (tags.Remove(from, out var tag))
+        {
+            tag.Name = to;
+            tags.Add(to, tag);
+        }
+        else if (aliases.Remove(from, out string? target))
+        {
+            aliases.Add(to, target);
+        }
+        else
+        {
+            throw new ArgumentException($"There is no tag named {from}.");
+        }
+    }
+
+    /// <summary>Changes what the alias tags stand for, to follow a renamed tag.</summary>
+    internal void ChangeAliasTargets(Func<string, string> change)
+    {
+        foreach (string name in aliases.Keys.ToList())
+        {
+            aliases[name] = change(aliases[name]);
+        }
+    }
+
+    /// <summary>Puts a tag in the place of the one with its name.</summary>
+    internal void Replace(Tag tag)
+    {
+        order[order.IndexOf(tags[tag.Name])] = tag;
+        tags[tag.Name] = tag;
+    }
+
     public Tag? Find(string name) => tags.GetValueOrDefault(name);
 
     /// <summary>Deletes a tag or an alias tag. Rungs that use it then fail to verify until it is created again.</summary>
@@ -287,6 +332,18 @@ public sealed class Operand
             if (place.Type is not StructType structure || structure.Find(segment.Name) is not { } member || member.Hidden)
             {
                 throw new OperandException($"{Text}: {place.Type} has no member {segment.Name}.");
+            }
+            if (member.Length > 0)
+            {
+                // An array member, such as a STRING's .DATA[0].
+                place = null != segment.Index
+                    ? Element(place.Buffer, place.Offset + member.Offset, member.Type, member.Length, segment.Index, program, controller)
+                    : throw new OperandException($"{Text}: {member.Name} is an array; give an element: {member.Name}[0].");
+                continue;
+            }
+            if (null != segment.Index)
+            {
+                throw new OperandException($"{Text}: {member.Name} is not an array.");
             }
             place = place.Member(member);
         }

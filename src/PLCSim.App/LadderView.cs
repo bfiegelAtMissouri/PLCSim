@@ -21,7 +21,9 @@ namespace PLCSim.App;
 /// right, and an (End) marker after the last rung. Online, Studio 5000 does not color the rung's wires: it marks each
 /// true instruction with green bars on either side, and each status bit that is on, and PLCSim does the same. Clicking
 /// selects a rung, an instruction, a branch, or a place on a wire to insert at; clicking an operand asks to edit it.
-/// Shift with a click selects the rungs from the last one selected to the one clicked. Dragging an instruction or a
+/// Shift with a click selects the rungs from the last one selected to the one clicked, or with an instruction selected,
+/// the instructions to the one clicked on the same wire. A selected branch has a handle at each end to drag along the
+/// wire. Dragging an instruction or a
 /// branch to a place on a wire moves it there, and dragging rungs by their numbers moves them; holding Ctrl (Command
 /// on a Mac) when dropping copies instead.
 /// </summary>
@@ -79,6 +81,7 @@ public sealed class LadderView : Control
     private sealed record ElementHit(Rect Area, int Rung, RungElement Element) : Hit(Area);
     private sealed record InsertHit(Rect Area, int Rung, List<RungElement> Series, int Index) : Hit(Area);
     private sealed record RungHit(Rect Area, int Rung) : Hit(Area);
+    private sealed record BranchEndHit(Rect Area, int Rung, BranchElement Branch, bool Right) : Hit(Area);
 
     private readonly List<Hit> hits = [];
     private int drawingRung;
@@ -156,6 +159,13 @@ public sealed class LadderView : Control
     /// index to put them before, and whether to copy.</summary>
     public event Action<int, int, int, bool>? RungsDropped;
 
+    /// <summary>Raised when an end of the selected branch is dropped on a place on a wire: the branch, whether it is the
+    /// right end, and the place.</summary>
+    public event Action<BranchElement, bool, LadderCursor>? BranchEndDropped;
+
+    /// <summary>The rungs marked as pending online edits.</summary>
+    public HashSet<Rung> PendingRungs { get; set; } = [];
+
     /// <summary>The selected element or insertion point on the selected rung, or null when the whole rung is selected.</summary>
     public LadderCursor? EditCursor { get; set; }
 
@@ -197,6 +207,14 @@ public sealed class LadderView : Control
         dropTarget = null;
         deferredSelect = -1;
         int rungCount = rungs?.Count ?? 0;
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && EditCursor is { Element: not null } cursor
+            && (hit switch { ElementHit h => h.Element, OperandHit h => h.Element, _ => null }) is { } through && cursor.Series.Contains(through))
+        {
+            // Shift with a click on another instruction of the same series selects them and all between.
+            Select(selectedRung, cursor with { Through = through });
+            dragSource = null;
+            return;
+        }
         if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && RungOf(hit) is int clicked && clicked < rungCount)
         {
             ExtendSelection(clicked);
@@ -206,10 +224,18 @@ public sealed class LadderView : Control
         // A press on an instruction or branch, or on a selected rung's number, may become a drag.
         dragSource = hit switch
         {
-            ElementHit => hit,
+            ElementHit or BranchEndHit => hit,
             RungHit rungHit when point.X < Gutter && rungHit.Rung < rungCount => hit,
             _ => null,
         };
+        if (hit is BranchEndHit)
+        {
+            return;
+        }
+        if (hit is ElementHit part && EditCursor is { Through: not null } several && several.Selected.Contains(part.Element))
+        {
+            return; // keep the selected instructions, to drag them together
+        }
         if (dragSource is RungHit pressed && SelectedRungs is var (first, last) && pressed.Rung >= first && pressed.Rung <= last)
         {
             deferredSelect = pressed.Rung; // keep the selected rungs, to drag them together; a click selects this one
@@ -242,6 +268,7 @@ public sealed class LadderView : Control
         ElementHit h => h.Rung,
         InsertHit h => h.Rung,
         RungHit h => h.Rung,
+        BranchEndHit h => h.Rung,
         _ => null,
     };
 
@@ -259,11 +286,19 @@ public sealed class LadderView : Control
         }
         dragging = true;
         var under = hits.Where(h => h.Area.Contains(point)).OrderBy(h => h.Area.Width * h.Area.Height);
-        dropTarget = dragSource is RungHit
-            ? under.OfType<RungHit>().FirstOrDefault()
-            : under.FirstOrDefault(h => h is InsertHit || (h is ElementHit target && !ReferenceEquals(target.Element, ((ElementHit)dragSource).Element)));
+        dropTarget = dragSource switch
+        {
+            RungHit => under.OfType<RungHit>().FirstOrDefault(),
+            BranchEndHit end => under.OfType<InsertHit>().FirstOrDefault(h => h.Rung == end.Rung),
+            _ => under.FirstOrDefault(h => h is InsertHit || (h is ElementHit target && !Dragged((ElementHit)dragSource).Selected.Contains(target.Element))),
+        };
         InvalidateVisual();
     }
+
+    /// <summary>What dragging an element moves: all the selected ones when it is one of several, or it alone.</summary>
+    private LadderCursor Dragged(ElementHit hit) => EditCursor is { Through: not null } several && several.Selected.Contains(hit.Element)
+        ? several
+        : LadderCursor.Select(Routine!.Rungs[hit.Rung], hit.Element)!;
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
@@ -288,11 +323,14 @@ public sealed class LadderView : Control
         var rungs = routine.Rungs;
         switch (source, target)
         {
+            case (BranchEndHit from, InsertHit to):
+                BranchEndDropped?.Invoke(from.Branch, from.Right, new LadderCursor(rungs[to.Rung], to.Series, to.Index));
+                break;
             case (ElementHit from, InsertHit to):
-                ElementDropped?.Invoke(LadderCursor.Select(rungs[from.Rung], from.Element)!, new LadderCursor(rungs[to.Rung], to.Series, to.Index), copy);
+                ElementDropped?.Invoke(Dragged(from), new LadderCursor(rungs[to.Rung], to.Series, to.Index), copy);
                 break;
             case (ElementHit from, ElementHit to):
-                ElementDropped?.Invoke(LadderCursor.Select(rungs[from.Rung], from.Element)!, LadderCursor.Select(rungs[to.Rung], to.Element)!, copy);
+                ElementDropped?.Invoke(Dragged(from), LadderCursor.Select(rungs[to.Rung], to.Element)!, copy);
                 break;
             case (RungHit from, RungHit to):
                 var (first, last) = SelectedRungs is var (f, l) && from.Rung >= f && from.Rung <= l ? (f, l) : (from.Rung, from.Rung);
@@ -350,6 +388,12 @@ public sealed class LadderView : Control
             {
                 var mark = Text("e", 14, ErrorBrush, Bold);
                 context.DrawText(mark, new Point(6, y + WireY - mark.Height / 2));
+            }
+            if (PendingRungs.Contains(rung))
+            {
+                var pendingMark = Text("i", 14, Live, Bold);
+                context.DrawText(pendingMark, new Point(16, y + WireY - pendingMark.Height / 2));
+                context.FillRectangle(Live, new Rect(Gutter - 4, y, 4, body));
             }
             DrawSeries(context, rung.Elements, LeftRail, right, y, topLevel: true);
             y += body + RungGap;
@@ -517,6 +561,16 @@ public sealed class LadderView : Control
             if (IsSelected(element))
             {
                 context.DrawRectangle(null, SelectionPen, new Rect(x + 2, y + 1, w - 4, Math.Max(CellHeight, h) - 4), 4, 4);
+                if (element is BranchElement selectedBranch && null == EditCursor?.Through)
+                {
+                    // Handles at the branch's ends, to drag along the wire.
+                    foreach (bool atRight in new[] { false, true })
+                    {
+                        var handle = new Rect((atRight ? x + w : x) - 5, y + WireY - 5, 10, 10);
+                        context.DrawRectangle(Selection, null, handle, 2, 2);
+                        hits.Add(new BranchEndHit(handle, drawingRung, selectedBranch, atRight));
+                    }
+                }
             }
             x += w;
         }
@@ -533,7 +587,7 @@ public sealed class LadderView : Control
         }
     }
 
-    private bool IsSelected(RungElement element) => ReferenceEquals(EditCursor?.Element, element);
+    private bool IsSelected(RungElement element) => EditCursor is { Element: not null } cursor && cursor.Selected.Contains(element);
 
     private void DrawBranch(DrawingContext context, BranchElement branch, double x, double y, double width)
     {
@@ -767,7 +821,16 @@ public sealed class LadderView : Control
                 return member?.GetInteger().ToString(CultureInfo.InvariantCulture) ?? text;
             }
         }
+        if (InstructionSet.Find(element.Mnemonic)?.OperandsFor(element.OperandTexts).ElementAtOrDefault(index)
+            is OperandKind.Mode or OperandKind.SystemName or OperandKind.Routine)
+        {
+            return text; // a name that is not a tag's
+        }
         var place = Resolve(text);
+        if (place is { IsString: true })
+        {
+            return $"{text}  {place.Value.Format()}";
+        }
         if (null == place || place.Value.Type is StructType)
         {
             return text;
@@ -826,6 +889,16 @@ public sealed class LadderView : Control
             "EQ" or "NE" or "LT" or "LE" or "GT" or "GE" => ["Source A", "Source B"],
             "LIMIT" => ["Low Limit", "Test", "High Limit"],
             "MEQ" => ["Source", "Mask", "Compare"],
+            "FAL" => ["Control", "Length", "Position", "Mode", "Dest", "Expression"],
+            "FSC" => ["Control", "Length", "Position", "Mode", "Expression"],
+            "FOR" => ["Routine Name", "Index", "Initial Value", "Terminal Value", "Step Size"],
+            "GSV" => ["Class Name", "Instance Name", "Attribute Name", "Dest"],
+            "SSV" => ["Class Name", "Instance Name", "Attribute Name", "Source"],
+            "DTOS" or "RTOS" or "STOD" or "STOR" or "UPPER" or "LOWER" => ["Source", "Dest"],
+            "CONCAT" => ["Source A", "Source B", "Dest"],
+            "MID" or "DELETE" => ["Source", "Quantity", "Start", "Dest"],
+            "INSERT" => ["Source A", "Source B", "Start", "Dest"],
+            "FIND" => ["Source", "Search", "Start", "Result"],
             "CPT" => ["Dest", "Expression"],
             "CMP" => ["Expression"],
             "OSR" or "OSF" => ["Storage Bit", "Output Bit"],
@@ -863,7 +936,7 @@ public sealed class LadderView : Control
         "CTD" => ["CD", "DN"],
         "BSL" or "BSR" or "SQO" or "SQL" => ["EN", "DN"],
         "FFL" or "LFL" => ["EN", "DN", "EM"],
-        "AVE" or "STD" or "SRT" => ["EN", "DN", "ER"],
+        "AVE" or "STD" or "SRT" or "FAL" or "FSC" => ["EN", "DN", "ER"],
         "FFU" or "LFU" => ["EU", "DN", "EM"],
         _ => [],
     };

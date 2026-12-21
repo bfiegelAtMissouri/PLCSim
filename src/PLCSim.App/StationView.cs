@@ -75,11 +75,14 @@ public sealed class StationView : Control
     /// <summary>Moves the motor disc on by the time since the last frame.</summary>
     public void Animate(double seconds)
     {
-        if (Station?.Parts.OfType<Fixture>().FirstOrDefault(f => "MOTOR" == f.Id) is { On: true } motor)
+        if (Station?.Parts.OfType<Fixture>().FirstOrDefault(f => "MOTOR" == f.Id) is { On: true } motor && HasPower)
         {
             motorAngle = (motorAngle + seconds * 360 * 1.5 * motor.Knob) % 360;
         }
     }
+
+    /// <summary>Whether the station's power switch is on.</summary>
+    private bool HasPower => true == Controller?.IsPowered;
 
     private double Scale => Math.Min(Bounds.Width / DesignWidth, Bounds.Height / DesignHeight);
 
@@ -439,9 +442,9 @@ public sealed class StationView : Control
         var bezel = new Rect(area.X + 18, area.Y + 34, area.Width - 36, 130);
         dc!.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDA)), Outline, bezel, 4, 4);
         var screen = new Rect(bezel.X + 14, bezel.Y + 20, bezel.Width - 28, 72);
-        dc.FillRectangle(hmi.On ? new SolidColorBrush(Color.FromRgb(0x20, 0x30, 0x48)) : Brushes.Black, screen);
+        dc.FillRectangle(hmi.On && HasPower ? new SolidColorBrush(Color.FromRgb(0x20, 0x30, 0x48)) : Brushes.Black, screen);
         Label("Allen-Bradley", bezel.X + 50, bezel.Y + 4, Brushes.DimGray, 9);
-        if (hmi.On)
+        if (hmi.On && HasPower)
         {
             Label("Operator panel", screen.Center.X, screen.Y + 20, Brushes.White, 11);
             Label("not simulated yet", screen.Center.X, screen.Y + 38, Brushes.LightGray, 10);
@@ -468,7 +471,7 @@ public sealed class StationView : Control
         var mark = new Point(center.X + 46 * Math.Sin(angle), center.Y - 46 * Math.Cos(angle));
         dc.DrawEllipse(LabelYellow, null, mark, 6, 6);
         dc.DrawEllipse(LabelYellow, null, center, 7, 7);
-        dc.DrawEllipse(motor.On ? LedRed : new SolidColorBrush(Color.FromRgb(0x50, 0x10, 0x10)), Outline, new Point(area.X + 30, area.Y + 140), 4, 4);
+        dc.DrawEllipse(motor.On && HasPower ? LedRed : new SolidColorBrush(Color.FromRgb(0x50, 0x10, 0x10)), Outline, new Point(area.X + 30, area.Y + 140), 4, 4);
         Knob(motor, new Point(area.X + 60, area.Y + 162));
         Label("Speed", area.X + 112, area.Y + 154, LabelYellow, 13, true);
         ToggleSwitch(motor, new Point(area.X + 50, area.Y + 210));
@@ -519,7 +522,7 @@ public sealed class StationView : Control
         Label("MEAN WELL", supply.Center.X, supply.Y + 50, Brushes.OrangeRed, 9, true);
         Label("SDR-240-24", supply.Center.X, supply.Y + 120, Brushes.White, 10, true);
         Label("24 V 10 A", supply.Center.X, supply.Y + 138, Brushes.White, 9);
-        dc.DrawEllipse(LedGreen, null, new Point(supply.Right - 18, supply.Y + 84), 3, 3);
+        dc.DrawEllipse(HasPower ? LedGreen : LedOff, null, new Point(supply.Right - 18, supply.Y + 84), 3, 3);
         // The controller.
         var plc = new Rect(area.X + 118, area.Y + 20, 300, 200);
         dc.DrawRectangle(ControllerFill, Outline, plc, 3, 3);
@@ -533,7 +536,7 @@ public sealed class StationView : Control
             ("RUN", run ? LedGreen : LedOff),
             ("FORCE", LedOff),
             ("I/O", run ? LedGreen : LedOff),
-            ("OK", faulted ? LedRed : LedGreen),
+            ("OK", !HasPower ? LedOff : faulted ? LedRed : LedGreen),
         ];
         for (int i = 0; i < status.Length; ++i)
         {
@@ -673,6 +676,7 @@ public sealed class StationView : Control
         {
             ("Press a pushbutton with the mouse; click a selector or toggle switch.", Brushes.DimGray),
             ("Turn a knob with the scroll wheel.", Brushes.DimGray),
+            ("The analog panel's On/Off rocker powers the whole station.", Brushes.DimGray),
             ("Patch: click a jack, then another. Right-click a lead to remove it.", Brushes.DimGray),
         };
         if (true == Station?.HasShort)

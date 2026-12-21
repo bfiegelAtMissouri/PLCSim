@@ -25,6 +25,16 @@ public sealed class Toolbox : UserControl
     [
         ("Common", [("Rung", "Rung"), ("Branch", "Branch"), ("Leg", "Branch Level")]),
         ("Advanced Math", [("LOG", "Log Base 10"), ("LN", "Natural Log"), ("EXPT", "X To Power Of Y")]),
+        ("ASCII Conversion",
+        [
+            ("DTOS", "DINT to String"), ("LOWER", "Lower Case"), ("RTOS", "Real to String"), ("STOD", "String To DINT"),
+            ("STOR", "String to Real"), ("UPPER", "Upper Case"),
+        ]),
+        ("ASCII String",
+        [
+            ("DELETE", "Delete Characters From String"), ("MID", "Extract part of String"), ("FIND", "Find a String"),
+            ("INSERT", "Insert String into a String"), ("CONCAT", "String Concatenate"),
+        ]),
         ("Bit",
         [
             ("XIO", "Examine Off"), ("XIC", "Examine On"), ("ONS", "One Shot"), ("OSF", "One Shot Falling"),
@@ -43,7 +53,8 @@ public sealed class Toolbox : UserControl
         ]),
         ("File/Misc.",
         [
-            ("AVE", "Average"), ("COP", "File Copy"), ("FLL", "File Fill"), ("CPS", "File Synchronous Copy"),
+            ("AVE", "Average"), ("FAL", "File Arithmetic and Logic"), ("COP", "File Copy"), ("FLL", "File Fill"),
+            ("FSC", "File Search and Compare"), ("CPS", "File Synchronous Copy"),
             ("SIZE", "Size in Elements"), ("SRT", "Sort"), ("STD", "Standard Deviation"),
         ]),
         ("File/Shift",
@@ -51,6 +62,8 @@ public sealed class Toolbox : UserControl
             ("BSL", "Bit Shift Left"), ("BSR", "Bit Shift Right"), ("FFL", "FIFO Load"), ("FFU", "FIFO Unload"),
             ("LFL", "LIFO Load"), ("LFU", "LIFO Unload"),
         ]),
+        ("For/Break", [("BRK", "Break"), ("FOR", "For")]),
+        ("Input/Output", [("GSV", "Get System Value"), ("SSV", "Set System Value")]),
         ("Math Conversions",
         [
             ("RAD", "Degrees To Radians"), ("BCD_TO", "From BCD"), ("DEG", "Radians To Degrees"), ("TO_BCD", "To BCD"),

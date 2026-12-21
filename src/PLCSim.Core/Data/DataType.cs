@@ -63,7 +63,8 @@ public sealed class AtomicType : DataType
 
 /// <summary>A member of a structure. A BOOL member may be a single bit of a hidden integer (the TIMER's .DN is bit
 /// 29 of its first DINT), so it has a bit number as well as a byte offset.</summary>
-public sealed record Member(string Name, DataType Type, int Offset, int Bit = -1, bool Hidden = false);
+/// <param name="Length">The number of elements for an array member (a STRING's .DATA), or 0 for a single value.</param>
+public sealed record Member(string Name, DataType Type, int Offset, int Bit = -1, bool Hidden = false, int Length = 0);
 
 /// <summary>A structure: TIMER, COUNTER, CONTROL, PID, or a user-defined type.</summary>
 public sealed class StructType : DataType
@@ -116,7 +117,8 @@ public sealed class StructType : DataType
     /// <summary>
     /// CONTROL, used by the bit shift, sequencer, and file instructions: .EN bit 31, .EU bit 30, .DN bit 29, .EM bit
     /// 28, .ER bit 27, .UL bit 26, .IN bit 25, .FD bit 24, then .LEN and .POS as DINTs. The bit numbers within the
-    /// status word are not in the instruction reference (GAPS.md).
+    /// status word are not in the instruction reference (GAPS.md). EX is the internal bit of FAL's and FSC's flow charts;
+    /// its place, bit 23, is PLCSim's.
     /// </summary>
     public static readonly StructType Control = new("CONTROL", 12, new Member[]
     {
@@ -129,6 +131,7 @@ public sealed class StructType : DataType
         new("UL", AtomicType.Bool, 0, 26),
         new("IN", AtomicType.Bool, 0, 25),
         new("FD", AtomicType.Bool, 0, 24),
+        new("EX", AtomicType.Bool, 0, 23, Hidden: true),
         new("LEN", AtomicType.Dint, 4),
         new("POS", AtomicType.Dint, 8),
     });
@@ -167,6 +170,17 @@ public sealed class StructType : DataType
             .. Enumerable.Range(0, PidDataLength).Select(i => new Member($"DATA{i}", AtomicType.Real, PidDataOffset + 4 * i, Hidden: true)),
         ]);
 
+    /// <summary>The most characters a STRING holds.</summary>
+    public const int StringCapacity = 82;
+
+    /// <summary>STRING: .LEN, a DINT with the number of characters, and .DATA, a SINT[82] with their ASCII codes
+    /// (1756-RM018, ASCII String Instructions), in 88 bytes.</summary>
+    public static readonly StructType String = new("STRING", 88, new Member[]
+    {
+        new("LEN", AtomicType.Dint, 0),
+        new("DATA", AtomicType.Sint, 4, Length: StringCapacity),
+    });
+
     /// <summary>The built-in types by name.</summary>
     public static DataType? Predefined(string name) => name.ToUpperInvariant() switch
     {
@@ -180,6 +194,7 @@ public sealed class StructType : DataType
         "COUNTER" => Counter,
         "CONTROL" => Control,
         "PID" => Pid,
+        "STRING" => String,
         _ => null,
     };
 }

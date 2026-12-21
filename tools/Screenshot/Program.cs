@@ -14,7 +14,8 @@ using Avalonia.VisualTree;
 // the routine, a rung with CMP, MEQ, and CPT, the task properties, JMP, LBL, and JSR, copy and paste, and the bit
 // shift, sequencer, and masked move boxes with the analog panel's meter following its knob, the PID and FIFO boxes,
 // the tag editor setting a PID setpoint, several rungs selected, a rung and an instruction being dragged, and the panel
-// a crash report opens. Add steps here to check new UI.
+// a crash report opens, the array loop, FOR, GSV, and string boxes, online edits, a branch's end being dragged, and the
+// station with its power off. Add steps here to check new UI.
 string folder = args.Length > 0 ? args[0] : "screenshots";
 Directory.CreateDirectory(folder);
 // Crash reports from the harness go beside the pictures, not to the user's log folder.
@@ -31,6 +32,7 @@ void Pump(int milliseconds)
     var end = DateTime.Now.AddMilliseconds(milliseconds);
     while (DateTime.Now < end)
     {
+        view.Tick(); // Avalonia's headless platform can stop its timers after a mouse click
         Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         Thread.Sleep(10);
@@ -162,6 +164,15 @@ ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
 Pump(300);
 Save("11-shift-sequencer-analog.png");
 
+// The station with its power switched off at the analog panel's rocker, then on again: the controller goes back to Run.
+analogPanel.On = false;
+Pump(300);
+Save("23-power-off.png");
+Console.WriteLine($"power off: controller powered {ladder.Controller!.IsPowered}");
+analogPanel.On = true;
+Pump(300);
+Console.WriteLine($"power on:  controller powered {ladder.Controller!.IsPowered}, mode {ladder.Controller.Mode}");
+
 // A PID loop and a FIFO load, then the controller tags tab with the PID tag selected and its setpoint entered.
 Click("Program");
 tags.Add(new PLCSim.Core.Data.Tag("Loop", PLCSim.Core.Data.StructType.Pid));
@@ -203,8 +214,9 @@ ladder.SelectedRung = beforeFileMisc - 1;
 Pump(200);
 window.GetVisualDescendants().OfType<TreeViewItem>().First(item => "Controller Tags" == item.Header as string).IsSelected = true;
 Pump(300);
-var tagRows = window.GetVisualDescendants().OfType<ListBox>().First(list => list.ItemsSource is List<string>);
-tagRows.SelectedIndex = ((List<string>)tagRows.ItemsSource!).FindIndex(line => line.StartsWith("Loop ", StringComparison.Ordinal));
+var tagsView = window.GetVisualDescendants().OfType<PLCSim.App.TagsView>().First();
+tagsView.Toggle("RunTimer");
+tagsView.Select("Loop");
 Pump(200);
 window.GetVisualDescendants().OfType<TextBox>().First(box => (box.PlaceholderText ?? "").StartsWith("Member", StringComparison.Ordinal)).Text = ".SP";
 window.GetVisualDescendants().OfType<TextBox>().First(box => "Value" == box.PlaceholderText).Text = "40";
@@ -255,6 +267,81 @@ Pump(100);
 Console.WriteLine("rung 0 after instruction drag:  " + ladder.Routine!.Rungs[0].Text);
 Click("Undo");
 Console.WriteLine("rung 0 after Undo:              " + ladder.Routine!.Rungs[0].Text);
+
+// Undo the rung drag too, so the branch is on rung 0 again.
+Click("Undo");
+
+// The array loop, FOR, GSV, and string instructions, with their tags and a routine for the FOR to call, then Run.
+void Enter(string text)
+{
+    rungText.Text = text;
+    Click("Insert as new rung");
+}
+tags.Add(new PLCSim.Core.Data.Tag("Loops", PLCSim.Core.Data.StructType.Control));
+tags.Add(new PLCSim.Core.Data.Tag("Clock", PLCSim.Core.Data.AtomicType.Dint, 7));
+tags.Add(new PLCSim.Core.Data.Tag("Total", PLCSim.Core.Data.AtomicType.Dint));
+tags.Add(new PLCSim.Core.Data.Tag("Hour", PLCSim.Core.Data.StructType.String));
+tags.Add(new PLCSim.Core.Data.Tag("Label", PLCSim.Core.Data.StructType.String));
+tags.Add(new PLCSim.Core.Data.Tag("Title", PLCSim.Core.Data.StructType.String));
+tags.Find("Label")!.Ref.SetText("Hour: ");
+window.GetVisualDescendants().OfType<TextBox>().First(box => "New routine name" == box.PlaceholderText).Text = "Fill";
+Click("Add");
+Enter("MOVE(Pattern,Steps[Pattern]);");
+window.GetVisualDescendants().OfType<TreeViewItem>().First(item => "MainRoutine (main)" == item.Header as string).IsSelected = true;
+Pump(200);
+int beforeLoops = ladder.Routine!.Rungs.Count;
+ladder.SelectedRung = beforeLoops - 1;
+Enter("XIC(Motor)FAL(Loops,4,0,ALL,Readings[Loops.POS],Steps[Loops.POS] * 2);");
+Enter("FOR(Fill,Pattern,0,3,1);");
+Enter("GSV(WallClockTime,,LocalDateTime,Clock[0])DTOS(Clock[3],Hour)CONCAT(Label,Hour,Title);");
+Click("Run");
+Pump(500);
+ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
+Pump(300);
+Save("19-loops-clock-strings.png");
+
+// Online edits: rung 1 changed while the controller runs, with a branch selected (its end handles) on rung 0.
+Click("Edit online");
+ladder.SelectedRung = 1;
+rungText.Text = "XIC(Motor)XIC(Start)OTE(RunLight);";
+Click("Accept rung text");
+var firstRung = ladder.Routine!.Rungs[0];
+ladder.SelectedRung = 0;
+ladder.EditCursor = PLCSim.Core.Ladder.LadderCursor.Select(firstRung, firstRung.Elements[0]);
+ladderScroll.Offset = new Vector(0, 0);
+Pump(300);
+Save("20-online-edits.png");
+Click("Finalize edits");
+Console.WriteLine($"after Finalize: {ladder.Controller!.Mode}, rung 1 {ladder.Controller.Programs[0].Routines[0].Rungs[1].Text}");
+Click("Program");
+
+// A branch's right end dragged out past the contact beside it (printed before and after), then two instructions
+// selected together with Shift.
+double WireOf(PLCSim.Core.Ladder.Rung rung) => 10 + 42 + (string.IsNullOrWhiteSpace(rung.Comment) ? 0 : 26 + 16 * (rung.Comment.Length / 110));
+firstRung = ladder.Routine!.Rungs[0];
+ladder.EditCursor = PLCSim.Core.Ladder.LadderCursor.Select(firstRung, firstRung.Elements[0]);
+Pump(200);
+Console.WriteLine("rung 0 before branch drag: " + firstRung.Text);
+double wire = WireOf(firstRung);
+var branchEnd = ladder.TranslatePoint(new Point(64 + 16 + 160, wire), window)!.Value;
+var pastContact = ladder.TranslatePoint(new Point(64 + 16 + 160 + 112 + 20, wire), window)!.Value;
+window.MouseDown(branchEnd, MouseButton.Left);
+window.MouseMove(new Point(branchEnd.X + 40, branchEnd.Y), RawInputModifiers.LeftMouseButton);
+window.MouseMove(pastContact, RawInputModifiers.LeftMouseButton);
+Pump(100);
+Save("21-dragging-branch-end.png");
+window.MouseUp(pastContact, MouseButton.Left);
+Pump(100);
+Console.WriteLine("rung 0 after branch drag:  " + ladder.Routine!.Rungs[0].Text);
+Click("Undo");
+firstRung = ladder.Routine!.Rungs[0];
+ladder.EditCursor = PLCSim.Core.Ladder.LadderCursor.Select(firstRung, firstRung.Elements[0]);
+var contact = ladder.TranslatePoint(new Point(64 + 16 + 160 + 56, wire + 14), window)!.Value;
+window.MouseDown(contact, MouseButton.Left, RawInputModifiers.Shift);
+window.MouseUp(contact, MouseButton.Left, RawInputModifiers.Shift);
+Pump(200);
+Save("22-several-selected.png");
+Console.WriteLine($"selected together: {ladder.EditCursor?.Selected.Count}");
 
 // A crash report: the panel that offers to send it.
 PLCSim.App.CrashLog.Note("screenshot harness: raise a test crash");
