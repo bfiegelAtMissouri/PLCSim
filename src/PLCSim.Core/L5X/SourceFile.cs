@@ -15,6 +15,27 @@ internal sealed class SourceFile(XElement root)
     /// <summary>The items in the file that PLCSim could not use, and so does not hold.</summary>
     public HashSet<XElement> LeftOut { get; } = [];
 
+    /// <summary>The XML processing instruction that holds every value of a tag whose type PLCSim otherwise writes by member
+    /// name, so that an Add-On Instruction's local tags are kept too: "Program/Tag" and the values in L5K form, in PLCSim's
+    /// own layout. A program that does not know it must skip it by XML's rules.</summary>
+    public const string ValuesInstruction = "PLCSim-values";
+
+    private Dictionary<string, string>? values;
+
+    /// <summary>All of a tag's values from the file, or null when PLCSim did not write it.</summary>
+    public string? ValuesOf(string program, string tag)
+    {
+        values ??= root.Nodes().OfType<XProcessingInstruction>().Where(i => ValuesInstruction == i.Target)
+            .Select(i => i.Data.Split(' ', 2)).Where(parts => 2 == parts.Length).GroupBy(parts => parts[0], StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First()[1], StringComparer.OrdinalIgnoreCase);
+        return values.GetValueOrDefault($"{program}/{tag}");
+    }
+
+    /// <summary>The instruction for a tag. A string's &gt; is written as its code, since ?&gt; would end the
+    /// instruction.</summary>
+    public static XProcessingInstruction WriteValues(string program, Data.Tag tag) =>
+        new(ValuesInstruction, $"{program}/{tag.Name} {L5kText.Write(tag).Replace(">", "$3E", StringComparison.Ordinal)}");
+
     /// <summary>Elements that hold items with names, matched one by one.</summary>
     private static readonly HashSet<string> Lists =
         ["DataTypes", "AddOnInstructionDefinitions", "Tags", "Programs", "Tasks", "Routines", "Parameters", "LocalTags", "Members"];

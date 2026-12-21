@@ -83,6 +83,10 @@ public sealed class Tag
 
     public string Description { get; set; } = "";
 
+    /// <summary>For a tag whose values an L5X file held in a form PLCSim reads only in part: its bytes as they were read, and
+    /// the file's own data, which is written back while the bytes have not changed.</summary>
+    internal (byte[] Read, IReadOnlyList<System.Xml.Linq.XElement> Data)? FileData { get; set; }
+
     /// <summary>A reference to the whole tag (a single value, not an array).</summary>
     public DataRef Ref => new(Data, 0, Type);
 

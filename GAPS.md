@@ -163,11 +163,14 @@ are not yet confirmed and need a measurement:
   charts and FSC's example show. Run FAL(C,5,0,ALL,...) on a controller and read C.POS. A FAL overflow stores the
   wrapped value and records minor fault type 4, code 4, as other instructions do; the reference says only that .ER is
   set.
-- Add-On Instructions follow 1756-PM010 (the 2009 edition). The values of local tags are not written to an L5X file,
-  since PLCSim does not know how Studio 5000 lays out an instruction's tag, so they start from their first values when a
-  project opens. An InOut parameter of several dimensions, protected source, the Postscan routine, and logic in Function
-  Block Diagram are not supported. How long the EnableIn and EnableOut parameters keep their values between uses, and
-  what prescan passes for a parameter whose argument is out of range, have not been checked.
+- Add-On Instructions follow 1756-PM010 (the 2009 edition). PLCSim does not know how Studio 5000 lays out the local tags
+  in an instruction's tag. A project PLCSim saved keeps their values, in an XML processing instruction (`<?PLCSim-values
+  ...?>`) that only PLCSim reads. A project exported from Studio 5000 opens with the local tags at their first values;
+  saving writes back the file's own data for a tag that has not changed, and otherwise the parameters only, so Studio
+  5000 would start the local tags over. An export of an Add-On Instruction's tag with known local values would show the
+  layout. An InOut parameter of several dimensions, protected source, the Postscan routine, and logic in Function Block
+  Diagram are not supported. How long the EnableIn and EnableOut parameters keep their values between uses, and what
+  prescan passes for a parameter whose argument is out of range, have not been checked.
 - Structured text follows 1756-RM018's chapter on it. Each operation is done with REAL values when either side is a
   REAL, and otherwise with DINT values; whether the controller instead decides for the whole expression, as CPT does, is
   not stated. Check RealTag := 7 / 2 * 1.0 on a controller (PLCSim gives 3.0). The order of operations (comparisons

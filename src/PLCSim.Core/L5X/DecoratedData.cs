@@ -10,8 +10,8 @@ namespace PLCSim.Core.L5X;
 /// <summary>
 /// Values as L5X files write them in the Decorated format, each with its member's name. PLCSim uses it for the types whose
 /// layout in Studio 5000 it does not know: those of Add-On Instructions and of structured text's timers, counters, and
-/// one-shots. An Add-On Instruction's local tags are not in it, so they start from their first values when a project
-/// opens (GAPS.md).
+/// one-shots. An Add-On Instruction's local tags are not in it; PLCSim keeps them beside it
+/// (<see cref="SourceFile.ValuesInstruction"/>).
 /// </summary>
 internal static class DecoratedData
 {

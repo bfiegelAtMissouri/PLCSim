@@ -49,7 +49,7 @@ public static class L5xFile
         }
         controller.FaultHandlerName = NameOf(controllerElement, "MajorFaultProgram");
         controller.PowerUpHandlerName = NameOf(controllerElement, "PowerLossProgram");
-        ReadTags(controllerElement.Element("Tags"), controller.Tags, controller.UserTypes, "controller", file, notes);
+        ReadTags(controllerElement.Element("Tags"), controller.Tags, controller.UserTypes, "", file, notes);
         foreach (var programElement in controllerElement.Element("Programs")?.Elements("Program") ?? [])
         {
             var program = new Program((string?)programElement.Attribute("Name") ?? "MainProgram")
@@ -58,7 +58,7 @@ public static class L5xFile
                 FaultRoutineName = NameOf(programElement, "FaultRoutineName"),
                 Disabled = "true" == (string?)programElement.Attribute("Disabled"),
             };
-            ReadTags(programElement.Element("Tags"), program.Tags, controller.UserTypes, $"program {program.Name}", file, notes);
+            ReadTags(programElement.Element("Tags"), program.Tags, controller.UserTypes, program.Name, file, notes);
             foreach (var routineElement in programElement.Element("Routines")?.Elements("Routine") ?? [])
             {
                 if (ReadRoutine(routineElement, program.Name, file, notes) is { } routine)
@@ -305,8 +305,9 @@ public static class L5xFile
             ? (long)Math.Round(value * 1000)
             : otherwise;
 
-    private static void ReadTags(XElement? tags, TagScope scope, UserTypes types, string where, SourceFile file, List<string> notes)
+    private static void ReadTags(XElement? tags, TagScope scope, UserTypes types, string program, SourceFile file, List<string> notes)
     {
+        string where = 0 == program.Length ? "controller" : $"program {program}";
         foreach (var element in tags?.Elements("Tag") ?? [])
         {
             string name = (string?)element.Attribute("Name") ?? "";
@@ -343,7 +344,16 @@ public static class L5xFile
                 }
                 else if (DecoratedData.IsNeededFor(type))
                 {
+                    if (file.ValuesOf(program, name) is { } values)
+                    {
+                        L5kText.Read(tag, values);
+                    }
                     DecoratedData.Read(tag, data.FirstOrDefault(d => "Decorated" == (string?)d.Attribute("Format")));
+                    if (data.Any(d => "L5K" == (string?)d.Attribute("Format")))
+                    {
+                        // Studio 5000's file: its L5K form has the local tags too, in a layout PLCSim does not know.
+                        tag.FileData = ([.. tag.Data], data);
+                    }
                 }
                 else if (data.FirstOrDefault(d => "L5K" == (string?)d.Attribute("Format")) is { } l5k)
                 {
@@ -462,10 +472,15 @@ public static class L5xFile
             new XAttribute("TargetType", "Controller"),
             new XAttribute("ContainsContext", "false"),
             station?.PatchLeads.Select(lead => new XProcessingInstruction(LeadInstruction, $"{lead.From} {lead.To}")),
+            WriteValues("", controller.Tags),
+            controller.Programs.Select(program => WriteValues(program.Name, program.Tags)),
             controllerElement);
         controller.Source?.AddTo(root);
         return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root).ToString();
     }
+
+    private static IEnumerable<XProcessingInstruction> WriteValues(string program, TagScope scope) => scope.Tags
+        .Where(tag => Tag.IsValidName(tag.Name) && DecoratedData.IsNeededFor(tag.Type)).Select(tag => SourceFile.WriteValues(program, tag));
 
     private static XElement WriteProgram(Program program) => new("Program",
         new XAttribute("Name", program.Name),
@@ -501,7 +516,8 @@ public static class L5xFile
             new XAttribute("DataType", tag.Type.Name),
             tag.IsArray ? new XAttribute("Dimensions", string.Join(' ', tag.Dimensions)) : null,
             string.IsNullOrEmpty(tag.Description) ? null : new XElement("Description", new XCData(tag.Description)),
-            DecoratedData.IsNeededFor(tag.Type) ? DecoratedData.Write(tag)
+            DecoratedData.IsNeededFor(tag.Type)
+                ? tag.FileData is { } file && file.Read.AsSpan().SequenceEqual(tag.Data) ? file.Data.Select(data => new XElement(data)) : DecoratedData.Write(tag)
                 : new XElement("Data", new XAttribute("Format", "L5K"), new XCData(L5kText.Write(tag))),
             tag is { IsArray: false, Ref.IsString: true }
                 ? new XElement("Data", new XAttribute("Format", "String"), new XAttribute("Length", (tag.Ref.GetText() ?? "").Length),

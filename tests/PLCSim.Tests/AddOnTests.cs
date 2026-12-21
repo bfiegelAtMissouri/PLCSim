@@ -247,6 +247,40 @@ public class AddOnTests
         Assert.Equal(16, Int(again, "M"));
     }
 
+    [Fact]
+    public void LocalTagsKeepTheirValuesInASavedProject()
+    {
+        var c = Make("Work(W[1],N);");
+        var work = Define(c, "Work", "Output Runs : DINT\nLocal Total : DINT\nLocal T : TIMER\nLocal Note : STRING\nLocal Marks : BOOL[32]",
+            Text("Logic", "Total := Total + 1; T.ACC := T.ACC + 5; Note := 'a ?> b'; Marks[31] := 1; Runs := Total;"));
+        c.Tags.Add(new Tag("W", work.Type, 2));
+        c.Programs[0].Tags.Add(new Tag("Own", work.Type));
+        c.Programs[0].Routines[0].Rungs.Add(Rung.Parse("Work(Own,M);"));
+        Run(c);
+        c.Scan();
+        var again = L5xFile.Load(L5xFile.Save(c), out var warnings);
+        Assert.Empty(warnings);
+        Assert.Equal(c.Tags.Find("W")!.Data, again.Tags.Find("W")!.Data);
+        Assert.Equal(c.Programs[0].Tags.Find("Own")!.Data, again.Programs[0].Tags.Find("Own")!.Data);
+        Run(again);
+        Assert.Equal((3, 3), (Int(again, "N"), Int(again, "M")));
+    }
+
+    [Fact]
+    public void TheDataOfAStudio5000FileIsWrittenBackUntilTheTagChanges()
+    {
+        string file = LabFile.Replace("<Tag Name=\"Servo\"", "<Tag Name=\"Use\" TagType=\"Base\" DataType=\"Good\"><Data Format=\"L5K\"><![CDATA[[1,42,99]]]></Data>"
+            + "<Data Format=\"Decorated\"><Structure DataType=\"Good\"><DataValueMember Name=\"X\" DataType=\"DINT\" Value=\"42\"/></Structure></Data></Tag><Tag Name=\"Servo\"",
+            StringComparison.Ordinal);
+        var c = L5xFile.Load(file);
+        Assert.Equal(42, Int(c, "Use.X"));
+        Assert.Contains("[1,42,99]", L5xFile.Save(c), StringComparison.Ordinal);
+        At(c, "Use.X").SetInteger(43);
+        string saved = L5xFile.Save(c);
+        Assert.DoesNotContain("[1,42,99]", saved, StringComparison.Ordinal);
+        Assert.Equal(43, Int(L5xFile.Load(saved), "Use.X"));
+    }
+
     // Event tasks -------------------------------------------------------------------------------------------------
 
     private static ControllerTask AddEvent(Controller c, string name, int priority, string text)
