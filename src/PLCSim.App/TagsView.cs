@@ -135,7 +135,7 @@ public sealed class TagsView : UserControl
         list.DoubleTapped += (_, _) => EditValue();
         OnEnter(list, EditValue);
 
-        var titles = new Grid { ColumnDefinitions = new ColumnDefinitions(Columns), Background = new SolidColorBrush(Color.FromRgb(0xE4, 0xE8, 0xEF)) };
+        var titles = new Grid { ColumnDefinitions = new ColumnDefinitions(Columns), Background = Palette.Tab };
         foreach (var (title, column) in new[] { "Name", "Value", "Alias For", "Data Type", "Description" }.Select((t, i) => (t, i)))
         {
             var text = new TextBlock { Text = title, FontSize = 12, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0 == column ? 24 : 4, 3) };

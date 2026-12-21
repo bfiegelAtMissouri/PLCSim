@@ -34,7 +34,7 @@ public static class FunctionTypes
         new("PresetInv", AtomicType.Bool, 12, 1),
         new("LastTime", AtomicType.Lint, 16, Hidden: true),
         new("Remainder", AtomicType.Dint, 24, Hidden: true),
-    ], Enabled) { WritesMembers = true };
+    ], Enabled) { WritesMembers = true, HasKnownLayout = false };
 
     /// <summary>FBD_COUNTER, for CTUD.</summary>
     public static readonly StructType Counter = new("FBD_COUNTER", 12,
@@ -54,7 +54,7 @@ public static class FunctionTypes
         new("UN", AtomicType.Bool, 0, 9),
         new("LastUp", AtomicType.Bool, 0, 10, Hidden: true),
         new("LastDown", AtomicType.Bool, 0, 11, Hidden: true),
-    ], Enabled) { WritesMembers = true };
+    ], Enabled) { WritesMembers = true, HasKnownLayout = false };
 
     /// <summary>FBD_ONESHOT, for OSRI and OSFI.</summary>
     public static readonly StructType OneShot = new("FBD_ONESHOT", 4,
@@ -65,7 +65,7 @@ public static class FunctionTypes
         new("EnableOut", AtomicType.Bool, 0, 2),
         new("OutputBit", AtomicType.Bool, 0, 3),
         new("LastInput", AtomicType.Bool, 0, 4, Hidden: true),
-    ], Enabled) { WritesMembers = true };
+    ], Enabled) { WritesMembers = true, HasKnownLayout = false };
 }
 
 /// <summary>An instruction for structured text that works on one structure.</summary>

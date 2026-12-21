@@ -21,10 +21,10 @@ using PLCSim.Core.Station;
 namespace PLCSim.App;
 
 /// <summary>
-/// The main view, laid out as Studio 5000 Logix Designer is: a toolbar and the online bar (the controller's status
+/// The main view, for practice before using Studio 5000: a toolbar and the online bar (the controller's status
 /// lights and mode) at the top, the Controller Organizer at the left, the Toolbox at the right, and the open routines
 /// and tag lists as tabs in the middle, with the lab station below them and the selected rung as text at the bottom.
-/// A blue status bar ends the window. The simulated controller and station run in real time on the user interface
+/// A status bar ends the window. The simulated controller and station run in real time on the user interface
 /// thread.
 /// </summary>
 public sealed class MainView : UserControl
@@ -35,9 +35,6 @@ public sealed class MainView : UserControl
         public bool IsTags => null == Routine;
     }
 
-    private static readonly IBrush ActiveTabFill = new SolidColorBrush(Color.FromRgb(0xFF, 0xF0, 0xB8));
-    private static readonly IBrush TabFill = new SolidColorBrush(Color.FromRgb(0xE4, 0xE8, 0xEF));
-    private static readonly IBrush StatusBarFill = new SolidColorBrush(Color.FromRgb(0x1E, 0x6F, 0xD9));
     private static readonly IBrush LedOn = new SolidColorBrush(Color.FromRgb(0x22, 0xB0, 0x22));
     private static readonly IBrush LedOff = new SolidColorBrush(Color.FromRgb(0xB8, 0xB8, 0xB8));
     private static readonly IBrush LedFault = new SolidColorBrush(Color.FromRgb(0xD0, 0x20, 0x20));
@@ -131,7 +128,7 @@ public sealed class MainView : UserControl
         var about = new Button { Content = "About" };
         about.Click += (_, _) => ShowAbout();
 
-        // The online bar: status lights as Studio 5000 shows them, the mode, and the mode buttons.
+        // The online bar: the controller's status lights, the mode, and the mode buttons.
         var lights = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto"), VerticalAlignment = VerticalAlignment.Center };
         (string Text, ControllerStatus Status)[] lightNames =
         [
@@ -151,7 +148,7 @@ public sealed class MainView : UserControl
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6, 4) };
         toolbar.Children.AddRange([newProject, open, save, about, new Separator { Width = 16 }, lights, modeText, programButton, runButton, clearFaults,
             new Separator { Width = 16 }, Faint("No Forces"), editsText, editOnline, finalizeEdits, cancelEdits]);
-        var toolbarBorder = new Border { Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xF1, 0xF6)), BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(0, 0, 0, 1), Child = toolbar };
+        var toolbarBorder = new Border { Background = Palette.Toolbar, BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(0, 0, 0, 1), Child = toolbar };
 
         tagsView.CheckProgramMode = CheckProgramMode;
         tagsView.Message += (text, brush) =>
@@ -269,7 +266,7 @@ public sealed class MainView : UserControl
             messageText.Text = text;
         };
         var documentArea = new DockPanel();
-        var tabs = new Border { Background = new SolidColorBrush(Color.FromRgb(0x3B, 0x55, 0x84)), Padding = new Thickness(4, 4, 4, 0), Child = tabStrip };
+        var tabs = new Border { Background = Palette.Title, Padding = new Thickness(4, 4, 4, 0), Child = tabStrip };
         DockPanel.SetDock(tabs, Dock.Top);
         documentArea.Children.AddRange([tabs, new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(1, 0, 1, 0), Child = documentHost }]);
         var center = new Grid
@@ -286,9 +283,17 @@ public sealed class MainView : UserControl
 
         var statusBar = new Border
         {
-            Background = StatusBarFill,
+            Background = Palette.Title,
             Padding = new Thickness(10, 3),
-            Child = new DockPanel { Children = { Docked(rungPosition, Dock.Right), statusText } },
+            Child = new DockPanel
+            {
+                Children =
+                {
+                    Docked(rungPosition, Dock.Right),
+                    Docked(new TextBlock { Text = "Not affiliated with Rockwell Automation", Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center }, Dock.Right),
+                    statusText,
+                },
+            },
         };
         organizer.Width = 250;
         toolbox.Width = 250;
@@ -596,7 +601,7 @@ public sealed class MainView : UserControl
             close.Click += (_, _) => CloseDocument(document);
             var tab = new Border
             {
-                Background = active ? ActiveTabFill : TabFill,
+                Background = active ? Palette.ActiveTab : Palette.Tab,
                 CornerRadius = new CornerRadius(3, 3, 0, 0),
                 Padding = new Thickness(10, 3, 4, 3),
                 Cursor = new Cursor(StandardCursorType.Hand),
@@ -726,14 +731,15 @@ public sealed class MainView : UserControl
     }
 
     private void ShowAbout() => ShowOverlay($"PLCSim {CrashLog.Build}",
-        "A simulator of the lab's Allen-Bradley CompactLogix controller (1769-L16ER-BB1B) and its trainer station, for "
-        + "writing and testing ladder logic without the controller or Rockwell's software.\n\n"
+        "PLCSim is not a Rockwell Automation product, and is not affiliated with or endorsed by Rockwell Automation.\n\n"
+        + "It simulates the lab's controller (an Allen-Bradley CompactLogix 1769-L16ER-BB1B) and its trainer station, for "
+        + "practice with ladder logic before using Studio 5000 and the real controller.\n\n"
         + "This is an early build for feedback. To try it:\n"
         + "  1. The example program is open. Click Run, then press DI 2 on the blue desk box to start the motor circuit and "
         + "DI 3 to stop it. DI 4 counts parts and DI 5 resets the count.\n"
         + "  2. Go back to Program mode and edit the ladder: click an instruction or a spot on a wire, then a button on the "
         + "Toolbox at the right. Click an operand to type a tag name; a new name creates the tag.\n"
-        + "  3. Patch the LabVolt modules: click a jack, then another jack. Right-click a lead to remove it.\n"
+        + "  3. Patch the pushbutton and light modules: click a jack, then another jack. Right-click a lead to remove it.\n"
         + "  4. Open an L5X file exported from Studio 5000 (File > Save As, type L5X). Anything PLCSim cannot run yet is "
         + "listed when the file opens.\n\n"
         + "Some of the station's wiring is a placeholder until it is traced at a lab station, and only part of the "
@@ -741,8 +747,7 @@ public sealed class MainView : UserControl
         + "To report a problem or suggest a change, click Report a problem: it opens a new issue on GitHub with this "
         + "build's version filled in.\n\n"
         + "PLCSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic). MIT License. "
-        + "Allen-Bradley, CompactLogix, Logix, and Studio 5000 are trademarks of Rockwell Automation, Inc.; PLCSim is not "
-        + "affiliated with or endorsed by Rockwell Automation.", about: true);
+        + "Allen-Bradley, CompactLogix, Logix, and Studio 5000 are trademarks of Rockwell Automation, Inc.", about: true);
 
     /// <summary>Reports an unexpected error instead of closing the app: writes a crash report (with a recovery copy of
     /// the project on the desktop) and puts the controller in Program mode, so a failing scan does not repeat the error

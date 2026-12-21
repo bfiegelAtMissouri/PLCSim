@@ -11,7 +11,7 @@ using PLCSim.Core.Instructions;
 namespace PLCSim.App;
 
 /// <summary>
-/// The instruction toolbox, modeled on the Toolbox pane of Studio 5000 Logix Designer 38: a search box over
+/// The instruction toolbox, with the categories students will find in Studio 5000: a search box over
 /// collapsible categories, Common (Rung, Branch, Branch Level) first and the instruction categories after it in
 /// alphabetical order, each instruction listed by mnemonic and name, in the order and with the names the v38 Toolbox
 /// shows for the L16ER (alphabetical by name). Only the instructions PLCSim simulates are listed; GAPS.md lists the
@@ -96,8 +96,8 @@ public sealed class Toolbox : UserControl
         ]),
     ];
 
-    private static readonly IBrush CategoryFill = new SolidColorBrush(Color.FromRgb(0xDC, 0xE3, 0xEE));
-    private static readonly IBrush HoverFill = new SolidColorBrush(Color.FromRgb(0xC8, 0xD6, 0xEA));
+    private static readonly IBrush CategoryFill = Palette.Category;
+    private static readonly IBrush HoverFill = Palette.Hover;
     private static readonly IBrush IconBrush = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x88));
 
     private readonly TextBox search = new() { PlaceholderText = "Search", Margin = new Thickness(4) };
@@ -191,10 +191,10 @@ public sealed class Toolbox : UserControl
     /// <summary>Raised when an entry is clicked, with its key (a mnemonic, or Rung, Branch, or Leg).</summary>
     public event Action<string>? ItemChosen;
 
-    /// <summary>A pane's title bar, as Studio 5000 draws its docked panes.</summary>
+    /// <summary>A pane's title bar.</summary>
     public static Border PaneHeader(string text) => new()
     {
-        Background = new SolidColorBrush(Color.FromRgb(0x3B, 0x55, 0x84)),
+        Background = Palette.Title,
         Padding = new Thickness(8, 4),
         Child = new TextBlock { Text = text, Foreground = Brushes.White, FontSize = 13 },
     };

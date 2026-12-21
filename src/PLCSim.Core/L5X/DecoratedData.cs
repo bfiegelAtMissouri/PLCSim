@@ -8,13 +8,34 @@ using PLCSim.Core.Data;
 namespace PLCSim.Core.L5X;
 
 /// <summary>
-/// Values as L5X files write them in the Decorated format, each with its member's name. PLCSim uses it for the types whose
-/// layout in Studio 5000 it does not know: those of Add-On Instructions and of structured text's timers, counters, and
-/// one-shots. An Add-On Instruction's local tags are not in it; PLCSim keeps them beside it
-/// (<see cref="SourceFile.ValuesInstruction"/>).
+/// Values as L5X files write them in the Decorated format, each with its member's name. PLCSim uses it for
+/// the types of Add-On Instructions and of structured text's timers, counters, and one-shots. An Add-On Instruction's local
+/// tags are not in it: they are in the L5K form beside it when its layout is known, and otherwise PLCSim keeps them in an
+/// instruction of its own (<see cref="SourceFile.ValuesInstruction"/>).
 /// </summary>
 internal static class DecoratedData
 {
+    /// <summary>True when the order of a type's values in the L5K form is known, for it and all its members.</summary>
+    public static bool IsLayoutKnown(DataType type) =>
+        type is not StructType structure || (structure.HasKnownLayout && structure.Members.All(member => IsLayoutKnown(member.Type)));
+
+    /// <summary>True for a type that is, or has a member of, an Add-On Instruction's type with local tags.</summary>
+    public static bool HasLocalTags(DataType type) => type is StructType structure
+        && ((structure.AddOn?.Members.Any(m => Instructions.AddOnUsage.Local == m.Usage) ?? false) || structure.Members.Any(member => HasLocalTags(member.Type)));
+
+    /// <summary>
+    /// True when two tags of one type agree in every value this format gives. It is the check on a reading of the L5K form:
+    /// if the parameters come out as the file lists them by name, the local tags beside them are taken to be right too.
+    /// </summary>
+    public static bool Agrees(Tag a, Tag b)
+    {
+        var x = Write(a).Descendants().Select(e => (string?)e.Attribute("Value") ?? (e.HasElements ? null : e.Value)).ToList();
+        var y = Write(b).Descendants().Select(e => (string?)e.Attribute("Value") ?? (e.HasElements ? null : e.Value)).ToList();
+        return x.Count == y.Count && x.Zip(y).All(pair => pair.First == pair.Second
+            || (double.TryParse(pair.First, NumberStyles.Float, CultureInfo.InvariantCulture, out double p)
+                && double.TryParse(pair.Second, NumberStyles.Float, CultureInfo.InvariantCulture, out double q) && Math.Abs(p - q) <= 1e-5 * Math.Max(Math.Abs(p), Math.Abs(q))));
+    }
+
     /// <summary>True for a type that is, or has a member of, such a type.</summary>
     public static bool IsNeededFor(DataType type) =>
         type is StructType structure && (structure.WritesMembers || structure.Members.Any(member => IsNeededFor(member.Type)));

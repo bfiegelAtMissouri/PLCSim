@@ -86,34 +86,110 @@ public sealed class AddOnDefinition
     /// <summary>The Add-On Instructions this one's tags are of.</summary>
     internal IEnumerable<AddOnDefinition> Uses => Members.Select(m => m.Type).OfType<StructType>().Select(t => t.AddOn).OfType<AddOnDefinition>();
 
+    /// <summary>
+    /// Lays out the instruction's tag as 1756-RM084 (Import/Export, tag values of Add-On Instructions) describes it. All
+    /// BOOLs, of parameters and local tags alike and EnableIn first, are bits of hidden DINTs; each such DINT stands where
+    /// the first BOOL in it is listed. The other parameters follow in order, then the other local tags. A SINT or INT local
+    /// tag may move ahead to fill the bytes left before a larger one. The manual does not say which one moves when there is
+    /// a choice, so a type where one moves is marked as having no known layout.
+    /// </summary>
     private StructType BuildType()
     {
-        var builder = new UserTypeBuilder(Name);
-        builder.Add("EnableIn", AtomicType.Bool).Add("EnableOut", AtomicType.Bool);
-        foreach (var member in Members.Where(m => AddOnUsage.InOut != m.Usage && 0 == m.AliasFor.Length))
+        var members = new List<Member>();
+        int offset = 0;
+        int bools = 0;
+        bool known = true;
+        Member? word = null;
+
+        static bool IsSmall(AddOnMember m) => ReferenceEquals(m.Type, AtomicType.Sint) || ReferenceEquals(m.Type, AtomicType.Int);
+        static bool IsBit(AddOnMember m) => ReferenceEquals(m.Type, AtomicType.Bool) && 0 == m.Length;
+
+        void Place(AddOnMember member, bool hidden)
         {
-            builder.Add(member.Name, member.Type, member.Length, member.Description, AddOnUsage.Local == member.Usage);
+            int alignment = IsSmall(member) ? member.Type.Size : 4;
+            offset = (offset + alignment - 1) / alignment * alignment;
+            members.Add(new Member(member.Name, member.Type, offset, Hidden: hidden, Length: member.Length, Description: member.Description));
+            offset = checked(offset + DataType.ArraySize(member.Type, member.Length));
         }
+
+        void PlaceBit(AddOnMember member, bool hidden)
+        {
+            if (0 == bools % 32)
+            {
+                Place(new AddOnMember($"ZZZZZZZZZZBools{bools / 32}", AddOnUsage.Local, AtomicType.Dint), hidden: true);
+                word = members[^1];
+            }
+            members.Add(new Member(member.Name, AtomicType.Bool, word!.Offset, bools++ % 32, hidden, Description: member.Description));
+        }
+
+        var enables = new[] { new AddOnMember("EnableIn", AddOnUsage.Input, AtomicType.Bool), new AddOnMember("EnableOut", AddOnUsage.Output, AtomicType.Bool) };
+        var stored = Members.Where(m => AddOnUsage.InOut != m.Usage && 0 == m.AliasFor.Length).ToList();
+        foreach (var parameter in enables.Concat(stored.Where(m => AddOnUsage.Local != m.Usage)))
+        {
+            if (IsBit(parameter))
+            {
+                PlaceBit(parameter, hidden: false);
+            }
+            else
+            {
+                Place(parameter, hidden: false);
+            }
+        }
+        var locals = stored.Where(m => AddOnUsage.Local == m.Usage).ToList();
+        // The manual aligns every larger type to 4 bytes, but predates LINT; an 8-byte alignment would leave another gap.
+        known &= !stored.Any(m => ReferenceEquals(m.Type, AtomicType.Lint)) || !locals.Any(IsSmall);
+        while (locals.Count > 0)
+        {
+            var next = locals[0];
+            locals.RemoveAt(0);
+            if ((!IsBit(next) || 0 == bools % 32) && !IsSmall(next) && 0 != offset % 4)
+            {
+                // Fill the bytes before a larger tag with the first small ones that fit.
+                int end = (offset + 3) / 4 * 4;
+                foreach (var small in locals.Where(IsSmall).ToList())
+                {
+                    known = false;
+                    int at = (offset + small.Type.Size - 1) / small.Type.Size * small.Type.Size;
+                    if (0 == small.Length && at + small.Type.Size <= end)
+                    {
+                        locals.Remove(small);
+                        Place(small, hidden: true);
+                    }
+                }
+            }
+            if (IsBit(next))
+            {
+                PlaceBit(next, hidden: true);
+            }
+            else
+            {
+                Place(next, hidden: true);
+            }
+        }
+
         // A parameter that is an alias for a local tag, or a part of one, is a second name for its place.
-        var plain = builder.Build();
-        var names = Frame(plain, new DataRef(new byte[plain.Size], 0, plain));
-        var aliases = new List<Member>();
+        int size = Math.Max(4, (offset + 3) / 4 * 4);
+        var plain = new StructType(Name, size, members);
+        var names = Frame(plain, new DataRef(new byte[size], 0, plain));
         foreach (var member in Members.Where(m => m.AliasFor.Length > 0))
         {
             try
             {
                 var place = Operand.Parse(member.AliasFor).Resolve(names, new TagScope());
-                aliases.Add(new Member(member.Name, place.IsBoolean ? AtomicType.Bool : place.Type, place.Offset, place.Bit, Description: member.Description));
+                members.Add(new Member(member.Name, place.IsBoolean ? AtomicType.Bool : place.Type, place.Offset, place.Bit, Description: member.Description) { IsAlias = true });
             }
             catch (OperandException exception)
             {
                 throw new FormatException($"{Name}.{member.Name} is an alias for {member.AliasFor}: {exception.Message}");
             }
         }
-        return new StructType(Name, plain.Size, [.. plain.Members, .. aliases], SetDefaults)
+        // The members in the order the definition lists them, for display.
+        var order = enables.Concat(Members).Select((m, i) => (m.Name, i)).ToDictionary(x => x.Name, x => x.i, StringComparer.OrdinalIgnoreCase);
+        return new StructType(Name, size, [.. members.OrderBy(m => order.GetValueOrDefault(m.Name, -1))], SetDefaults)
         {
             AddOn = this,
             WritesMembers = true,
+            HasKnownLayout = known && members.All(m => L5X.DecoratedData.IsLayoutKnown(m.Type)),
             Description = Description,
         };
     }

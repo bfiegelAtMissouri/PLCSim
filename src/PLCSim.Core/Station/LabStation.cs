@@ -95,7 +95,7 @@ public static class LabStation
 
         // The LabVolt 3205-00 jack box. Placeholder wiring: red is +24 V, black is 0 V, jacks 1 to 4 go to inputs 8 to
         // 11, and jacks 5 to 8 to outputs 12 to 15.
-        var box = station.Add(new JackStrip("TB", "LabVolt 3205-00",
+        var box = station.Add(new JackStrip("TB", "Terminal strip",
             Enumerable.Range(1, 8).Select(i => (i.ToString(System.Globalization.CultureInfo.InvariantCulture), JackColor.Yellow))
                 .Concat([("24V", JackColor.Red), ("0V", JackColor.Black), ("BLUE", JackColor.Blue),
                     ("Y1", JackColor.Yellow), ("Y2", JackColor.Yellow), ("Y3", JackColor.Yellow), ("GND", JackColor.Green)])));
@@ -114,7 +114,7 @@ public static class LabStation
         }
 
         // Panels drawn but not yet simulated.
-        station.Add(new Fixture("HMI", "PanelView 800 2711R-T4T"));
+        station.Add(new Fixture("HMI", "Operator panel"));
         station.Add(new Fixture("MOTOR", "Motor") { Knob = 0.5 });
         var (analogIn, analogOut) = AddAnalogModules(controller);
         station.Add(new AnalogPanel("ANALOG", "Analog panel", controller, supply, analogIn, 0, analogOut, 0) { Knob = 0.3 });

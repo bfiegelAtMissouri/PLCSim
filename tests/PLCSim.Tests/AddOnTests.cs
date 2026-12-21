@@ -267,7 +267,7 @@ public class AddOnTests
     }
 
     [Fact]
-    public void TheDataOfAStudio5000FileIsWrittenBackUntilTheTagChanges()
+    public void DataPLCSimCannotReadIsWrittenBackUntilTheTagChanges()
     {
         string file = LabFile.Replace("<Tag Name=\"Servo\"", "<Tag Name=\"Use\" TagType=\"Base\" DataType=\"Good\"><Data Format=\"L5K\"><![CDATA[[1,42,99]]]></Data>"
             + "<Data Format=\"Decorated\"><Structure DataType=\"Good\"><DataValueMember Name=\"X\" DataType=\"DINT\" Value=\"42\"/></Structure></Data></Tag><Tag Name=\"Servo\"",
@@ -279,6 +279,67 @@ public class AddOnTests
         string saved = L5xFile.Save(c);
         Assert.DoesNotContain("[1,42,99]", saved, StringComparison.Ordinal);
         Assert.Equal(43, Int(L5xFile.Load(saved), "Use.X"));
+    }
+
+    private static string L5kOf(string file, string tag) => XDocument.Parse(file).Descendants("Tag").Single(t => tag == (string?)t.Attribute("Name"))
+        .Elements("Data").Where(d => "L5K" == (string?)d.Attribute("Format")).Select(d => d.Value).SingleOrDefault() ?? "";
+
+    [Fact]
+    public void AnAddOnsValuesAreWrittenInTheOrderRockwellPublishes()
+    {
+        // BOOLs of parameters and local tags share hidden DINTs, each where its first BOOL is listed (1756-RM084).
+        var c = Make();
+        string bits = string.Join('\n', Enumerable.Range(0, 31).Select(i => $"Local B{i} : BOOL = {(29 == i || 30 == i ? 1 : 0)}"));
+        var type = Define(c, "Packed", $"Input First : DINT = 11\nInput Flag : BOOL = 1\nOutput Second : REAL = 2.5\nInput Third : INT = 13\nLocal Small : SINT = 14\n"
+            + $"Local Wide : DINT[2]\n{bits}\nLocal Last : DINT = 15").Type;
+        c.Tags.Add(new Tag("P", type));
+        string saved = L5xFile.Save(c);
+        Assert.Equal("[5,11,2.50000000e+000,13,14,[0,0],3,15]", L5kOf(saved, "P"));
+        Assert.DoesNotContain("PLCSim-values", saved, StringComparison.Ordinal);
+    }
+
+    private static string StudioFile(string members, string l5k, string value)
+    {
+        string file = LabFile.Replace("<LocalTags/><Routines><Routine Name=\"Logic\" Type=\"RLL\">", $"<LocalTags>{members}</LocalTags><Routines><Routine Name=\"Logic\" Type=\"RLL\">",
+            StringComparison.Ordinal);
+        return file.Replace("<Tag Name=\"Servo\"", $"<Tag Name=\"Use\" TagType=\"Base\" DataType=\"Good\"><Data Format=\"L5K\"><![CDATA[{l5k}]]></Data><Data Format=\"Decorated\">"
+            + $"<Structure DataType=\"Good\"><DataValueMember Name=\"X\" DataType=\"DINT\" Value=\"{value}\"/></Structure></Data></Tag><Tag Name=\"Servo\"", StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LocalTagsOfAStudio5000FileAreReadWhenTheParametersAgree()
+    {
+        const string Locals = "<LocalTag Name=\"Total\" DataType=\"DINT\"/><LocalTag Name=\"T\" DataType=\"TIMER\"/>";
+        var c = L5xFile.Load(StudioFile(Locals, "[1,42,99,[0,500,120]]", "42"), out var warnings);
+        Assert.DoesNotContain(warnings, w => w.Contains("Tag Use", StringComparison.Ordinal));
+        var use = c.Tags.Find("Use")!;
+        var type = (StructType)use.Type;
+        Assert.Equal(99, use.Ref.Member(type.Members.Single(m => "Total" == m.Name)).GetInteger());
+        Assert.Equal(120, use.Ref.Member(type.Members.Single(m => "T" == m.Name)).Member("ACC")!.Value.GetInteger());
+
+        // Parameters that do not agree, or a different number of values: the first values, and a note.
+        foreach (string l5k in new[] { "[1,43,99,[0,500,120]]", "[1,42,99,[0,500,120],7]", "[1,42,99]" })
+        {
+            c = L5xFile.Load(StudioFile(Locals, l5k, "42"), out warnings);
+            Assert.Contains(warnings, w => w.Contains("Tag Use", StringComparison.Ordinal));
+            Assert.Equal(42, Int(c, "Use.X"));
+            use = c.Tags.Find("Use")!;
+            Assert.Equal(0, use.Ref.Member(((StructType)use.Type).Members.Single(m => "Total" == m.Name)).GetInteger());
+            Assert.Contains(l5k, L5xFile.Save(c), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void ALayoutWhereASmallLocalTagMovesIsNotTakenAsKnown()
+    {
+        var c = Make();
+        var type = Define(c, "Moves", "Input A : SINT = 1\nLocal Big : DINT = 2\nLocal Little : SINT = 3").Type;
+        Assert.False(type.HasKnownLayout);
+        c.Tags.Add(new Tag("V", type));
+        c.Tags.Find("V")!.Ref.Member(type.Members.Single(m => "Little" == m.Name)).SetInteger(77);
+        string saved = L5xFile.Save(c);
+        Assert.Equal("", L5kOf(saved, "V"));
+        Assert.Equal(c.Tags.Find("V")!.Data, L5xFile.Load(saved).Tags.Find("V")!.Data);
     }
 
     // Event tasks -------------------------------------------------------------------------------------------------

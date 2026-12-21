@@ -344,15 +344,31 @@ public static class L5xFile
                 }
                 else if (DecoratedData.IsNeededFor(type))
                 {
+                    var l5kData = data.FirstOrDefault(d => "L5K" == (string?)d.Attribute("Format"));
+                    var decorated = data.FirstOrDefault(d => "Decorated" == (string?)d.Attribute("Format"));
                     if (file.ValuesOf(program, name) is { } values)
                     {
                         L5kText.Read(tag, values);
                     }
-                    DecoratedData.Read(tag, data.FirstOrDefault(d => "Decorated" == (string?)d.Attribute("Format")));
-                    if (data.Any(d => "L5K" == (string?)d.Attribute("Format")))
+                    DecoratedData.Read(tag, decorated);
+                    if (null != l5kData)
                     {
-                        // Studio 5000's file: its L5K form has the local tags too, in a layout PLCSim does not know.
-                        tag.FileData = ([.. tag.Data], data);
+                        // The L5K form has the local tags too. It is used only when its parameters agree with the ones the
+                        // file gives by name; otherwise the file's data is kept to write back while the tag is unchanged.
+                        var all = new Tag(name, type, dimensions);
+                        if (DecoratedData.IsLayoutKnown(type) && L5kText.Read(all, l5kData.Value) && (null == decorated || DecoratedData.Agrees(all, tag)))
+                        {
+                            all.Data.CopyTo(tag.Data, 0);
+                        }
+                        else
+                        {
+                            if (DecoratedData.HasLocalTags(type))
+                            {
+                                notes.Add($"Tag {name} ({where}): the local tags of its Add-On Instruction start at their first values, since PLCSim cannot "
+                                    + "tell the order of the values in the file.");
+                            }
+                            tag.FileData = ([.. tag.Data], data);
+                        }
                     }
                 }
                 else if (data.FirstOrDefault(d => "L5K" == (string?)d.Attribute("Format")) is { } l5k)
@@ -480,7 +496,7 @@ public static class L5xFile
     }
 
     private static IEnumerable<XProcessingInstruction> WriteValues(string program, TagScope scope) => scope.Tags
-        .Where(tag => Tag.IsValidName(tag.Name) && DecoratedData.IsNeededFor(tag.Type)).Select(tag => SourceFile.WriteValues(program, tag));
+        .Where(tag => Tag.IsValidName(tag.Name) && DecoratedData.IsNeededFor(tag.Type) && !DecoratedData.IsLayoutKnown(tag.Type)).Select(tag => SourceFile.WriteValues(program, tag));
 
     private static XElement WriteProgram(Program program) => new("Program",
         new XAttribute("Name", program.Name),
@@ -517,7 +533,10 @@ public static class L5xFile
             tag.IsArray ? new XAttribute("Dimensions", string.Join(' ', tag.Dimensions)) : null,
             string.IsNullOrEmpty(tag.Description) ? null : new XElement("Description", new XCData(tag.Description)),
             DecoratedData.IsNeededFor(tag.Type)
-                ? tag.FileData is { } file && file.Read.AsSpan().SequenceEqual(tag.Data) ? file.Data.Select(data => new XElement(data)) : DecoratedData.Write(tag)
+                ? tag.FileData is { } file && file.Read.AsSpan().SequenceEqual(tag.Data) ? file.Data.Select(data => new XElement(data))
+                    : DecoratedData.IsLayoutKnown(tag.Type)
+                        ? new[] { new XElement("Data", new XAttribute("Format", "L5K"), new XCData(L5kText.Write(tag))), DecoratedData.Write(tag) }
+                        : DecoratedData.Write(tag)
                 : new XElement("Data", new XAttribute("Format", "L5K"), new XCData(L5kText.Write(tag))),
             tag is { IsArray: false, Ref.IsString: true }
                 ? new XElement("Data", new XAttribute("Format", "String"), new XAttribute("Length", (tag.Ref.GetText() ?? "").Length),

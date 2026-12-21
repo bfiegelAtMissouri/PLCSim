@@ -9,6 +9,10 @@ namespace PLCSim.Core.L5X;
 /// <summary>Values as L5X files write them in the L5K format.</summary>
 internal static class L5kText
 {
+    /// <summary>The members that have values in this form, in the order they stand in memory. BOOLs are bits of the
+    /// integers among them.</summary>
+    private static IEnumerable<Member> Stored(StructType type) => type.Members.Where(m => m.Bit < 0 && !m.IsAlias).OrderBy(m => m.Offset);
+
     /// <summary>A REAL as Studio 5000 writes it: 5.00000000e+001, and 1.#INF0000e+000 for infinity, as an export from a lab
     /// controller shows. The form for a value that is not a number is the one that goes with it.</summary>
     public static string Real(float value) => float.IsNaN(value) ? "1.#QNAN000e+000"
@@ -32,17 +36,19 @@ internal static class L5kText
     /// Reads a value in L5K form: a number for an atomic tag, and [a,b,c] for a structure or an array, one inside another
     /// as the type is. The brackets are not needed to read it, since the type gives the order of the values.
     /// </summary>
-    public static void Read(Tag tag, string text) => Read(tag.Element, tag.Count, text);
+    public static bool Read(Tag tag, string text) => Read(tag.Element, tag.Count, text);
 
     /// <summary>The same for <paramref name="count"/> values, each at the place <paramref name="element"/> gives.</summary>
-    public static void Read(Func<int, DataRef> element, int count, string text)
+    public static bool Read(Func<int, DataRef> element, int count, string text)
     {
         var values = System.Text.RegularExpressions.Regex.Matches(text, @"'(?:\$.|[^'$])*'|[^\[\],\s']+", System.Text.RegularExpressions.RegexOptions.Singleline);
         int next = 0;
+        bool missing = false;
         void ReadOne(DataRef place)
         {
             if (next >= values.Count)
             {
+                missing = true;
                 return;
             }
             string value = values[next++].Value;
@@ -66,7 +72,7 @@ internal static class L5kText
                 ReadOne(place);
                 return;
             }
-            foreach (var member in structure.Members.Where(member => member.Bit < 0))
+            foreach (var member in Stored(structure))
             {
                 if (structure.StringSize > 0 && member.Length > 0)
                 {
@@ -95,6 +101,7 @@ internal static class L5kText
         {
             ReadAll(element(i));
         }
+        return next == values.Count && !missing;
     }
 
     /// <summary>Writes a tag's value in L5K form.</summary>
@@ -117,7 +124,7 @@ internal static class L5kText
             string text = place.GetText() ?? "";
             return $"[{text.Length},{StringText.Quote(text.PadRight(structure.StringSize, '\0'))}]";
         }
-        return "[" + string.Join(',', structure.Members.Where(member => member.Bit < 0).Select(member => 0 == member.Length
+        return "[" + string.Join(',', Stored(structure).Select(member => 0 == member.Length
             ? Write(place.Member(member), false)
             : "[" + string.Join(',', Enumerable.Range(0, member.Length).Select(i =>
                 Write(DataRef.ElementOf(place.Buffer, place.Offset + member.Offset, member.Type, member.Length, i), true))) + "]")) + "]";

@@ -56,7 +56,7 @@ public sealed class StructuredTextView : UserControl
         DockPanel.SetDock(buttons, Dock.Left);
         result.Margin = new Thickness(12, 4, 0, 0);
         bar.Children.AddRange([buttons, new ScrollViewer { Content = result, MaxHeight = 84 }]);
-        var gutter = new Border { Background = new SolidColorBrush(Color.FromRgb(0xF3, 0xF5, 0xF8)), Child = numbers };
+        var gutter = new Border { Background = Palette.Gutter, Child = numbers };
         DockPanel.SetDock(gutter, Dock.Left);
         // The text box does not scroll by itself, so that the line numbers scroll with it.
         ScrollViewer.SetVerticalScrollBarVisibility(text, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);

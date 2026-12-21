@@ -273,8 +273,8 @@ public sealed class StationView : Control
             DrawAnalogPanel(new Rect(710, 10, 160, 240));
             DrawControllerBay(new Rect(880, 10, 610, 240));
             DrawDeskBox(new Rect(10, 280, 380, 270));
-            DrawLabVolt3201("LV1", new Rect(410, 290, 200, 260));
-            DrawLabVolt3201("LV2", new Rect(630, 290, 200, 260));
+            DrawButtonsAndLights("LV1", new Rect(410, 290, 200, 260));
+            DrawButtonsAndLights("LV2", new Rect(630, 290, 200, 260));
             DrawJackBox(new Rect(850, 290, 220, 260));
             DrawStatus(new Rect(1090, 290, 400, 260));
             DrawLeads();
@@ -443,7 +443,6 @@ public sealed class StationView : Control
         dc!.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDA)), Outline, bezel, 4, 4);
         var screen = new Rect(bezel.X + 14, bezel.Y + 20, bezel.Width - 28, 72);
         dc.FillRectangle(hmi.On && HasPower ? new SolidColorBrush(Color.FromRgb(0x20, 0x30, 0x48)) : Brushes.Black, screen);
-        Label("Allen-Bradley", bezel.X + 50, bezel.Y + 4, Brushes.DimGray, 9);
         if (hmi.On && HasPower)
         {
             Label("Operator panel", screen.Center.X, screen.Y + 20, Brushes.White, 11);
@@ -519,15 +518,14 @@ public sealed class StationView : Control
         var supply = new Rect(area.X + 16, area.Y + 20, 92, 200);
         dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xF0, 0xF0, 0xEE)), Outline, supply, 3, 3);
         dc.FillRectangle(new SolidColorBrush(Color.FromRgb(0x22, 0x55, 0x55)), new Rect(supply.X, supply.Y + 110, supply.Width, 90));
-        Label("MEAN WELL", supply.Center.X, supply.Y + 50, Brushes.OrangeRed, 9, true);
-        Label("SDR-240-24", supply.Center.X, supply.Y + 120, Brushes.White, 10, true);
-        Label("24 V 10 A", supply.Center.X, supply.Y + 138, Brushes.White, 9);
+        Label("Power supply", supply.Center.X, supply.Y + 50, Brushes.DimGray, 9, true);
+        Label("24 V DC", supply.Center.X, supply.Y + 120, Brushes.White, 10, true);
+        Label("10 A", supply.Center.X, supply.Y + 138, Brushes.White, 9);
         dc.DrawEllipse(HasPower ? LedGreen : LedOff, null, new Point(supply.Right - 18, supply.Y + 84), 3, 3);
         // The controller.
         var plc = new Rect(area.X + 118, area.Y + 20, 300, 200);
         dc.DrawRectangle(ControllerFill, Outline, plc, 3, 3);
-        Label("Allen-Bradley", plc.X + 50, plc.Y + 6, Brushes.DimGray, 10, true);
-        Label("CompactLogix L16ER", plc.X + 206, plc.Y + 6, Brushes.DimGray, 10, true);
+        Label("Controller 1769-L16ER", plc.Center.X, plc.Y + 6, Brushes.DimGray, 10, true);
         var controller = Controller!;
         bool run = ControllerMode.Run == controller.Mode;
         bool faulted = ControllerMode.Faulted == controller.Mode;
@@ -553,7 +551,7 @@ public sealed class StationView : Control
             dc.FillRectangle(Brushes.Black, new Rect(plc.X + 150 + 34 * column, plc.Y + 156, 26, 40));
         }
         // POINT I/O analog modules.
-        foreach (var (x, name, fill) in new[] { (430.0, "1734 IE2V", Color.FromRgb(0xE0, 0x80, 0x30)), (466.0, "1734 OE2V", Color.FromRgb(0xF0, 0xC0, 0x20)) })
+        foreach (var (x, name, fill) in new[] { (430.0, "Analog in", Color.FromRgb(0xE0, 0x80, 0x30)), (466.0, "Analog out", Color.FromRgb(0xF0, 0xC0, 0x20)) })
         {
             var module = new Rect(area.X + x, area.Y + 20, 32, 200);
             dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x80, 0x84, 0x88)), Outline, module, 2, 2);
@@ -617,11 +615,10 @@ public sealed class StationView : Control
         }
     }
 
-    private void DrawLabVolt3201(string id, Rect area)
+    private void DrawButtonsAndLights(string id, Rect area)
     {
         dc!.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xF4, 0xF4, 0xF2)), Outline, area, 4, 4);
-        Label("LabVolt Series 3201-00", area.X + 70, area.Y + 6, Brushes.DimGray, 9);
-        Label("FESTO", area.Right - 26, area.Y + 6, Brushes.SteelBlue, 9, true);
+        Label("Pushbuttons and lights", area.Center.X, area.Y + 6, Brushes.DimGray, 9);
         for (int i = 1; i <= 3; ++i)
         {
             double y = area.Y + 30 + 38 * (i - 1);
@@ -647,8 +644,7 @@ public sealed class StationView : Control
     private void DrawJackBox(Rect area)
     {
         dc!.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xF4, 0xF4, 0xF2)), Outline, area, 4, 4);
-        Label("LabVolt Series 3205-00", area.X + 90, area.Y + 6, Brushes.DimGray, 9);
-        Label("FESTO", area.Right - 26, area.Y + 6, Brushes.SteelBlue, 9, true);
+        Label("Terminal strip", area.Center.X, area.Y + 6, Brushes.DimGray, 9);
         var box = P("TB");
         Jack(box.Terminal("Y1"), area.X + 24, area.Y + 40);
         Jack(box.Terminal("Y2"), area.X + 24, area.Y + 72);

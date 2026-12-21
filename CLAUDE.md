@@ -1,7 +1,7 @@
 # PLCSim: notes for Claude
 
-Read this first, then `CLAUDE.local.md` when it exists (private context, not in git), `README.md` (what the app does), and `GAPS.md`
-(what is not simulated or not yet verified). The private file is imported here when it exists:
+Read this first, then `CLAUDE.local.md` when it exists (private context, not in git), `README.md` (what the app does),
+and `GAPS.md` (what is not simulated or not yet verified). The private file is imported here when it exists:
 
 @CLAUDE.local.md
 
@@ -11,9 +11,12 @@ file; they belong in the private file.
 ## What PLCSim is
 
 A C# (.NET 10, Avalonia 12.2) simulator of an Allen-Bradley CompactLogix 1769-L16ER-BB1B controller and the lab
-trainer station wired to it, so students can write, run, and test ladder logic between lab sessions, on
-their own computers. PLCSim's own editor is the one they have there, so it must be complete, not a viewer. PLCSim is a
-teaching aid for use alongside Studio 5000 and real controllers, not a replacement for them.
+trainer station wired to it, so students can write, run, and test ladder logic between lab sessions, on their own
+computers. PLCSim's own editor is the one they have there, so it must be complete, not a viewer. PLCSim is a teaching
+aid for practice before using Studio 5000 and real controllers, not a replacement for them. The arrangement of the
+window and Rockwell's terms carry over to Studio 5000 so that students find their way there; the colors are PLCSim's
+own, and the station is drawn without manufacturers' names. Keep it so, and keep the notice that PLCSim is not
+affiliated with Rockwell (README, status bar, About).
 
 ## Principles (decided; do not revisit without asking)
 
@@ -26,7 +29,7 @@ teaching aid for use alongside Studio 5000 and real controllers, not a replaceme
 2. **Logix (Studio 5000), not Micro800.** The lab's controllers are CompactLogix 5370 L1 (1769-L16ER-BB1B) programmed in
    Studio 5000 Logix Designer. Instructions follow Logix semantics (TIMER structures with .EN/.TT/.DN/.PRE/.ACC), not
    IEC function blocks.
-3. **Both editing paths.** Students edit in PLCSim (graphical ladder editor modeled on Studio 5000's, plus rung text),
+3. **Both editing paths.** Students edit in PLCSim (graphical ladder editor plus rung text),
    and projects open and save as L5X so work moves to and from Studio 5000 on the lab PCs.
 4. **Desktop and browser** builds from one shared Avalonia app project.
 5. **Public repository:** MIT license. The station is described generically ("the lab station").
@@ -74,7 +77,7 @@ Git:
 | src/PLCSim.Core/IO | `IoModule`, `DiscreteModule` (field bits to and from module tags; placeholder tag layout), `AnalogInputModule` and `AnalogOutputModule` (1734-IE2V and 1734-OE2V with 1734-UM001's data maps and default configuration: scaling, sampling, alarm and clamp status bits) |
 | src/PLCSim.Core/Station | 24 V circuit model: `Station` (parts, wires, patch leads, union-find nets, potentials +24/0/floating/short, iterate while relays change), parts (`Supply24`, `Switch`, `Light`, `Relay`, `InputTerminals`, `OutputTerminals`, `JackStrip`, `Fixture`, `AnalogPanel`), `LabStation` (the lab station preset with placeholder wiring; adds the POINT I/O analog modules to the controller) |
 | src/PLCSim.Core/L5X | `L5xFile` load (tolerant: skips unsupported items with warnings; aliases; task schedule) and save; the station's patch leads as processing instructions; `SourceFile` writes back what an opened file had that PLCSim does not hold; `L5kText` and `DecoratedData` read and write values |
-| src/PLCSim.App | Avalonia UI laid out as Studio 5000's window: `MainView` (toolbar and online bar, document tabs for routines and tag lists, online edits, station, rung text editor, status bar, overlay for About and notes, task properties panel with scan times, error reporting), `TagsView` (the tag grid and its editor), `ProjectPanels` (task properties, data types, Add-On definitions), `StructuredTextView` (the text editor), `ControllerOrganizer` (project tree, add and delete routines), `CrashLog` (session log, crash reports with the build's commit and the home folder as ~, recovery L5X, stop on a repeating failure, a crash that ended the last run shown at the next start, GitHub issue address), `CrashReportPanel` (shows a report; Report on GitHub, Copy report, Open log folder), `IWorkStore`/`WorkKeeping` (the browser keeps the open project between visits; set by the host before Avalonia starts), `Toolbox` (searchable instruction categories), `LadderView` (drawing as Studio 5000 does: outputs at the right rail, alias lines, true-instruction bars, (End); hit-testing; Shift range selection of rungs and instructions; dragging instructions, rungs, and branch ends; marks on pending edits), `OperandEditor` (popup with tag candidates and tag creation), `StationView` (draws the lab station, interaction, patch leads), `ExampleProject` |
+| src/PLCSim.App | Avalonia UI: `Palette` (PLCSim's own colors; add new ones there), `MainView` (toolbar and online bar, document tabs for routines and tag lists, online edits, station, rung text editor, status bar, overlay for About and notes, task properties panel with scan times, error reporting), `TagsView` (the tag grid and its editor), `ProjectPanels` (task properties, data types, Add-On definitions), `StructuredTextView` (the text editor), `ControllerOrganizer` (project tree, add and delete routines), `CrashLog` (session log, crash reports with the build's commit and the home folder as ~, recovery L5X, stop on a repeating failure, a crash that ended the last run shown at the next start, GitHub issue address), `CrashReportPanel` (shows a report; Report on GitHub, Copy report, Open log folder), `IWorkStore`/`WorkKeeping` (the browser keeps the open project between visits; set by the host before Avalonia starts), `Toolbox` (searchable instruction categories), `LadderView` (drawing: outputs at the right rail, alias lines, true-instruction bars, (End); hit-testing; Shift range selection of rungs and instructions; dragging instructions, rungs, and branch ends; marks on pending edits), `OperandEditor` (popup with tag candidates and tag creation), `StationView` (draws the lab station, interaction, patch leads), `ExampleProject` |
 | src/PLCSim.Desktop, src/PLCSim.Browser | Hosts; each starts `CrashLog`, and the browser sets a local-storage `IWorkStore`. Touching a class with static Avalonia objects (such as `MainView`) before Avalonia starts stops the browser version from running. Every browser build needs the wasm-tools workload; Release is compiled ahead of time (a few minutes) |
 | tests/PLCSim.Tests | Controller, ladder edit, station, and L5X tests |
 | art/PLCSim-icon.png | The app icon's master image (1024 by 1024, transparent corners); `tools/make_icons.sh` makes the window icon, Windows .ico, macOS .icns, and the browser's favicon from it, and the results are committed |

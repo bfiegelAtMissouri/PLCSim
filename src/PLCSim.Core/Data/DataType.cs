@@ -71,7 +71,12 @@ public sealed class AtomicType : DataType
 /// 29 of its first DINT), so it has a bit number as well as a byte offset.</summary>
 /// <param name="Length">The number of elements for an array member (a STRING's .DATA), or 0 for a single value.</param>
 public sealed record Member(string Name, DataType Type, int Offset, int Bit = -1, bool Hidden = false, int Length = 0,
-    string Description = "");
+    string Description = "")
+{
+    /// <summary>True for a second name of another member's place (an alias parameter of an Add-On Instruction), which has no
+    /// value of its own in a file.</summary>
+    public bool IsAlias { get; init; }
+}
 
 /// <summary>A structure: TIMER, COUNTER, CONTROL, PID, or a user-defined type.</summary>
 public sealed class StructType : DataType
@@ -103,9 +108,12 @@ public sealed class StructType : DataType
     /// <summary>For the type of an Add-On Instruction, its definition; null for another type.</summary>
     public Instructions.AddOnDefinition? AddOn { get; init; }
 
-    /// <summary>True when an L5X file gives the type's values by member name, because PLCSim does not know how Studio 5000
-    /// lays them out.</summary>
+    /// <summary>True when an L5X file gives the type's values by member name: the types of Add-On Instructions, and of
+    /// structured text's timers, counters, and one-shots.</summary>
     public bool WritesMembers { get; init; }
+
+    /// <summary>False when PLCSim does not know the order of the type's values in an L5X file's L5K form.</summary>
+    public bool HasKnownLayout { get; init; } = true;
 
     public Member? Find(string name) => byName.GetValueOrDefault(name);
 

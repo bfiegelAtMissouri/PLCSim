@@ -10,7 +10,7 @@ using PLCSim.Core.Data;
 namespace PLCSim.App;
 
 /// <summary>
-/// The project tree, modeled on Studio 5000's Controller Organizer: the controller's tags; the tasks with their
+/// The project tree, arranged as in Studio 5000's Controller Organizer: the controller's tags; the tasks with their
 /// programs, each program's local tags and routines; and the I/O configuration with the controller's embedded I/O.
 /// Clicking a routine or a set of tags opens it in the editor.
 /// </summary>
@@ -188,7 +188,7 @@ public sealed class ControllerOrganizer : UserControl
             Header = header,
             IsExpanded = true,
             Tag = open,
-            Foreground = null == open ? Brushes.Black : new SolidColorBrush(Color.FromRgb(0x10, 0x30, 0x70)),
+            Foreground = null == open ? Brushes.Black : Palette.OpensTab,
             Padding = new Thickness(0),
             MinHeight = 22,
         };

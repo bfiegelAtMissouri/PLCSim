@@ -16,9 +16,10 @@ stay placeholders until the wiring is traced at a station (which terminal each l
 - The DI 2 to DI 5 pushbuttons are illuminated, but what lights them (the button itself while pressed, a controller
   output, or something else) is not known, so PLCSim does not light them. Watching one at a station with the
   controller in Program mode, pressed and released, would settle it.
-- The LabVolt 3201-00 and 3205-00 modules were not wired at the traced station (no patch leads). PLCSim's placeholder
-  for the 3205-00: its red jack is +24 V, its black jack 0 V, jacks 1 to 4 go to inputs 8 to 11, and jacks 5 to 8
-  to outputs 12 to 15. Its blue jack, three other yellow jacks, and green jack are not connected.
+- The LabVolt 3201-00 (pushbuttons and lights) and 3205-00 (terminal strip) modules were not wired at the traced
+  station (no patch leads). PLCSim's placeholder for the 3205-00: its red jack is +24 V, its black jack 0 V, jacks 1
+  to 4 go to inputs 8 to 11, and jacks 5 to 8 to outputs 12 to 15. Its blue jack, three other yellow jacks, and green
+  jack are not connected.
 - The red part on the stand is an indicator light, not a pushbutton. It is not wired at the traced station; PLCSim
   takes its red jack as + and its blue jack as -, which a meter across the jacks, or the light's marking, would
   confirm.
@@ -164,12 +165,15 @@ are not yet confirmed and need a measurement:
   charts and FSC's example show. Lab check T23 measures it. A FAL overflow stores the
   wrapped value and records minor fault type 4, code 4, as other instructions do; the reference says only that .ER is
   set.
-- Add-On Instructions follow 1756-PM010 (the 2009 edition). PLCSim does not know how Studio 5000 lays out the local tags
-  in an instruction's tag. A project PLCSim saved keeps their values, in an XML processing instruction (`<?PLCSim-values
-  ...?>`) that only PLCSim reads. A project exported from Studio 5000 opens with the local tags at their first values;
-  saving writes back the file's own data for a tag that has not changed, and otherwise the parameters only, so Studio
-  5000 would start the local tags over. An export of an Add-On Instruction's tag with known local values would show the
-  layout (tools/LabChecks/VISIT.md, Part A). An InOut parameter of several dimensions, protected source, the Postscan
+- Add-On Instructions follow 1756-PM010 (the 2009 edition). The order of the values in an instruction's tag, local
+  tags included, follows 1756-RM084 (revision V, 2016). PLCSim uses a file's values only when the parameters read this
+  way agree with the ones the file lists by name; otherwise the local tags start at their first values, the list shown
+  when the file opens names the tag, and the file's own data is written back until the tag changes. That check cannot
+  see a mistake among the local tags alone. The manual says that a SINT or INT local tag may move ahead to fill a gap,
+  but not which one; PLCSim does not read the local tags of an instruction where that can happen, and keeps their
+  values in an XML processing instruction (`<?PLCSim-values ...?>`) that only PLCSim reads, so Studio 5000 would start
+  them over. An export from version 38 with known local values would confirm the order and show how the gaps are
+  filled (tools/LabChecks/VISIT.md, Part A). An InOut parameter of several dimensions, protected source, the Postscan
   routine, and logic in Function Block Diagram are not supported. How long the EnableIn and EnableOut parameters keep
   their values between uses, and what prescan passes for a parameter whose argument is out of range, have not been
   checked.
@@ -249,9 +253,10 @@ are not yet confirmed and need a measurement:
   rounded up to 4 bytes) follows Rockwell's description of Logix structures. A type with a LINT is taken to align it to
   8 bytes. COP between a type and an array of another type shows the layout; compare one on a controller. The names of
   the hidden SINTs are PLCSim's in a type made in PLCSim.
-- Values in an L5X file are read and written in the L5K form, and those of Add-On Instructions and of structured text's
-  timers, counters, and one-shots in the Decorated form. How Studio 5000 writes a BOOL array in the L5K form (PLCSim
-  writes 2#0 and 2#1 for each element) needs an export of a project with one.
+- Values in an L5X file are read and written in the L5K form, those of Add-On Instructions in both the L5K and
+  Decorated forms, and those of structured text's timers, counters, and one-shots in the Decorated form. How Studio
+  5000 writes a BOOL array in the L5K form (PLCSim writes 2#0 and 2#1 for each element) needs an export of a project
+  with one.
 - STRING tags are written to L5X in the L5K and String forms, from what is known of Studio 5000's exports; opening an
   export of a project with a STRING tag, and an array of them, would confirm the form.
 - Tag names may be up to 40 characters (letters, digits, and single underscores).
@@ -260,10 +265,11 @@ are not yet confirmed and need a measurement:
 
 - L5X: PLCSim holds a project's tags, data types, Add-On Instructions, tasks, fault handlers, and its programs' ladder
   and structured text routines. Everything else in a file it opened (the I/O configuration, Function Block Diagram and
-  Sequential Function Chart routines, tags of types it does not have, how values are displayed, comments on members, and
-  the rest) is written back as it was when the project is saved. A tag or routine renamed in PLCSim loses the parts of
-  its own that PLCSim does not hold. The Decorated form of a value is left out where the L5K form is written. Whether
-  Studio 5000 imports a file PLCSim wrote has not been tried, for a project made in PLCSim or for one it opened.
+  Sequential Function Chart routines, tags of types it does not have, how values are displayed, comments on members,
+  and the rest) is written back as it was when the project is saved. A tag or routine renamed in PLCSim loses the
+  parts of its own that PLCSim does not hold. The Decorated form of other values is left out where the L5K form is
+  written. Whether Studio 5000 imports a file PLCSim wrote has not been tried, for a project made in PLCSim or for one
+  it opened.
 - The controller type and revisions of an opened file are kept, though PLCSim runs every project as a 1769-L16ER-BB1B.
 - Rungs are saved with the instruction names of Logix Designer version 36 and later (EQ, MOVE, SQRT, EXPT, and the
   others version 36 renamed). Studio 5000 version 35 or earlier would not recognize them; whether an earlier name in

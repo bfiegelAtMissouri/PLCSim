@@ -1,8 +1,10 @@
 # PLCSim
 
 A simulator of an Allen-Bradley CompactLogix programmable logic controller (PLC) and the lab trainer wired to it, for
-teaching. Students can write, run, and test ladder logic between lab sessions without the controller or Rockwell's
-emulation software. Written in C# (.NET 10) with Avalonia, for the desktop and the browser.
+teaching. Students use it for practice with ladder logic before using Studio 5000 and the real controller in the lab; it
+does not replace either one. Written in C# (.NET 10) with Avalonia, for the desktop and the browser.
+
+**PLCSim is not a Rockwell Automation product, and is not affiliated with or endorsed by Rockwell Automation.**
 
 PLCSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic).
 
@@ -37,26 +39,25 @@ is not yet simulated or not yet checked.
   INSERT, MID, DTOS, RTOS, STOD, STOR, UPPER, LOWER) with the STRING data type, NOP, and AFI. CPT and CMP take
   expressions with Logix's operators, functions, and order of operation. Rungs written with the earlier names (EQU, GRT,
   MOV, SQR, XPY, and the others) are read under the new names, as Studio 5000 converts them.
-- A window laid out as Studio 5000 Logix Designer's: a Controller Organizer (tags, tasks, programs, routines, and the
-  I/O configuration) at the left, the open routines and tag lists as tabs in the middle, a Toolbox at the right, the
-  controller's status lights and mode at the top, and a status bar with the rung position at the bottom. Clicking
-  MainTask shows the task's last and maximum scan times, as the Monitor tab of Studio 5000's task properties does.
-- A graphical ladder editor modeled on Studio 5000's. Rungs are drawn as Studio 5000 draws them: rung numbers in a
-  margin, outputs against the right rail, alias tags with the I/O point they stand for in angle brackets, gray
-  instruction boxes with their status bits (EN, DN) at the right, and an (End) marker. In Run, the rails turn green and
-  each true instruction and status bit is marked with green bars, as Studio 5000 shows them online. The Toolbox lists
-  the instructions by category (Common, Advanced Math, ASCII Conversion, ASCII String, Bit, Compare, Compute/Math,
-  File/Misc., File/Shift, For/Break, Input/Output, Math Conversions, Move/Logical, Program Control, Sequencer, Special,
-  Timer/Counter, Trigonometry) with a search box; click an instruction, a branch, or a place on a wire to select it,
-  then click a Toolbox entry to insert there. Click an operand to type a tag name or number, or pick from the tags that
-  fit; a new name creates the tag, and a new name with an index (`Bits[0]`) creates an array. Rungs with errors are
-  marked "e", as in Studio 5000. Delete (or Backspace) deletes the selection, Ctrl+R adds a rung, Ctrl+Z undoes, Ctrl+Y
-  redoes (Cmd on a Mac). Shift with a click or an arrow key selects several rungs, or several instructions on one wire,
-  to copy, cut, delete, or drag together. Drag the handles at a selected branch's ends to take in more instructions or
-  fewer. New routines, for JSR and FOR to call, are added at the bottom of the Controller Organizer. In Run, Edit online
-  edits a copy of the routine while the controller runs it, and Finalize edits puts the copy in the controller. Drag an
-  instruction or a branch to a place on a wire to move it, or drag rungs by their numbers; hold Ctrl (Cmd) when dropping
-  to copy instead.
+- A window arranged so that what students learn carries over to Studio 5000: a Controller Organizer (tags, tasks,
+  programs, routines, and the I/O configuration) at the left, the open routines and tag lists as tabs in the middle, a
+  Toolbox at the right, the controller's status lights and mode at the top, and a status bar with the rung position at
+  the bottom. Clicking MainTask shows the task's last and maximum scan times.
+- A graphical ladder editor. Rungs have their numbers in a margin, outputs against the right rail, alias tags with the
+  I/O point they stand for in angle brackets, instruction boxes with their status bits (EN, DN) at the right, and an
+  (End) marker. In Run, the rails turn green and each true instruction and status bit is marked with green bars. The
+  Toolbox lists the instructions by category (Common, Advanced Math, ASCII Conversion, ASCII String, Bit, Compare,
+  Compute/Math, File/Misc., File/Shift, For/Break, Input/Output, Math Conversions, Move/Logical, Program Control,
+  Sequencer, Special, Timer/Counter, Trigonometry) with a search box; click an instruction, a branch, or a place on a
+  wire to select it, then click a Toolbox entry to insert there. Click an operand to type a tag name or number, or
+  pick from the tags that fit; a new name creates the tag, and a new name with an index (`Bits[0]`) creates an array.
+  Rungs with errors are marked "e". Delete (or Backspace) deletes the selection, Ctrl+R adds a rung, Ctrl+Z undoes,
+  Ctrl+Y redoes (Cmd on a Mac). Shift with a click or an arrow key selects several rungs, or several instructions on
+  one wire, to copy, cut, delete, or drag together. Drag the handles at a selected branch's ends to take in more
+  instructions or fewer. New routines, for JSR and FOR to call, are added at the bottom of the Controller Organizer.
+  In Run, Edit online edits a copy of the routine while the controller runs it, and Finalize edits puts the copy in
+  the controller. Drag an instruction or a branch to a place on a wire to move it, or drag rungs by their numbers;
+  hold Ctrl (Cmd) when dropping to copy instead.
 - Tag grids for the controller and each program, where structures, arrays, and integers open to their members, elements,
   and bits: add tags and alias tags, delete them, rename them (the rungs that use them follow), change their type, give
   them descriptions, and set any value, member, or array element (a PID loop's setpoint and gains, for example), in
@@ -76,17 +77,17 @@ is not yet simulated or not yet checked.
   routines: a program's fault routine, the Controller Fault Handler, and the Power-Up Handler run as Rockwell documents,
   and can clear a major fault so the controller goes on.
 - The lab station, drawn below the ladder: the frame's panels (a DC relay with jacks, an indicator on a stand, the
-  operator panel, the motor, the analog panel, and the controller bay with the controller's status and I/O LEDs) and the
-  desk modules (a box of selector switches, pushbuttons, and lights, two LabVolt 3201-00 Push Buttons and Lights
-  modules, and a LabVolt 3205-00). Press pushbuttons with the mouse, click selector and toggle switches, and turn knobs
-  with the scroll wheel. Patch a lead by clicking one jack and then another; right-click a lead to remove it. Leads are
-  saved with the project. The analog panel's rocker switch powers the whole station. The 24 V circuit is solved
-  continuously: switches, lights, relay coils and contacts, and the controller's inputs and outputs, with a warning for
-  a short circuit. The analog panel's Analog In knob sets an analog input channel (0 to 10 V), and its meter shows an
-  analog output channel; the example project copies one to the other with MOVE. The analog modules use their default
-  configuration: 0 to 10 V is 0 to 10,000 in the channel's data, the input is read every 100 ms and reports its alarm
-  status bits, and the output goes to 0 V in Program mode. Some of the station's wiring, and the analog modules' slots
-  and tag member names, are placeholders (GAPS.md).
+  operator panel, the motor, the analog panel, and the controller bay with the controller's status and I/O LEDs) and
+  the desk modules (a box of selector switches, pushbuttons, and lights, two modules of pushbuttons and lights, and a
+  terminal strip). Press pushbuttons with the mouse, click selector and toggle switches, and turn knobs with the
+  scroll wheel. Patch a lead by clicking one jack and then another; right-click a lead to remove it. Leads are saved
+  with the project. The analog panel's rocker switch powers the whole station. The 24 V circuit is solved
+  continuously: switches, lights, relay coils and contacts, and the controller's inputs and outputs, with a warning
+  for a short circuit. The analog panel's Analog In knob sets an analog input channel (0 to 10 V), and its meter shows
+  an analog output channel; the example project copies one to the other with MOVE. The analog modules use their
+  default configuration: 0 to 10 V is 0 to 10,000 in the channel's data, the input is read every 100 ms and reports
+  its alarm status bits, and the output goes to 0 V in Program mode. Some of the station's wiring, and the analog
+  modules' slots and tag member names, are placeholders (GAPS.md).
 - The browser version keeps the open project in the browser's storage as it changes, and opens it again on the next
   visit, so a reload or a closed tab does not lose work. Save L5X still makes a file to take to Studio 5000.
 - An unexpected error does not close PLCSim: the controller goes to Program mode and a panel shows a report with the

@@ -14,10 +14,10 @@ using PLCSim.Core.Ladder;
 namespace PLCSim.App;
 
 /// <summary>
-/// Draws a ladder routine as Studio 5000 Logix Designer's ladder editor does: rung numbers in a margin, power rails
+/// Draws a ladder routine, arranged so that a student can read the same rungs in Studio 5000: rung numbers in a margin, power rails
 /// that run the length of the routine and turn green while the controller is in Run, conditions from the left and
 /// the outputs that end a rung against the right rail, tag names above contacts and coils (an alias with the tag it
-/// stands for in angle brackets below), gray boxes for other instructions with their status bits on short wires at the
+/// stands for in angle brackets below), boxes for other instructions with their status bits on short wires at the
 /// right, and an (End) marker after the last rung. Online, Studio 5000 does not color the rung's wires: it marks each
 /// true instruction with green bars on either side, and each status bit that is on, and PLCSim does the same. Clicking
 /// selects a rung, an instruction, a branch, or a place on a wire to insert at; clicking an operand asks to edit it.
@@ -57,17 +57,17 @@ public sealed class LadderView : Control
     private static readonly IBrush Wire = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80));
     private static readonly IBrush Live = new SolidColorBrush(Color.FromRgb(0x22, 0xC0, 0x22));
     private static readonly IBrush RailIdle = new SolidColorBrush(Color.FromRgb(0x50, 0x50, 0x50));
-    private static readonly IBrush GutterFill = new SolidColorBrush(Color.FromRgb(0xF3, 0xF5, 0xF8));
-    private static readonly IBrush BoxFill = new SolidColorBrush(Color.FromRgb(0xEE, 0xEE, 0xEE));
-    private static readonly IBrush BoxHeaderFill = new SolidColorBrush(Color.FromRgb(0xDA, 0xDA, 0xDA));
-    private static readonly IBrush SelectedRungFill = new SolidColorBrush(Color.FromArgb(0x18, 0x30, 0x70, 0xE0));
-    private static readonly IBrush Selection = new SolidColorBrush(Color.FromRgb(0x20, 0x60, 0xE0));
-    private static readonly IBrush EndFill = new SolidColorBrush(Color.FromRgb(0x1E, 0x6F, 0xD9));
+    private static readonly IBrush GutterFill = Palette.Gutter;
+    private static readonly IBrush BoxFill = Palette.Box;
+    private static readonly IBrush BoxHeaderFill = Palette.BoxHeader;
+    private static readonly IBrush SelectedRungFill = Palette.SelectedRung;
+    private static readonly IBrush Selection = Palette.Selection;
+    private static readonly IBrush EndFill = Palette.Selection;
     private static readonly IBrush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xD0, 0x20, 0x20));
-    private static readonly IBrush CommentFill = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xE8));
+    private static readonly IBrush CommentFill = Palette.Comment;
     private static readonly IPen WirePen = new Pen(Wire, 1.2);
     private static readonly IPen SymbolPen = new Pen(Ink, 1.5);
-    private static readonly IPen BoxPen = new Pen(new SolidColorBrush(Color.FromRgb(0xB4, 0xB4, 0xB4)), 1);
+    private static readonly IPen BoxPen = new Pen(Palette.BoxOutline, 1);
     private static readonly IPen SeparatorPen = new Pen(new SolidColorBrush(Color.FromRgb(0xE4, 0xE4, 0xE4)), 1);
     private static readonly IPen SelectionPen = new Pen(Selection, 2);
     private static readonly IPen DropPen = new Pen(Selection, 4);
