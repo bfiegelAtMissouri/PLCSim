@@ -398,6 +398,7 @@ public sealed class Controller
             foreach (var program in Programs)
             {
                 Context.Program = program;
+                Context.Returning = false;
                 if (program.Scheduled && program.MainRoutine is { } routine)
                 {
                     RunRoutine(program, routine);
@@ -430,10 +431,25 @@ public sealed class Controller
     private int rungsThisScan;
 
     /// <summary>Runs a routine's rungs in order. A true JMP ends its rung at once and execution goes on at the rung
-    /// that starts with its label; after a rung with a true RET, the routine ends.</summary>
+    /// that starts with its label; after a rung with a true RET or TND, the routine ends. The routine starts without
+    /// the MCR override, and the caller's override is back when it ends (1756-RM018, MCR).</summary>
     private void RunRoutine(Program program, Routine routine)
     {
         Context.Routine = routine;
+        bool callerOverride = Context.McrOverride;
+        Context.McrOverride = false;
+        try
+        {
+            RunRungs(program, routine);
+        }
+        finally
+        {
+            Context.McrOverride = callerOverride;
+        }
+    }
+
+    private void RunRungs(Program program, Routine routine)
+    {
         for (int i = 0; i < routine.Rungs.Count; ++i)
         {
             if (++rungsThisScan > RungLimitPerScan)
@@ -441,7 +457,7 @@ public sealed class Controller
                 throw Watchdog($"the scan ran more than {RungLimitPerScan:N0} rungs (a JMP or JSR loop?)");
             }
             Context.Where = $"{program.Name}/{routine.Name} rung {i}";
-            RunSeries(routine.Rungs[i].Elements, true);
+            RunSeries(routine.Rungs[i].Elements, !Context.McrOverride);
             if (Context.Returning)
             {
                 Context.PendingJump = null;

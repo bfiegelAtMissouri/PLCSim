@@ -48,6 +48,16 @@ internal static class Verifier
                 operands[i] = Operand.Parse("0");
                 continue;
             }
+            if (OperandKind.Choice == kinds[i])
+            {
+                var choices = definition.Choices(i);
+                if (!choices.Contains(text.Trim(), StringComparer.OrdinalIgnoreCase))
+                {
+                    return $"{element.Mnemonic} operand {i + 1} ({text}): must be {string.Join(", ", choices.SkipLast(1))} or {choices[^1]}";
+                }
+                operands[i] = Operand.Parse("0");
+                continue;
+            }
             if (OperandKind.Expression == kinds[i])
             {
                 string? problem = CheckExpression(element, definition, text, program, controller);
@@ -61,7 +71,9 @@ internal static class Verifier
             Operand operand;
             try
             {
-                operand = Operand.Parse(text);
+                // SIZE's Source may name a whole array (Values); the instruction works from its first element.
+                bool wholeArray = OperandKind.ArrayTag == kinds[i] && !text.Contains('[', StringComparison.Ordinal);
+                operand = Operand.Parse(wholeArray ? $"{text.Trim()}[0]" : text);
             }
             catch (OperandException exception)
             {
@@ -96,8 +108,8 @@ internal static class Verifier
         Tag.IsValidName(name) ? null : "must be a label name: up to 40 letters, numbers, and underscores";
 
     /// <summary>
-    /// Where instructions may stand: an LBL must be the first instruction on its rung, and an SBR the first
-    /// instruction of its routine (1756-RM003).
+    /// Where instructions may stand: an LBL must be the first instruction on its rung, an SBR the first instruction of
+    /// its routine (1756-RM003), and an MCR the last instruction of its rung (1756-RM018, MCR).
     /// </summary>
     public static IEnumerable<string> CheckPlacement(Routine routine, int rungIndex)
     {
@@ -112,6 +124,10 @@ internal static class Verifier
             if ("SBR" == element.Mnemonic && (0 != rungIndex || !ReferenceEquals(element, first)))
             {
                 yield return "SBR must be the first instruction of its routine.";
+            }
+            if ("MCR" == element.Mnemonic && !ReferenceEquals(element, rung.Elements.LastOrDefault()))
+            {
+                yield return "MCR must be the last instruction of its rung.";
             }
         }
     }
@@ -171,6 +187,11 @@ internal static class Verifier
         if (OperandKind.Immediate == kind)
         {
             return operand.IsConstant ? null : "must be a number";
+        }
+        if (OperandKind.ArrayTag == kind && (operand.IsConstant || operand.Text.Contains('.', StringComparison.Ordinal)
+            || (program.Find(operand.BaseName!) ?? controller.Find(operand.BaseName!)) is not { IsArray: true }))
+        {
+            return "must be an array tag or an element of one, such as Values or Values[0]";
         }
         if (OperandKind.Integer == kind && operand.IsConstant)
         {

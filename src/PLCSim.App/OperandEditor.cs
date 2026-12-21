@@ -101,8 +101,9 @@ public sealed class OperandEditor
         index = operandIndex;
         var definition = InstructionSet.Find(instruction.Mnemonic);
         var kind = definition?.OperandsFor(instruction.OperandTexts).ElementAtOrDefault(operandIndex) ?? OperandKind.Source;
-        namesNotTags = kind is OperandKind.Routine or OperandKind.Label or OperandKind.Immediate or OperandKind.Expression;
-        title.Text = $"{instruction.Mnemonic} operand {operandIndex + 1}: {Describe(kind, definition)}";
+        namesNotTags = kind is OperandKind.Routine or OperandKind.Label or OperandKind.Immediate or OperandKind.Expression
+            or OperandKind.Choice;
+        title.Text = $"{instruction.Mnemonic} operand {operandIndex + 1}: {Describe(kind, definition, operandIndex)}";
         createType.SelectedItem = DefaultType(kind, definition);
         candidates = () => Candidates(kind, definition);
         entry.ItemsSource = candidates().ToList();
@@ -168,7 +169,7 @@ public sealed class OperandEditor
         Entered?.Invoke(element, index, text, create);
     }
 
-    private static string Describe(OperandKind kind, Instruction? definition) => kind switch
+    private static string Describe(OperandKind kind, Instruction? definition, int index) => kind switch
     {
         OperandKind.Bit => "a BOOL tag or a bit",
         OperandKind.Structure => definition is Res ? "a TIMER, COUNTER, or CONTROL tag" : $"a {definition?.StructureType?.Name} tag",
@@ -184,6 +185,8 @@ public sealed class OperandEditor
         OperandKind.Array => "the first element of a DINT array, such as Bits[0]",
         OperandKind.AnyTag => "a tag, array element, or member",
         OperandKind.AnyArray => "the first element of an array, such as Queue[0]",
+        OperandKind.ArrayTag => "an array tag, such as Values",
+        OperandKind.Choice => "one of " + string.Join(", ", definition?.Choices(index) ?? []),
         _ => "a number",
     };
 
@@ -200,6 +203,14 @@ public sealed class OperandEditor
     {
         if (null == Controller || OperandKind.Immediate == kind)
         {
+            yield break;
+        }
+        if (OperandKind.Choice == kind)
+        {
+            foreach (string choice in definition?.Choices(index) ?? [])
+            {
+                yield return choice;
+            }
             yield break;
         }
         if (OperandKind.Routine == kind)
@@ -239,7 +250,7 @@ public sealed class OperandEditor
                 OperandKind.Bit => target.IsBoolean,
                 OperandKind.Structure => target.Type is StructType && (target.Type == definition?.StructureType
                     || (definition is Res && Res.Resets(target.Type))),
-                OperandKind.Array or OperandKind.AnyArray => false,
+                OperandKind.Array or OperandKind.AnyArray or OperandKind.ArrayTag => false,
                 OperandKind.AnyTag => !target.IsBit,
                 OperandKind.Integer or OperandKind.IntegerTag => target.Type is AtomicType { IsInteger: true } && !target.IsBoolean,
                 _ => target.Type is AtomicType && !target.IsBoolean,
@@ -254,14 +265,18 @@ public sealed class OperandEditor
         {
             if (tag.IsArray)
             {
-                if ((OperandKind.Array == kind && tag.Type == AtomicType.Dint) || OperandKind.AnyTag == kind
+                if (OperandKind.ArrayTag == kind)
+                {
+                    yield return tag.Name;
+                }
+                else if ((OperandKind.Array == kind && tag.Type == AtomicType.Dint) || OperandKind.AnyTag == kind
                     || (OperandKind.AnyArray == kind && tag.Type != AtomicType.Bool))
                 {
                     yield return $"{tag.Name}[0]";
                 }
                 continue;
             }
-            if (OperandKind.Array == kind || OperandKind.AnyArray == kind)
+            if (OperandKind.Array == kind || OperandKind.AnyArray == kind || OperandKind.ArrayTag == kind)
             {
                 continue;
             }

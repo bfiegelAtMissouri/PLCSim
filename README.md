@@ -29,9 +29,10 @@ is not yet simulated or not yet checked.
 - Instructions, under the names Logix Designer uses from version 36 on: bit (XIC, XIO, OTE, OTL, OTU, ONS, OSR, OSF),
   timer and counter (TON, TOF, RTO, CTU, CTD, RES), compare (CMP, EQ, NE, LT, LE, GT, GE, LIMIT, MEQ), compute and math
   (CPT, ADD, SUB, MUL, DIV, MOD, ABS, NEG, SQRT), advanced math (LOG, LN, EXPT), trigonometry (SIN, COS, TAN, ASIN,
-  ACOS, ATAN), move and logical (MOVE, MVM, BTD, CLR, AND, OR, XOR, NOT), math conversion (DEG, RAD, TRUNC, TO_BCD,
-  BCD_TO), file (COP, FLL), bit shift (BSL, BSR), FIFO and LIFO (FFL, FFU, LFL, LFU), sequencer (SQI, SQO, SQL), PID
-  with its PID data type, program control (JSR, SBR, RET, JMP, LBL), NOP, and AFI. CPT and CMP take expressions with
+  ACOS, ATAN), move and logical (MOVE, MVM, BTD, CLR, AND, OR, XOR, NOT, SWPB), math conversion (DEG, RAD, TRUNC,
+  TO_BCD, BCD_TO), file (COP, CPS, FLL, SIZE, AVE, STD, SRT), bit shift (BSL, BSR), FIFO and LIFO (FFL, FFU, LFL, LFU),
+  sequencer (SQI, SQO, SQL), PID with its PID data type, program control (JSR, SBR, RET, JMP, LBL, MCR, TND, UID, UIE),
+  NOP, and AFI. CPT and CMP take expressions with
   Logix's operators, functions, and order of operation. Rungs written with the earlier names (EQU, GRT, MOV, SQR, XPY,
   and the others) are read under the new names, as Studio 5000 converts them.
 - A window laid out as Studio 5000 Logix Designer's: a Controller Organizer (tags, tasks, programs, routines, and the

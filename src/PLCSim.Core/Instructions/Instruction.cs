@@ -58,6 +58,12 @@ public enum OperandKind
     /// <summary>An element of a SINT, INT, DINT, REAL, or structure array, the first of those the instruction works
     /// on (the FIFO of FFL and FFU, the LIFO of LFL and LFU), written with its index: Queue[0].</summary>
     AnyArray,
+
+    /// <summary>An array tag, or an element of one (SIZE's Source): Values or Values[0].</summary>
+    ArrayTag,
+
+    /// <summary>One of a list of words (SWPB's Order Mode); the words are in <see cref="Instruction.Choices"/>.</summary>
+    Choice,
 }
 
 /// <summary>
@@ -77,6 +83,9 @@ public abstract class Instruction
     /// <summary>The operands an instruction with these operand texts must have. Most instructions have a fixed list;
     /// JSR, SBR, and RET take as many parameters as are written.</summary>
     public virtual OperandKind[] OperandsFor(IReadOnlyList<string> texts) => Operands;
+
+    /// <summary>For a <see cref="OperandKind.Choice"/> operand: the words it may be, as the rung text writes them.</summary>
+    public virtual IReadOnlyList<string> Choices(int operand) => [];
 
     /// <summary>For structure operands: the type they must be.</summary>
     public virtual StructType? StructureType => null;

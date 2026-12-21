@@ -43,6 +43,10 @@ public sealed class ScanContext
     /// <summary>Set by a true RET: the subroutine ends after this rung.</summary>
     internal bool Returning { get; set; }
 
+    /// <summary>The program's MCR override: while it is on, each rung runs as if its rung-condition-in were false
+    /// (1756-RM018, MCR).</summary>
+    internal bool McrOverride { get; set; }
+
     /// <summary>The values a RET returned, for the JSR that called the subroutine (null when no RET ran).</summary>
     internal List<PassedValue>? ReturnValues { get; set; }
 

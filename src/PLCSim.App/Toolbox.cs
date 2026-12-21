@@ -41,7 +41,11 @@ public sealed class Toolbox : UserControl
             ("ABS", "Absolute Value"), ("ADD", "Add"), ("CPT", "Compute"), ("DIV", "Divide"), ("MOD", "Modulo"),
             ("MUL", "Multiply"), ("NEG", "Negate"), ("SQRT", "Square Root"), ("SUB", "Subtract"),
         ]),
-        ("File/Misc.", [("COP", "File Copy"), ("FLL", "File Fill")]),
+        ("File/Misc.",
+        [
+            ("AVE", "Average"), ("COP", "File Copy"), ("FLL", "File Fill"), ("CPS", "File Synchronous Copy"),
+            ("SIZE", "Size in Elements"), ("SRT", "Sort"), ("STD", "Standard Deviation"),
+        ]),
         ("File/Shift",
         [
             ("BSL", "Bit Shift Left"), ("BSR", "Bit Shift Right"), ("FFL", "FIFO Load"), ("FFU", "FIFO Unload"),
@@ -56,12 +60,14 @@ public sealed class Toolbox : UserControl
         [
             ("BTD", "Bit Distribute"), ("AND", "Bitwise AND"), ("XOR", "Bitwise Exclusive OR"),
             ("OR", "Bitwise Inclusive OR"), ("NOT", "Bitwise NOT"), ("CLR", "Clear"), ("MVM", "Masked Move"),
-            ("MOVE", "Move"),
+            ("MOVE", "Move"), ("SWPB", "Swap Byte"),
         ]),
         ("Program Control",
         [
             ("AFI", "Always False"), ("JMP", "Jump to Label"), ("JSR", "Jump to Subroutine"), ("LBL", "Label"),
-            ("NOP", "No Operation"), ("RET", "Return from Subroutine"), ("SBR", "Subroutine Label"),
+            ("MCR", "Master Control Reset"), ("NOP", "No Operation"), ("RET", "Return from Subroutine"),
+            ("SBR", "Subroutine Label"), ("TND", "Temporary End"), ("UID", "User Interrupt Disable"),
+            ("UIE", "User Interrupt Enable"),
         ]),
         ("Sequencer", [("SQI", "Sequencer Input"), ("SQL", "Sequencer Load"), ("SQO", "Sequencer Output")]),
         ("Special", [("PID", "PID")]),

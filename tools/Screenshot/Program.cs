@@ -177,6 +177,30 @@ Click("Insert as new rung");
 ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
 Pump(300);
 Save("12-pid-fifo.png");
+
+// An MCR zone with a swap of bytes, an average, a sort, and a size, removed again before the next step.
+tags.Add(new PLCSim.Core.Data.Tag("Readings", PLCSim.Core.Data.AtomicType.Dint, 4));
+tags.Add(new PLCSim.Core.Data.Tag("Mean", PLCSim.Core.Data.AtomicType.Real));
+tags.Add(new PLCSim.Core.Data.Tag("Count", PLCSim.Core.Data.AtomicType.Dint));
+tags.Add(new PLCSim.Core.Data.Tag("Average", PLCSim.Core.Data.StructType.Control));
+tags.Add(new PLCSim.Core.Data.Tag("Sorting", PLCSim.Core.Data.StructType.Control));
+int beforeFileMisc = ladder.Routine!.Rungs.Count;
+ladder.SelectedRung = beforeFileMisc - 1;
+foreach (string text in new[]
+{
+    "XIC(Start)MCR();", "SWPB(Pattern,HIGHLOW,Count);", "AVE(Readings[0],0,Mean,Average,4,0);",
+    "SRT(Readings[0],0,Sorting,4,0)SIZE(Readings,0,Count);", "MCR();", "XIC(Motor)TND();",
+})
+{
+    rungText.Text = text;
+    Click("Insert as new rung");
+}
+ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
+Pump(300);
+Save("18-file-misc-program-control.png");
+ladder.Routine!.Rungs.RemoveRange(beforeFileMisc, ladder.Routine.Rungs.Count - beforeFileMisc);
+ladder.SelectedRung = beforeFileMisc - 1;
+Pump(200);
 window.GetVisualDescendants().OfType<TreeViewItem>().First(item => "Controller Tags" == item.Header as string).IsSelected = true;
 Pump(300);
 var tagRows = window.GetVisualDescendants().OfType<ListBox>().First(list => list.ItemsSource is List<string>);

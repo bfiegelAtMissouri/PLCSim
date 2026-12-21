@@ -7,7 +7,8 @@ using PLCSim.Core.Ladder;
 
 namespace PLCSim.Tests;
 
-/// <summary>JSR, SBR, RET, JMP, and LBL, as 1756-RM003 describes them.</summary>
+/// <summary>JSR, SBR, RET, JMP, and LBL, as 1756-RM003 describes them, and MCR, TND, UID, and UIE, as 1756-RM018
+/// does.</summary>
 public class ProgramControlTests
 {
     /// <summary>A project with a main routine and subroutines, each given as rungs of text, and DINT and BOOL tags
@@ -279,6 +280,110 @@ public class ProgramControlTests
         var errors = c.Verify();
         Assert.Contains(errors, message => message.Contains("SBR must be the first instruction", StringComparison.Ordinal));
         Assert.Contains(errors, message => message.Contains("Twice is used 2 times", StringComparison.Ordinal));
+    }
+
+    private static bool Bit(Controller controller, string tag) => controller.Tags.Find(tag)!.Ref.GetBool();
+
+    private static void SetBit(Controller controller, string tag, bool value) => controller.Tags.Find(tag)!.Ref.SetBool(value);
+
+    [Fact]
+    public void AFalseMcrDisablesTheRungsUpToTheNextMcrAndTheUnconditionalMcrEndsTheZone()
+    {
+        var c = Running(new()
+        {
+            ["MainRoutine"] = ["XIC(Enable)MCR();", "OTE(Inside);", "MCR();", "OTE(After);"],
+        }, "Enable?", "Inside?", "After?");
+        c.Scan();
+        Assert.False(Bit(c, "Inside"));
+        Assert.True(Bit(c, "After"));
+        SetBit(c, "Enable", true);
+        c.Scan();
+        Assert.True(Bit(c, "Inside"));
+        Assert.True(Bit(c, "After"));
+    }
+
+    [Fact]
+    public void ATimerInADisabledMcrZoneIsReset()
+    {
+        var c = Project(new() { ["MainRoutine"] = ["XIC(Enable)MCR();", "TON(Delay,1000,0);", "MCR();"] }, "Enable?");
+        c.Tags.Add(new Tag("Delay", StructType.Timer));
+        Assert.Empty(c.Verify());
+        Assert.Empty(c.GoToRun());
+        SetBit(c, "Enable", true);
+        c.Advance(300_000);
+        Assert.True(c.Tags.Find("Delay")!.Ref.Member("ACC")!.Value.GetInteger() > 0);
+        SetBit(c, "Enable", false);
+        c.Scan();
+        Assert.Equal(0, c.Tags.Find("Delay")!.Ref.Member("ACC")!.Value.GetInteger());
+        Assert.False(c.Tags.Find("Delay")!.Ref.Member("EN")!.Value.GetBool());
+    }
+
+    [Fact]
+    public void TheMcrOverrideEndsWithItsRoutine()
+    {
+        var c = Running(new()
+        {
+            ["MainRoutine"] = ["JSR(Sub,0);", "OTE(After);"],
+            ["Sub"] = ["XIC(Enable)MCR();", "OTE(Inside);"],
+        }, "Enable?", "Inside?", "After?");
+        c.Scan();
+        Assert.False(Bit(c, "Inside"));
+        Assert.True(Bit(c, "After"));
+    }
+
+    [Fact]
+    public void VerifyFindsAnMcrThatIsNotLastOnItsRung()
+    {
+        var c = Project(new() { ["MainRoutine"] = ["MCR()OTE(A);"] }, "A?");
+        Assert.Contains(c.Verify(), message => message.Contains("MCR must be the last instruction", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ATrueTndEndsTheMainRoutine()
+    {
+        var c = Running(new() { ["MainRoutine"] = ["XIC(Stop)TND();", "ADD(Count,1,Count);"] }, "Stop?", "Count");
+        c.Scan();
+        Assert.Equal(1, Int(c, "Count"));
+        SetBit(c, "Stop", true);
+        c.Scan();
+        Assert.Equal(1, Int(c, "Count"));
+    }
+
+    [Fact]
+    public void ATndInASubroutineReturnsToTheCallingRoutine()
+    {
+        var c = Running(new()
+        {
+            ["MainRoutine"] = ["JSR(Sub,0);", "ADD(After,1,After);"],
+            ["Sub"] = ["TND();", "ADD(Inside,1,Inside);"],
+        }, "After", "Inside");
+        c.Scan();
+        Assert.Equal(0, Int(c, "Inside"));
+        Assert.Equal(1, Int(c, "After"));
+    }
+
+    [Fact]
+    public void ATndInOneProgramDoesNotEndTheNextProgram()
+    {
+        var c = Project(new() { ["MainRoutine"] = ["TND();", "ADD(First,1,First);"] }, "First", "Second");
+        var second = new Core.Program("SecondProgram");
+        var routine = new Routine("MainRoutine");
+        routine.Rungs.Add(Rung.Parse("ADD(Second,1,Second);"));
+        second.Routines.Add(routine);
+        c.Programs.Add(second);
+        Assert.Empty(c.Verify());
+        Assert.Empty(c.GoToRun());
+        c.Scan();
+        Assert.Equal(0, Int(c, "First"));
+        Assert.Equal(1, Int(c, "Second"));
+    }
+
+    [Fact]
+    public void UidAndUieChangeNothingInTheOneContinuousTask()
+    {
+        var c = Running(new() { ["MainRoutine"] = ["UID();", "OTE(A);", "UIE();"] }, "A?");
+        c.Scan();
+        Assert.True(Bit(c, "A"));
     }
 
     [Fact]

@@ -188,3 +188,64 @@ public sealed class Lbl : Instruction
 
     public override bool Execute(ScanContext context, InstructionElement element, bool rungIn) => rungIn;
 }
+
+/// <summary>
+/// MCR: each MCR executed with rung-condition-in false toggles the program's override, and while the override is on,
+/// every rung runs as if its rung-condition-in were false, so outputs are written false and timers reset. A zone
+/// starts with a conditioned MCR and ends with an unconditional one, which is false only while the zone is disabled
+/// and so turns the override off again. The override is cleared at the end of each routine, and a subroutine starts
+/// without it. An MCR must be the last instruction of its rung; a true MCR does nothing (1756-RM018, MCR).
+/// </summary>
+public sealed class Mcr : Instruction
+{
+    public override string Mnemonic => "MCR";
+    public override string Title => "Master Control Reset";
+    public override OperandKind[] Operands => [];
+    public override bool IsOutput => true;
+
+    public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
+    {
+        if (!rungIn)
+        {
+            context.McrOverride = !context.McrOverride;
+        }
+        return rungIn;
+    }
+}
+
+/// <summary>
+/// TND: with rung-condition-in true, acts as the end of the routine: a subroutine returns to its calling routine
+/// (without return parameters), and a main routine ends, so the controller goes on to the next program
+/// (1756-RM018, TND). As for RET, the rest of the TND's rung still runs (GAPS.md).
+/// </summary>
+public sealed class Tnd : Instruction
+{
+    public override string Mnemonic => "TND";
+    public override string Title => "Temporary End";
+    public override OperandKind[] Operands => [];
+    public override bool IsOutput => true;
+
+    public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
+    {
+        if (rungIn)
+        {
+            context.Returning = true;
+        }
+        return rungIn;
+    }
+}
+
+/// <summary>
+/// UID and UIE: with rung-condition-in true, UID keeps higher-priority tasks from interrupting the current task and UIE
+/// allows them again (1756-RM018, UID/UIE). PLCSim runs one continuous task and nothing else, so no task can interrupt
+/// it and both change nothing. Rung-condition-out follows rung-condition-in.
+/// </summary>
+public sealed class UserInterrupt(bool disable) : Instruction
+{
+    public override string Mnemonic => disable ? "UID" : "UIE";
+    public override string Title => disable ? "User Interrupt Disable" : "User Interrupt Enable";
+    public override OperandKind[] Operands => [];
+    public override bool IsOutput => true;
+
+    public override bool Execute(ScanContext context, InstructionElement element, bool rungIn) => rungIn;
+}

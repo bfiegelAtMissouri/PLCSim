@@ -10,7 +10,8 @@ public static class InstructionSet
     {
         new Xic(), new Xio(), new Ote(), new Otl(), new Otu(), new Ons(), new Osr(), new Osf(), new Nop(), new Afi(),
         new Ton(), new Tof(), new Rto(), new Ctu(), new Ctd(), new Res(),
-        new Jsr(), new Sbr(), new Ret(), new Jmp(), new Lbl(),
+        new Jsr(), new Sbr(), new Ret(), new Jmp(), new Lbl(), new Mcr(), new Tnd(), new UserInterrupt(disable: true),
+        new UserInterrupt(disable: false),
         new Compare("EQ", "Equal", (a, b) => a == b),
         new Compare("NE", "Not Equal", (a, b) => a != b),
         new Compare("LT", "Less Than", (a, b) => a < b),
@@ -20,9 +21,10 @@ public static class InstructionSet
         new Lim(), new Meq(), new Cmp(), new Mov(), new Clr(),
         Arithmetic.Add(), Arithmetic.Sub(), Arithmetic.Mul(), Arithmetic.Div(), Arithmetic.Mod(),
         UnaryMath.Abs(), UnaryMath.Neg(), UnaryMath.Sqrt(), new Cpt(), new Expt(),
-        new Mvm(), Bitwise.And(), Bitwise.Or(), Bitwise.Xor(), new Not(), new Btd(),
+        new Mvm(), new Swpb(), Bitwise.And(), Bitwise.Or(), Bitwise.Xor(), new Not(), new Btd(),
         new Trunc(), new ToBcd(), new BcdTo(),
-        new Cop(), new Fll(), new BitShift(left: true), new BitShift(left: false), new Ffl(), new Ffu(), new Lfl(), new Lfu(),
+        new Cop(), new Cop(synchronous: true), new Fll(), new SizeInElements(), FileStatistic.Average(), FileStatistic.StandardDeviation(),
+        new Srt(), new BitShift(left: true), new BitShift(left: false), new Ffl(), new Ffu(), new Lfl(), new Lfu(),
         new Sqi(), new Sqo(), new Sql(), new Pid(),
     }.Concat(RealFunction.All()).ToDictionary(instruction => instruction.Mnemonic, StringComparer.OrdinalIgnoreCase);
 

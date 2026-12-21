@@ -145,6 +145,26 @@ are not yet confirmed and need a measurement:
   Toolbox for the 1769-L16ER, so PLCSim leaves it out; a rung with SCP is reported as an unknown instruction. Typing
   SCP into a rung in version 38 for this controller would show whether it is accepted, and its help would give the
   formula to simulate.
+- TND: PLCSim finishes the rung that holds a true TND before ending the routine, as it does for RET (see JMP and RET
+  above); the reference says only that TND "acts as the end of the routine". Check TND() followed by OTE(X) on one
+  rung on a controller.
+- MCR: PLCSim checks that an MCR is the last instruction of its rung (counting a branch at the end as the last
+  instruction, so an MCR inside one is reported). A JSR is never true inside a disabled zone, so a subroutine always
+  starts with the override off; the reference's note that the override is reset when a subroutine returns is followed
+  by giving the caller back its own override.
+- UID and UIE change nothing: PLCSim runs one continuous task, so no other task can interrupt it.
+- CPS behaves as COP: PLCSim updates I/O only between scans, so nothing can change the data during a copy.
+- SWPB of an INT into a DINT sign extends the swapped INT (1756-RM018); SWPB into an INT Dest from a DINT Source is
+  refused by Verify, as the reference allows only a DINT Dest for a DINT Source.
+- SIZE, AVE, STD, and SRT: PLCSim's arrays have one dimension, so Dimension to Vary must be 0, and arrays of two or three
+  dimensions (DINT[4,5]) cannot be made. SIZE of a BOOL array is not supported (BOOL arrays are not either).
+- AVE and STD follow FAL's All-mode flow chart: they use the .LEN elements that start at the Array operand, whatever
+  .POS holds when the rung goes true, and leave .POS equal to .LEN. Whether a nonzero .POS at that moment changes which
+  elements are used is not documented. Reading past the end of the array sets .ER and leaves .POS at the number of
+  elements available; the reference says only that .ER is set and the instruction stops. An overflow storing the
+  result sets S:V and minor fault type 4, code 4, as other instructions do, and .ER. STD of a single element (N - 1 = 0)
+  sets .ER. Check AVE with .POS 2 and with Length one past the array on a controller.
+- SRT: what .POS holds after a sort is not documented; PLCSim leaves it unchanged.
 - COP and FLL: a Length of 0 or less copies nothing. When COP's Source ends before
   the copy does, the reference calls the rest "unpredictable"; PLCSim stops at the end of the Source tag. FLL converts a
   REAL Source to an integer by rounding, ties to even, as other instructions store.
@@ -231,20 +251,24 @@ are not yet confirmed and need a measurement:
 - PLCSim's Toolbox lists its instructions in the categories, order, and names of Studio 5000 version 38's Toolbox for
   the 1769-L16ER (lab photos). Version 38 also offers these, which PLCSim does not simulate yet: Alarms (ALMA, ALMD),
   ASCII Conversion (DTOS, LOWER, RTOS, STOD, STOR, UPPER), ASCII String (DELETE, MID, FIND, INSERT, CONCAT),
-  File/Misc. (AVE, FAL, FSC, CPS, SIZE, SRT, STD), For/Break (FOR, BRK), HMI (HMIBC), Input/Output (GSV, IOT, MSG,
-  SSV), Move/Logical (SWPB), Program Control (EOT, MCR, SFP, SFR, TND, EVENT, UID, UIE), Special (DTR, DDT, FBC), and
+  File/Misc. (FAL, FSC), For/Break (FOR, BRK), HMI (HMIBC), Input/Output (GSV, IOT, MSG, SSV), Program Control (EOT,
+  SFP, SFR, EVENT), Special (DTR, DDT, FBC), and
   the Equipment Phase, Equipment Sequence, and Motion categories, which need equipment phases or motion axes the lab
   station does not have. The ASCII instructions also need the STRING data type. In the photo of Move/Logical a tooltip
   hides most of XOR's name; PLCSim shows "Bitwise Exclusive OR".
+- The AVE, STD, and SRT boxes show .EN, .DN, and .ER at their right, and their second row reads "Dim. To Vary", as
+  does SIZE's; MCR, TND, UID, and UIE are drawn as boxes with no operands. Compare with Studio 5000's boxes.
 - The BSL, BSR, SQO, and SQL boxes show .EN and .DN at their right; FFL and LFL show .EN, .DN, and .EM, and FFU and
   LFU .EU, .DN, and .EM. Compare with Studio 5000's boxes.
 - JSR, SBR, and RET parameters are added and removed in the rung text; the instruction box shows them but cannot add
   one. The box shows the input count as a row; compare with Studio 5000's JSR box, which may not show it.
 - Crash reports: whether the browser version's report of a crash that ends the app reaches the browser's storage
   before .NET stops has not been tried (the handler stores it as the crash is reported). Raising an exception on a
-  background thread in the browser version, reloading, and seeing the report would settle it. Report on GitHub and
-  Report a problem have not been tried on Windows, a Mac, or in a browser; each must open GitHub's new-issue page with
-  the report or the build filled in.
+  background thread in the browser version, reloading, and seeing the report would settle it. Report a problem opens
+  GitHub's new-issue page with the build filled in on Windows; it has not been tried on a Mac or in a browser. Report on
+  GitHub (from a crash report) has not been tried anywhere outside the tests, and a real crash in a Windows or Linux
+  release build has not been seen: its report must name source files and line numbers, which come from the debug
+  information inside the single program file.
 - The browser version has been run in Chrome only (load the example, Run, press a pushbutton). Try it in Safari,
   Firefox, and Edge, including Open L5X and Save L5X, which use the browser's file dialogs.
 

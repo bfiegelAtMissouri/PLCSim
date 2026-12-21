@@ -277,3 +277,67 @@ public sealed class BcdTo : Instruction
         return rungIn;
     }
 }
+
+/// <summary>
+/// SWPB (Source, Order Mode, Dest): rearranges the bytes of Source and stores them in Dest. Writing a DINT's bytes
+/// ABCD, REVERSE gives DCBA, WORD gives CDAB, and HIGHLOW (HIGH/LOW, written without the slash) gives BADC; an INT's
+/// two bytes AB become BA in any mode. An INT Source may go to an INT or DINT Dest, sign extended after the swap; a
+/// DINT Source goes to a DINT Dest. Arithmetic status flags are not affected; a false rung does nothing (1756-RM018,
+/// SWPB).
+/// </summary>
+public sealed class Swpb : Instruction
+{
+    private static readonly string[] modes = ["REVERSE", "WORD", "HIGHLOW"];
+
+    public override string Mnemonic => "SWPB";
+    public override string Title => "Swap Byte";
+    public override OperandKind[] Operands => [OperandKind.IntegerTag, OperandKind.Choice, OperandKind.IntegerTag];
+    public override bool IsOutput => true;
+
+    public override IReadOnlyList<string> Choices(int operand) => 1 == operand ? modes : [];
+
+    public override string? CheckOperands(IReadOnlyList<Operand> operands, Func<Operand, DataRef> resolve)
+    {
+        var source = resolve(operands[0]);
+        var dest = resolve(operands[2]);
+        if (source.Type != AtomicType.Int && source.Type != AtomicType.Dint)
+        {
+            return $"SWPB's Source must be an INT or DINT, not a {source.Type}.";
+        }
+        if (dest.Type != AtomicType.Dint && (source.Type == AtomicType.Dint || dest.Type != AtomicType.Int))
+        {
+            return source.Type == AtomicType.Dint
+                ? $"SWPB's Dest must be a DINT when the Source is a DINT, not a {dest.Type}."
+                : $"SWPB's Dest must be an INT or DINT, not a {dest.Type}.";
+        }
+        return null;
+    }
+
+    public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
+    {
+        if (!rungIn)
+        {
+            return false;
+        }
+        var source = context.Resolve(element.Operands[0]);
+        long value = source.GetInteger();
+        long swapped;
+        if (source.Type == AtomicType.Int)
+        {
+            swapped = (short)(((value & 0xFF) << 8) | ((value >> 8) & 0xFF));
+        }
+        else
+        {
+            uint bits = unchecked((uint)value);
+            uint result = element.OperandTexts[1].Trim().ToUpperInvariant() switch
+            {
+                "REVERSE" => System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(bits),
+                "WORD" => (bits << 16) | (bits >> 16),
+                _ => ((bits & 0x00FF_00FF) << 8) | ((bits >> 8) & 0x00FF_00FF),
+            };
+            swapped = unchecked((int)result);
+        }
+        context.Resolve(element.Operands[2]).SetInteger(swapped);
+        return true;
+    }
+}
