@@ -13,6 +13,9 @@ public sealed record Fault(int Type, int Code, string Message, string Where, lon
 public sealed class MajorFaultException(Fault fault) : Exception(fault.Message)
 {
     public Fault Fault { get; } = fault;
+
+    /// <summary>True once the fault routines have had the chance to clear the fault.</summary>
+    internal bool Offered { get; set; }
 }
 
 /// <summary>What an instruction can see while it runs: the tags in scope, the time, and the fault status.</summary>
@@ -27,6 +30,9 @@ public sealed class ScanContext
 
     /// <summary>The program whose routine is running, for program-scoped tags.</summary>
     public Program? Program { get; internal set; }
+
+    /// <summary>The task that is running.</summary>
+    internal ControllerTask? Task { get; set; }
 
     /// <summary>Where the running instruction is, for fault messages ("MainProgram/MainRoutine rung 3").</summary>
     public string Where { get; internal set; } = "";
@@ -122,6 +128,29 @@ public sealed class ScanContext
         }
     }
 
+    /// <summary>
+    /// The elements an instruction with a Dimension to Vary works on: from the array operand's element, stepping along
+    /// one dimension. The steps go through the array as a block of memory, so a length past the end of the dimension
+    /// goes on into other rows (1756-RM018, AVE: "the destination will be incorrect"). <paramref name="available"/> is how
+    /// many steps stay inside the array.
+    /// </summary>
+    internal Func<long, DataRef> Along(Operand array, Operand dimension, out long available)
+    {
+        DataRef first;
+        IReadOnlyList<int> dimensions;
+        try
+        {
+            first = array.Resolve(Program?.Tags, Controller.Tags, out dimensions);
+        }
+        catch (OperandException exception) when (exception.FaultType != 0)
+        {
+            throw Major(exception.FaultType, exception.FaultCode, exception.Message);
+        }
+        int stride = first.Type.Size * dimensions.Skip((int)dimension.Constant!.Value + 1).Aggregate(1, (total, d) => total * d);
+        available = (first.End - first.Offset + stride - first.Type.Size) / stride;
+        return i => first with { Offset = first.Offset + (int)i * stride };
+    }
+
     public bool GetBool(Operand operand) => Resolve(operand).GetBool();
 
     /// <summary>The value of a source operand: an immediate value or a numeric tag.</summary>
@@ -199,11 +228,11 @@ public sealed class ScanContext
     public DataRef Element(DataRef first, long index)
     {
         long offset = first.Offset + index * first.Type.Size;
-        if (offset < 0 || offset + first.Type.Size > first.Buffer.Length)
+        if (offset < 0 || offset + first.Type.Size > first.End)
         {
             throw Major(4, 20, $"Element {index} counted from the Array operand is outside the array.");
         }
-        return new DataRef(first.Buffer, (int)offset, first.Type);
+        return first with { Offset = (int)offset };
     }
 
     /// <summary>

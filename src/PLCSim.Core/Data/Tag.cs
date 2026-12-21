@@ -5,52 +5,79 @@ using System.Buffers.Binary;
 
 namespace PLCSim.Core.Data;
 
-/// <summary>A tag: a name, a type, an optional array size, and the bytes that hold its value.</summary>
+/// <summary>A tag: a name, a type, its array dimensions if any, and the bytes that hold its value.</summary>
 public sealed class Tag
 {
     public Tag(string name, DataType type, int length = 0)
+        : this(name, type, 0 == length ? [] : [length])
+    {
+    }
+
+    /// <summary>A tag with one to three array dimensions, or none for a single value.</summary>
+    public Tag(string name, DataType type, IReadOnlyList<int> dimensions)
+        : this(type, dimensions, name)
     {
         if (!IsValidName(name))
         {
             throw new ArgumentException($"\"{name}\" is not a valid tag name.", nameof(name));
         }
-        Name = name;
-        Type = type;
-        Length = length;
-        Data = new byte[type.Size * Math.Max(1, length)];
-        if (type is StructType { Defaults: { } defaults })
+        if (dimensions.Count > 3 || dimensions.Any(d => d < 1))
         {
-            for (int i = 0; i < Math.Max(1, length); ++i)
-            {
-                defaults(new DataRef(Data, i * type.Size, type));
-            }
+            throw new ArgumentException("An array has one, two, or three dimensions, each of 1 or more elements.", nameof(dimensions));
+        }
+        if (dimensions.Aggregate(1L, (total, d) => total * d) * Math.Max(1, type.Size) > MaximumBytes)
+        {
+            throw new ArgumentException($"{name} would take more than {MaximumBytes / 1_000_000} MB.", nameof(dimensions));
         }
     }
 
     /// <summary>A system or module tag (S:FS, Local:1:I), whose name is not a valid user tag name.</summary>
     internal Tag(DataType type, int length, string name)
+        : this(type, 0 == length ? [] : [length], name)
+    {
+    }
+
+    private Tag(DataType type, IReadOnlyList<int> dimensions, string name)
     {
         Name = name;
         Type = type;
-        Length = length;
-        Data = new byte[type.Size * Math.Max(1, length)];
+        Dimensions = dimensions;
+        long length = dimensions.Aggregate(1L, (total, d) => total * Math.Max(0, d));
+        Length = 0 == dimensions.Count ? 0 : (int)Math.Min(length, MaximumBytes);
+        Data = new byte[Math.Min(DataType.ArraySize(type, Length), MaximumBytes)];
         if (type is StructType { Defaults: { } defaults })
         {
-            for (int i = 0; i < Math.Max(1, length); ++i)
+            for (int i = 0; i < Count; ++i)
             {
-                defaults(new DataRef(Data, i * type.Size, type));
+                defaults(Element(i));
             }
         }
     }
+
+    /// <summary>The largest tag PLCSim makes. The lab controller's whole user memory is smaller than this.</summary>
+    private const int MaximumBytes = 2_000_000;
 
     public string Name { get; internal set; }
 
     public DataType Type { get; }
 
-    /// <summary>The number of elements for a one-dimensional array tag, or 0 for a single value.</summary>
+    /// <summary>The number of elements in each of the array's dimensions, first to last; empty for a single value.</summary>
+    public IReadOnlyList<int> Dimensions { get; }
+
+    /// <summary>The number of elements of an array tag in all its dimensions, or 0 for a single value.</summary>
     public int Length { get; }
 
     public bool IsArray => Length > 0;
+
+    /// <summary>The number of values: the elements of an array, or 1.</summary>
+    public int Count => Math.Max(1, Length);
+
+    /// <summary>Element <paramref name="index"/> of an array, counted through its dimensions with the last one changing
+    /// fastest, as they stand in memory; or the value of a tag that is not an array.</summary>
+    public DataRef Element(int index) => IsArray ? DataRef.ElementOf(Data, 0, Type, Length, index) : Ref;
+
+    /// <summary>The type as Studio 5000 writes it: DINT, or DINT[4,5] for an array.</summary>
+    public string TypeText => IsArray ? $"{Type.Name}[{string.Join(',', Dimensions)}]" : Type.Name;
 
     public byte[] Data { get; }
 
@@ -82,6 +109,25 @@ public sealed class Tag
 public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, int Bit = -1)
 {
     public bool IsBit => Bit >= 0;
+
+    /// <summary>For an element of an array, where the array ends in the buffer; 0 otherwise.</summary>
+    public int ArrayEnd { get; init; }
+
+    /// <summary>Where an instruction that works on elements from this place must stop: the end of its array, or of the
+    /// tag.</summary>
+    public int End => ArrayEnd > 0 ? ArrayEnd : Buffer.Length;
+
+    /// <summary>
+    /// Element <paramref name="index"/> of an array that starts at <paramref name="offset"/>. The elements of a BOOL array
+    /// are the bits of DINTs, 32 to each, as Logix stores them.
+    /// </summary>
+    public static DataRef ElementOf(byte[] buffer, int offset, DataType type, int length, int index)
+    {
+        int end = offset + DataType.ArraySize(type, length);
+        return ReferenceEquals(type, AtomicType.Bool)
+            ? new DataRef(buffer, offset + 4 * (index / 32), AtomicType.Dint, index % 32) { ArrayEnd = end }
+            : new DataRef(buffer, offset + index * type.Size, type) { ArrayEnd = end };
+    }
 
     /// <summary>True when this is a BOOL tag or member, or one bit of an integer.</summary>
     public bool IsBoolean => IsBit || ReferenceEquals(Type, AtomicType.Bool);
@@ -171,13 +217,16 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
 
     public bool IsReal => !IsBit && Type is AtomicType { Kind: AtomicKind.Real };
 
-    public bool IsString => ReferenceEquals(Type, StructType.String);
+    public bool IsString => StringSize > 0;
 
-    /// <summary>The characters of a STRING, or null when its .LEN is outside 0 to the size of .DATA.</summary>
+    /// <summary>The most characters a string type holds, or 0 for another type.</summary>
+    public int StringSize => !IsBit && Type is StructType { StringSize: var size } ? size : 0;
+
+    /// <summary>The characters of a string, or null when its .LEN is outside 0 to the size of .DATA.</summary>
     public string? GetText()
     {
         int length = BinaryPrimitives.ReadInt32LittleEndian(Buffer.AsSpan(Offset));
-        return length is < 0 or > StructType.StringCapacity
+        return length < 0 || length > StringSize
             ? null
             : System.Text.Encoding.Latin1.GetString(Buffer, Offset + 4, length);
     }
@@ -186,9 +235,9 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
     /// out.</summary>
     public void SetText(string text)
     {
-        var bytes = System.Text.Encoding.Latin1.GetBytes(text.Length > StructType.StringCapacity ? text[..StructType.StringCapacity] : text);
+        var bytes = System.Text.Encoding.Latin1.GetBytes(text.Length > StringSize ? text[..StringSize] : text);
         BinaryPrimitives.WriteInt32LittleEndian(Buffer.AsSpan(Offset), bytes.Length);
-        var data = Buffer.AsSpan(Offset + 4, StructType.StringCapacity);
+        var data = Buffer.AsSpan(Offset + 4, StringSize);
         data.Clear();
         bytes.CopyTo(data);
     }
@@ -223,9 +272,9 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
         if (IsString)
         {
             string characters = StringText.Unquote(text);
-            if (characters.Length > StructType.StringCapacity)
+            if (characters.Length > StringSize)
             {
-                return $"A STRING holds up to {StructType.StringCapacity} characters.";
+                return $"A STRING holds up to {StringSize} characters.";
             }
             if (characters.Any(c => c > 255))
             {

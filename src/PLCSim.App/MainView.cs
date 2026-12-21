@@ -74,10 +74,8 @@ public sealed class MainView : UserControl
     private readonly Button reportProblem = new() { Content = "Report a problem", IsVisible = false };
     private readonly TextBlock overlayTitle = new() { FontSize = 18, FontWeight = FontWeight.SemiBold };
     private readonly SelectableTextBlock overlayText = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Border taskOverlay = new() { IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x60, 0, 0, 0)) };
-    private readonly TextBlock maxScan = new() { FontFamily = new FontFamily("monospace") };
-    private readonly TextBlock lastScan = new() { FontFamily = new FontFamily("monospace") };
-    private readonly TextBlock scanNote = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(0, 8, 0, 4) };
+    private readonly TaskPanel taskPanel = new();
+    private readonly DataTypePanel dataTypePanel = new();
     private Core.Program currentProgram = null!;
     private Routine currentRoutine = null!;
     private Controller controller = ExampleProject.Create();
@@ -175,11 +173,12 @@ public sealed class MainView : UserControl
         toolbox.ItemChosen += PaletteClicked;
         organizer.RoutineChosen += (program, routine) => OpenDocument(new Document(program, routine));
         organizer.TagsChosen += program => OpenDocument(new Document(program, null));
-        organizer.TaskChosen += () =>
-        {
-            RefreshTaskProperties();
-            taskOverlay.IsVisible = true;
-        };
+        organizer.TaskChosen += task => taskPanel.Show(controller, task);
+        organizer.DataTypeChosen += type => dataTypePanel.Show(controller, type);
+        organizer.HandlerWanted += AddHandler;
+        organizer.FaultRoutineToggled += ToggleFaultRoutine;
+        taskPanel.ProjectChanged += ProjectChanged;
+        dataTypePanel.ProjectChanged += ProjectChanged;
 
         // Rung text editor.
         var accept = new Button { Content = "Accept rung text" };
@@ -321,8 +320,7 @@ public sealed class MainView : UserControl
                 },
             },
         };
-        taskOverlay.Child = TaskProperties();
-        Content = new Panel { Children = { root, overlay, taskOverlay } };
+        Content = new Panel { Children = { root, overlay, taskPanel, dataTypePanel } };
 
         CrashLog.ProjectL5x = () => L5xFile.Save(controller, station);
         // A crash report shows in a panel that offers to send it; a crash that ended the last run shows once the
@@ -603,75 +601,70 @@ public sealed class MainView : UserControl
         ladder.SelectedRung = -1;
         ladder.EditCursor = null;
         operandEditor.Program = program;
+        rungTextBox.Text = "";
+        commentBox.Text = "";
         undo.Clear();
         redo.Clear();
         AfterEdit();
         RefreshAll();
     }
 
-    /// <summary>
-    /// The continuous task's properties, as Studio 5000 shows them on the Monitor tab of the task's properties: the
-    /// maximum and last scan times, and a button that resets the maximum.
-    /// </summary>
-    private Border TaskProperties()
+    /// <summary>Brings the window up to date after a change to the project's tasks, programs, or data types.</summary>
+    private void ProjectChanged()
     {
-        var reset = new Button { Content = "Reset" };
-        reset.Click += (_, _) =>
+        organizer.Show(controller);
+        // Tags of a changed data type are new tags.
+        if (activeDocument is { IsTags: true } tags)
         {
-            controller.ResetMaxScanTime();
-            RefreshTaskProperties();
-        };
-        var close = new Button { Content = "Close", HorizontalAlignment = HorizontalAlignment.Right, IsDefault = true };
-        close.Click += (_, _) => taskOverlay.IsVisible = false;
-        var times = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto"),
-            RowDefinitions = new RowDefinitions("Auto,Auto"),
-            Margin = new Thickness(0, 6, 0, 0),
-        };
-        void Cell(Control control, int row, int column)
-        {
-            control.Margin = new Thickness(0, 3, 16, 3);
-            control.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetRow(control, row);
-            Grid.SetColumn(control, column);
-            times.Children.Add(control);
+            tagsView.Show(controller, tags.Program, DocumentTitle(tags));
         }
-        Cell(new TextBlock { Text = "Maximum:" }, 0, 0);
-        Cell(maxScan, 0, 1);
-        Cell(reset, 0, 2);
-        Cell(new TextBlock { Text = "Last:" }, 1, 0);
-        Cell(lastScan, 1, 1);
-        return new Border
-        {
-            Background = Brushes.White,
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(18),
-            MaxWidth = 560,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new StackPanel
-            {
-                Spacing = 6,
-                Children =
-                {
-                    new TextBlock { Text = "Continuous Task Properties", FontSize = 18, FontWeight = FontWeight.SemiBold },
-                    new TextBlock { Text = "Monitor", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 8, 0, 0) },
-                    new TextBlock { Text = "Scan times (elapsed time):" },
-                    times,
-                    scanNote,
-                    close,
-                },
-            },
-        };
+        AfterEdit();
     }
 
-    private void RefreshTaskProperties()
+    /// <summary>Adds the program for the Controller Fault Handler or the Power-Up Handler and opens its routine.</summary>
+    private void AddHandler(bool fault)
     {
-        maxScan.Text = $"{controller.MaxScanMicroseconds / 1000.0:F3} ms";
-        lastScan.Text = $"{controller.LastScanMicroseconds / 1000.0:F3} ms";
-        scanNote.Text = $"PLCSim takes every scan of the continuous task to last {controller.ScanMicroseconds / 1000.0:0.###} ms; "
-            + "the time a real scan takes has not been measured yet.";
+        if (!CheckProgramMode())
+        {
+            return;
+        }
+        CrashLog.Note(fault ? "add controller fault handler" : "add power-up handler");
+        var program = Projects.AddProgram(controller, fault ? "FaultHandler" : "PowerUpHandler");
+        program.Scheduled = false;
+        if (fault)
+        {
+            controller.FaultHandlerName = program.Name;
+        }
+        else
+        {
+            controller.PowerUpHandlerName = program.Name;
+        }
+        ProjectChanged();
+        OpenDocument(new Document(program, program.Routines[0]));
+        messageText.Foreground = Brushes.DimGray;
+        messageText.Text = (fault ? "This routine runs when a major fault is not cleared by a program's fault routine. " : "This routine runs when the controller powers up in Run. ")
+            + "To clear the fault, GSV(Program,THIS,MajorFaultRecord,...), set its type and code to 0, and SSV it back.";
+    }
+
+    private void ToggleFaultRoutine()
+    {
+        if (activeDocument is not { Routine: { } routine, Program: { } program } || !CheckProgramMode())
+        {
+            return;
+        }
+        if (ReferenceEquals(program.MainRoutine, routine))
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = $"{routine.Name} is the main routine of {program.Name}, so it cannot be its fault routine.";
+            return;
+        }
+        program.FaultRoutineName = ReferenceEquals(program.FaultRoutine, routine) ? null : routine.Name;
+        CrashLog.Note($"fault routine of {program.Name}: {program.FaultRoutineName ?? "none"}");
+        organizer.Show(controller);
+        messageText.Foreground = Brushes.DimGray;
+        messageText.Text = null == program.FaultRoutineName
+            ? $"{program.Name} has no fault routine."
+            : $"{routine.Name} runs when an instruction in {program.Name} causes a major fault.";
     }
 
     private void ShowOverlay(string title, string text, bool about = false)
@@ -833,10 +826,7 @@ public sealed class MainView : UserControl
             ? $"Major fault type {major.Type} code {major.Code}: {major.Message} ({major.Where})"
             : controller.MinorFaults.Count > 0 ? $"Minor faults: {controller.MinorFaults.Count}; last: {controller.MinorFaults[^1].Message}" : "";
         statusText.Text = $"{fileName}   {fault}";
-        if (taskOverlay.IsVisible)
-        {
-            RefreshTaskProperties();
-        }
+        taskPanel.Refresh();
         int rungs = Routine.Rungs.Count;
         int selected = ladder.SelectedRung;
         rungPosition.Text = activeDocument?.Routine is null ? ""
@@ -1086,7 +1076,7 @@ public sealed class MainView : UserControl
         BeginEdit();
         if (null != create)
         {
-            controller.Tags.Add(new Core.Data.Tag(create.Name, create.Type, create.Length));
+            controller.Tags.Add(new Core.Data.Tag(create.Name, create.Type, create.Dimensions));
         }
         LadderEdit.SetOperand(element, index, text);
         // A pseudo-operand entered in the rung (a timer's preset, a sequencer's position) goes into its structure.

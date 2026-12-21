@@ -40,7 +40,7 @@ public abstract class StringInstruction(string mnemonic, string title, params Op
         string? text = context.Resolve(operand).GetText();
         if (null == text)
         {
-            context.Minor(4, 51, $"{operand.Text}.LEN is outside 0 to {StructType.StringCapacity}.");
+            context.Minor(4, 51, $"{operand.Text}.LEN is outside 0 to {context.Resolve(operand).StringSize}.");
         }
         return text;
     }
@@ -48,10 +48,11 @@ public abstract class StringInstruction(string mnemonic, string title, params Op
     /// <summary>Stores a result, cut to Dest's size with a minor fault when it is longer.</summary>
     protected static void Write(ScanContext context, Operand dest, string text, int faultCode = 52)
     {
-        if (text.Length > StructType.StringCapacity)
+        int size = context.Resolve(dest).StringSize;
+        if (text.Length > size)
         {
             context.Minor(4, faultCode, $"The result ({text.Length} characters) is longer than {dest.Text}.");
-            text = text[..StructType.StringCapacity];
+            text = text[..size];
         }
         context.Resolve(dest).SetText(text);
     }
@@ -137,9 +138,10 @@ public sealed class FindString() : StringInstruction("FIND", "Find a String",
             return;
         }
         long start = context.GetSignExtended(operands[2]);
-        if (0 == source.Length || start is < 1 or > StructType.StringCapacity)
+        int size = context.Resolve(operands[0]).StringSize;
+        if (0 == source.Length || start < 1 || start > size)
         {
-            Invalid(context, 0 == source.Length ? $"FIND: {operands[0].Text} is empty." : $"FIND: Start {start} is outside 1 to {StructType.StringCapacity}.");
+            Invalid(context, 0 == source.Length ? $"FIND: {operands[0].Text} is empty." : $"FIND: Start {start} is outside 1 to {size}.");
             return;
         }
         int found = 0 == search.Length || start > source.Length ? -1 : source.IndexOf(search, (int)start - 1, StringComparison.Ordinal);

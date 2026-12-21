@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using PLCSim.Core;
+using PLCSim.Core.Data;
 
 namespace PLCSim.App;
 
@@ -35,8 +36,12 @@ public sealed class ControllerOrganizer : UserControl
         };
         delete.Click += (_, _) => RoutineDeleted?.Invoke();
         var routines = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 4, Margin = new Thickness(4), Children = { name, add, delete } };
+        var fault = new Button { Content = "Fault routine on/off", FontSize = 12, Margin = new Thickness(4, 0, 4, 4) };
+        ToolTip.SetTip(fault, "Make the open routine its program's fault routine, which runs when an instruction causes a major fault, or an ordinary routine again");
+        fault.Click += (_, _) => FaultRoutineToggled?.Invoke();
+        DockPanel.SetDock(fault, Dock.Bottom);
         DockPanel.SetDock(routines, Dock.Bottom);
-        panel.Children.AddRange([title, routines, new ScrollViewer { Content = tree, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto }]);
+        panel.Children.AddRange([title, fault, routines, new ScrollViewer { Content = tree, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto }]);
         Content = panel;
         tree.SelectionChanged += (_, e) =>
         {
@@ -59,34 +64,69 @@ public sealed class ControllerOrganizer : UserControl
     /// <summary>Raised when a set of tags is clicked: a program's, or the controller's (null).</summary>
     public event Action<Core.Program?>? TagsChosen;
 
-    /// <summary>Raised when the continuous task is clicked, to show its properties.</summary>
-    public event Action? TaskChosen;
+    /// <summary>Raised to make the open routine its program's fault routine, or no longer so.</summary>
+    public event Action? FaultRoutineToggled;
+
+    /// <summary>Raised when a task is clicked, to show its properties.</summary>
+    public event Action<ControllerTask>? TaskChosen;
+
+    /// <summary>Raised when a user-defined data type is clicked, or New data type (null).</summary>
+    public event Action<StructType?>? DataTypeChosen;
+
+    /// <summary>Raised when Controller Fault Handler (true) or Power-Up Handler (false) is clicked while it has no
+    /// program, to add one.</summary>
+    public event Action<bool>? HandlerWanted;
 
     /// <summary>Builds the tree for a controller's project.</summary>
     public void Show(Controller controller)
     {
         building = true;
         var tasks = Node("Tasks");
-        // The task opens a panel, not a tab: clear the selection so a second click opens it again.
-        var mainTask = Node(controller.TaskName, () =>
-        {
-            TaskChosen?.Invoke();
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => tree.SelectedItem = null);
-        });
-        var unscheduled = Node("Unscheduled");
-        foreach (var program in controller.Programs)
+        TreeViewItem ProgramNode(Core.Program program)
         {
             var programNode = Node(program.Name);
             programNode.Items.Add(Node("Parameters and Local Tags", () => TagsChosen?.Invoke(program)));
             foreach (var routine in program.Routines)
             {
-                bool main = ReferenceEquals(program.MainRoutine, routine);
-                programNode.Items.Add(Node(routine.Name + (main ? " (main)" : ""), () => RoutineChosen?.Invoke(program, routine)));
+                string use = ReferenceEquals(program.MainRoutine, routine) ? " (main)" : ReferenceEquals(program.FaultRoutine, routine) ? " (fault)" : "";
+                programNode.Items.Add(Node(routine.Name + use, () => RoutineChosen?.Invoke(program, routine)));
             }
-            (program.Scheduled ? mainTask : unscheduled).Items.Add(programNode);
+            return programNode;
         }
-        tasks.Items.Add(mainTask);
+        Core.Program? Named(string? name) => controller.Programs.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        TreeViewItem HandlerNode(string text, Core.Program? program, bool fault)
+        {
+            var node = Node(text, null == program ? Panel(() => HandlerWanted?.Invoke(fault)) : null);
+            if (null != program)
+            {
+                node.Items.Add(ProgramNode(program));
+            }
+            return node;
+        }
+        var faultHandler = Named(controller.FaultHandlerName);
+        var powerUp = Named(controller.PowerUpHandlerName);
+        foreach (var task in controller.Tasks)
+        {
+            string kind = task.Kind switch { TaskKind.Periodic => " (periodic)", TaskKind.Event => " (event)", _ => "" };
+            var taskNode = Node(task.Name + kind, Panel(() => TaskChosen?.Invoke(task)));
+            foreach (var program in controller.Programs.Where(p => ReferenceEquals(task, controller.TaskOf(p))))
+            {
+                taskNode.Items.Add(ProgramNode(program));
+            }
+            tasks.Items.Add(taskNode);
+        }
+        var unscheduled = Node("Unscheduled");
+        foreach (var program in controller.Programs.Where(p => null == controller.TaskOf(p) && p != faultHandler && p != powerUp))
+        {
+            unscheduled.Items.Add(ProgramNode(program));
+        }
         tasks.Items.Add(unscheduled);
+        var types = Node("Data Types");
+        foreach (var type in controller.UserTypes.All)
+        {
+            types.Items.Add(Node(type.Name, Panel(() => DataTypeChosen?.Invoke(type))));
+        }
+        types.Items.Add(Node("New data type...", Panel(() => DataTypeChosen?.Invoke(null))));
 
         var embedded = Node("Embedded I/O");
         var expansion = Node("Expansion I/O");
@@ -103,13 +143,24 @@ public sealed class ControllerOrganizer : UserControl
 
         var root = Node($"Controller {controller.Name}");
         root.Items.Add(Node("Controller Tags", () => TagsChosen?.Invoke(null)));
+        root.Items.Add(HandlerNode("Controller Fault Handler", faultHandler, true));
+        root.Items.Add(HandlerNode("Power-Up Handler", powerUp, false));
         root.Items.Add(tasks);
+        root.Items.Add(types);
         root.Items.Add(io);
         tree.ItemsSource = null;
         tree.Items.Clear();
         tree.Items.Add(root);
         building = false;
     }
+
+    /// <summary>What a node that opens a panel, not a tab, does: the selection is cleared after it, so a second click
+    /// opens the panel again.</summary>
+    private Action Panel(Action open) => () =>
+    {
+        open();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => tree.SelectedItem = null);
+    };
 
     private static TreeViewItem Node(string header, Action? open = null)
     {

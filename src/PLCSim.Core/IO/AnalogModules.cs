@@ -152,7 +152,7 @@ public sealed class AnalogInputModule : IoModule
     /// <summary>How often the module reads its channels (its real time sample period).</summary>
     public long SampleMicroseconds { get; set; } = AnalogLayout.InputSampleMicroseconds;
 
-    protected override void Exchange(bool running)
+    protected override void ExchangeInputs()
     {
         if (long.MinValue == lastSample || Now - lastSample >= SampleMicroseconds)
         {
@@ -200,7 +200,12 @@ public sealed class AnalogOutputModule : IoModule
     /// <summary>The voltage each output channel drives.</summary>
     public double[] FieldVolts { get; }
 
-    protected override void Exchange(bool running)
+    /// <summary>The module's only inputs are the status of its outputs, set with them.</summary>
+    protected override void ExchangeInputs()
+    {
+    }
+
+    protected override void ExchangeOutputs(bool running)
     {
         bool changed = false;
         for (int i = 0; i < data.Length; ++i)

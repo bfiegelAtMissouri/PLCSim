@@ -33,7 +33,7 @@ public sealed class Cop(bool synchronous = false) : Instruction
         var source = context.Resolve(element.Operands[0]);
         var dest = context.Resolve(element.Operands[1]);
         long elements = context.GetSignExtended(element.Operands[2]);
-        long bytes = Math.Min(Math.Max(0, elements) * dest.Type.Size, dest.Buffer.Length - dest.Offset);
+        long bytes = Math.Min(Math.Max(0, elements) * dest.Type.Size, dest.End - dest.Offset);
         for (long i = 0; i < bytes && source.Offset + i < source.Buffer.Length; ++i)
         {
             dest.Buffer[dest.Offset + i] = source.Buffer[source.Offset + i];
@@ -65,7 +65,7 @@ public sealed class Fll : Instruction
         var sourceOperand = element.Operands[0];
         var dest = context.Resolve(element.Operands[1]);
         long elements = context.GetSignExtended(element.Operands[2]);
-        long end = Math.Min(dest.Offset + Math.Max(0, elements) * dest.Type.Size, dest.Buffer.Length);
+        long end = Math.Min(dest.Offset + Math.Max(0, elements) * dest.Type.Size, dest.End);
         if (dest.Type is AtomicType atomic && !dest.IsBit)
         {
             var value = context.GetNumber(sourceOperand);
@@ -163,7 +163,7 @@ public sealed class BitShift(bool left) : Instruction
             return true;
         }
         var first = context.Resolve(element.Operands[0]);
-        long size = (first.Buffer.Length - first.Offset) * 8L;
+        long size = (first.End - first.Offset) * 8L;
         if (length > size)
         {
             throw context.Major(4, 20, $"{Mnemonic}'s Length ({length}) is past the end of the array ({size} bits).");
@@ -361,7 +361,7 @@ public sealed class Sqi : Instruction
         long length = control.Member("LEN")!.Value.GetInteger();
         long position = control.Member("POS")!.Value.GetInteger();
         var first = context.Resolve(element.Operands[0]);
-        long size = (first.Buffer.Length - first.Offset) / first.Type.Size;
+        long size = (first.End - first.Offset) / first.Type.Size;
         bool error = length <= 0 || position < 0 || position > length || position > size;
         er.SetBool(error);
         if (error)

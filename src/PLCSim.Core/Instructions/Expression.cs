@@ -101,6 +101,18 @@ public sealed class Expression
         return Number.FromInteger(integer);
     }
 
+    /// <summary>The value of the expression as an array index, computed with DINT values (1756-RM018, Index Through
+    /// Arrays).</summary>
+    internal long EvaluateIndex(Func<Operand, long> valueOf)
+    {
+        var values = new Dictionary<Operand, Number>(ReferenceEqualityComparer.Instance);
+        foreach (var operand in Operands)
+        {
+            values[operand] = Number.FromInteger(valueOf(operand));
+        }
+        return new Evaluator(values).Integer(root);
+    }
+
     private static IEnumerable<Node> Walk(Node node)
     {
         yield return node;

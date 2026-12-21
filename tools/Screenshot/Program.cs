@@ -14,8 +14,8 @@ using Avalonia.VisualTree;
 // the routine, a rung with CMP, MEQ, and CPT, the task properties, JMP, LBL, and JSR, copy and paste, and the bit
 // shift, sequencer, and masked move boxes with the analog panel's meter following its knob, the PID and FIFO boxes,
 // the tag editor setting a PID setpoint, several rungs selected, a rung and an instruction being dragged, and the panel
-// a crash report opens, the array loop, FOR, GSV, and string boxes, online edits, a branch's end being dragged, and the
-// station with its power off. Add steps here to check new UI.
+// a crash report opens, the array loop, FOR, GSV, and string boxes, online edits, a branch's end being dragged, the
+// station with its power off, a data type, a tag of it, a periodic task, and the fault handler. Add steps here to check new UI.
 string folder = args.Length > 0 ? args[0] : "screenshots";
 Directory.CreateDirectory(folder);
 // Crash reports from the harness go beside the pictures, not to the user's log folder.
@@ -112,7 +112,7 @@ Save("8-task-properties.png");
 
 // Program control: a JMP over a rung to its LBL, and a JSR box with an input and a return parameter (Program mode,
 // so the JSR does not run).
-window.GetVisualDescendants().OfType<Button>().Last(button => "Close" == button.Content as string).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+window.GetVisualDescendants().OfType<Button>().First(button => "Close" == button.Content as string && button.IsEffectivelyVisible).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 Click("Program");
 rungText.Text = "XIC(Start)JMP(Skip);";
 Click("Insert as new rung");
@@ -342,6 +342,37 @@ window.MouseUp(contact, MouseButton.Left, RawInputModifiers.Shift);
 Pump(200);
 Save("22-several-selected.png");
 Console.WriteLine($"selected together: {ladder.EditCursor?.Selected.Count}");
+
+// A data type made from its text, a tag of an array of it and a two-dimensional array opened in the tag grid, and a
+// periodic task's properties.
+void Choose(string node)
+{
+    window.GetVisualDescendants().OfType<TreeViewItem>().First(item => node == item.Header as string).IsSelected = true;
+    Pump(300);
+}
+Choose("New data type...");
+window.GetVisualDescendants().OfType<TextBox>().First(box => "Data type name" == box.PlaceholderText).Text = "Tank";
+window.GetVisualDescendants().OfType<TextBox>().First(box => box.AcceptsReturn && box.IsEffectivelyVisible).Text =
+    "Full : BOOL  // the high float switch\nLow : BOOL\nLevel : REAL\nFill : TIMER\nSamples : DINT[4]";
+Pump(200);
+Save("24-data-type.png");
+Click("OK");
+tags.Add(new PLCSim.Core.Data.Tag("Tanks", ladder.Controller!.UserTypes.Find("Tank")!, 2));
+tags.Add(new PLCSim.Core.Data.Tag("Recipe", PLCSim.Core.Data.AtomicType.Dint, [2, 3]));
+Choose("Controller Tags");
+tagsView.Toggle("Tanks");
+tagsView.Toggle("Tanks[1]");
+tagsView.Toggle("Recipe");
+tagsView.Select("Tanks[1].Level");
+Pump(300);
+Save("25-user-type-tags.png");
+Choose("MainTask");
+window.GetVisualDescendants().OfType<TextBox>().First(box => "New periodic task name" == box.PlaceholderText).Text = "Fast";
+Click("Add periodic task");
+Save("26-periodic-task.png");
+Click("Close");
+Choose("Controller Fault Handler");
+Save("27-fault-handler.png");
 
 // A crash report: the panel that offers to send it.
 PLCSim.App.CrashLog.Note("screenshot harness: raise a test crash");

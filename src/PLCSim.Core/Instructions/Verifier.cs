@@ -49,6 +49,15 @@ internal static class Verifier
                 operands[i] = Operand.Parse("0");
                 continue;
             }
+            if (OperandKind.OutputTag == kinds[i])
+            {
+                if (!device.Modules.Any(module => string.Equals(module.OutputTag?.Name, text.Trim(), StringComparison.OrdinalIgnoreCase)))
+                {
+                    return $"{element.Mnemonic} operand {i + 1} ({text}): must be a module's output tag, such as Local:1:O";
+                }
+                operands[i] = Operand.Parse("0");
+                continue;
+            }
             if (OperandKind.SystemName == kinds[i])
             {
                 operands[i] = Operand.Parse("0"); // checked together below
@@ -86,9 +95,7 @@ internal static class Verifier
             Operand operand;
             try
             {
-                // SIZE's Source may name a whole array (Values); the instruction works from its first element.
-                bool wholeArray = OperandKind.ArrayTag == kinds[i] && !text.Contains('[', StringComparison.Ordinal);
-                operand = Operand.Parse(wholeArray ? $"{text.Trim()}[0]" : text);
+                operand = OperandKind.ArrayTag == kinds[i] ? WholeArray(text, program, controller) : Operand.Parse(text);
             }
             catch (OperandException exception)
             {
@@ -104,6 +111,14 @@ internal static class Verifier
         if (definition is SystemValue systemValue && systemValue.CheckNames(element.OperandTexts, device) is { } nameProblem)
         {
             return nameProblem;
+        }
+        if (definition.DimensionOperand is var (array, varied) && array >= 0)
+        {
+            operands[array].Resolve(program, controller, out var dimensions);
+            if (operands[varied].Constant is not { } dimension || dimension < 0 || dimension >= dimensions.Count)
+            {
+                return $"{element.Mnemonic}'s Dimension to Vary must be {(1 == dimensions.Count ? "0" : $"0 to {dimensions.Count - 1}")} for {element.OperandTexts[array]}.";
+            }
         }
         string? problem2 = definition.CheckOperands(operands, operand => operand.Resolve(program, controller));
         if (null != problem2)
@@ -228,8 +243,7 @@ internal static class Verifier
         {
             return operand.IsConstant ? null : "must be a number";
         }
-        if (OperandKind.ArrayTag == kind && (operand.IsConstant || operand.Text.Contains('.', StringComparison.Ordinal)
-            || (program.Find(operand.BaseName!) ?? controller.Find(operand.BaseName!)) is not { IsArray: true }))
+        if (OperandKind.ArrayTag == kind && !operand.IsElement)
         {
             return "must be an array tag or an element of one, such as Values or Values[0]";
         }
@@ -266,11 +280,11 @@ internal static class Verifier
                 && !place.IsBoolean
                 ? null
                 : $"must be a SINT, INT, or DINT tag, not a {place.Type}",
-            OperandKind.Array => IsArrayElement(operand, program, controller) && place.Type == AtomicType.Dint && !place.IsBit
+            OperandKind.Array => operand.IsElement && place.Type == AtomicType.Dint && !place.IsBit
                 ? null
                 : "must be an element of a DINT array, such as Bits[0]",
             OperandKind.AnyTag => place.IsBit ? "must be a tag, element, or member, not one bit" : null,
-            OperandKind.AnyArray => IsArrayElement(operand, program, controller) && !place.IsBoolean
+            OperandKind.AnyArray => operand.IsElement && !place.IsBoolean
                 ? null
                 : "must be an element of a SINT, INT, DINT, REAL, or structure array, such as Queue[0]",
             OperandKind.Integer => place.Type is AtomicType { Kind: AtomicKind.Sint or AtomicKind.Int or AtomicKind.Dint }
@@ -288,10 +302,24 @@ internal static class Verifier
         };
     }
 
-    /// <summary>True when the operand names an element of an array tag (Bits[0], not an alias or a member).</summary>
-    private static bool IsArrayElement(Operand operand, TagScope program, TagScope controller) =>
-        operand.Text.Contains('[', StringComparison.Ordinal) && !operand.Text.Contains('.', StringComparison.Ordinal)
-        && (program.Find(operand.BaseName!) ?? controller.Find(operand.BaseName!)) is { IsArray: true };
+    /// <summary>SIZE's Source, which may name a whole array (Values); the instruction works from its first element.</summary>
+    private static Operand WholeArray(string text, TagScope program, TagScope controller)
+    {
+        foreach (string first in new[] { "[0]", "[0,0]", "[0,0,0]" })
+        {
+            try
+            {
+                var element = Operand.Parse(text.Trim() + first);
+                element.Resolve(program, controller);
+                return element;
+            }
+            catch (OperandException)
+            {
+                // Not an array of that many dimensions.
+            }
+        }
+        return Operand.Parse(text);
+    }
 
     /// <summary>
     /// Copies the values written in the rung for an instruction's pseudo-operands into its structure (a timer's preset

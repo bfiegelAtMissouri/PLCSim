@@ -92,12 +92,12 @@ public sealed class TagsView : UserControl
     private readonly ListBox list = new() { FontSize = 12 };
     private readonly HashSet<string> open = [];
     private readonly TextBox newName = new() { PlaceholderText = "New tag name", MinWidth = 200 };
-    private readonly ComboBox newType = new() { ItemsSource = OperandEditor.TypeNames, SelectedIndex = 0, MinWidth = 100 };
-    private readonly TextBox newLength = new() { PlaceholderText = "elements", Width = 80 };
+    private readonly ComboBox newType = new() { MinWidth = 100 };
+    private readonly TextBox newLength = new() { PlaceholderText = "dimensions", Width = 104 };
     private readonly TextBox newAliasFor = new() { PlaceholderText = "Alias for (optional)", MinWidth = 180 };
     private readonly TextBox name = new() { PlaceholderText = "Name", MinWidth = 200 };
-    private readonly ComboBox type = new() { ItemsSource = OperandEditor.TypeNames, MinWidth = 100 };
-    private readonly TextBox length = new() { PlaceholderText = "elements", Width = 80 };
+    private readonly ComboBox type = new() { MinWidth = 100 };
+    private readonly TextBox length = new() { PlaceholderText = "dimensions", Width = 104 };
     private readonly TextBox description = new() { PlaceholderText = "Description", MinWidth = 300 };
     private readonly TextBox member = new() { PlaceholderText = "Member or element, such as .SP or [2]", MinWidth = 240 };
     private readonly TextBox value = new() { PlaceholderText = "Value", MinWidth = 160 };
@@ -190,7 +190,14 @@ public sealed class TagsView : UserControl
         this.controller = controller;
         this.program = program;
         header.Text = title;
+        var types = OperandEditor.TypeNames(controller);
+        string chosen = newType.SelectedItem as string ?? "BOOL";
+        newType.ItemsSource = types;
+        newType.SelectedItem = types.Contains(chosen) ? chosen : "BOOL";
+        type.ItemsSource = types;
+        shown = null;
         Refresh();
+        ShowSelected();
     }
 
     private TagScope Scope => program?.Tags ?? controller!.Tags;
@@ -266,11 +273,9 @@ public sealed class TagsView : UserControl
     private void AddRows(List<TagRow> now, Tag tag)
     {
         bool isOpen = open.Contains(tag.Name);
-        var whole = new DataRef(tag.Data, 0, tag.Type);
-        now.Add(new TagRow(tag.Name, "", tag.Name, 0, "", tag.IsArray ? $"{tag.Type.Name}[{tag.Length}]" : tag.Type.Name,
-            tag.IsArray || HasParts(whole), isOpen)
+        now.Add(new TagRow(tag.Name, "", tag.Name, 0, "", tag.TypeText, tag.IsArray || HasParts(tag.Ref), isOpen)
         {
-            Value = tag.IsArray ? "{...}" : Summary(whole),
+            Value = tag.IsArray ? "{...}" : Summary(tag.Ref),
             Description = tag.Description.ReplaceLineEndings(" "),
         });
         if (!isOpen)
@@ -279,11 +284,20 @@ public sealed class TagsView : UserControl
         }
         if (tag.IsArray)
         {
-            AddElements(now, tag.Name, "", tag.Name, whole, tag.Length, 1);
+            var index = new int[tag.Dimensions.Count];
+            for (int i = 0; i < tag.Length; ++i)
+            {
+                string at = $"[{string.Join(',', index)}]";
+                AddRow(now, tag.Name, at, tag.Name + at, tag.Element(i), 1);
+                for (int d = index.Length - 1; d >= 0 && ++index[d] == tag.Dimensions[d]; --d)
+                {
+                    index[d] = 0; // the last dimension changes fastest
+                }
+            }
         }
         else
         {
-            AddParts(now, tag.Name, "", tag.Name, whole, 1);
+            AddParts(now, tag.Name, "", tag.Name, tag.Ref, 1);
         }
     }
 
@@ -296,14 +310,6 @@ public sealed class TagsView : UserControl
         if (isOpen)
         {
             AddParts(now, tagName, path, label, place, depth + 1);
-        }
-    }
-
-    private void AddElements(List<TagRow> now, string tagName, string path, string label, DataRef first, int count, int depth)
-    {
-        for (int i = 0; i < count; ++i)
-        {
-            AddRow(now, tagName, $"{path}[{i}]", $"{label}[{i}]", first with { Offset = first.Offset + i * first.Type.Size }, depth);
         }
     }
 
@@ -331,7 +337,11 @@ public sealed class TagsView : UserControl
             now.Add(new TagRow(tagName, partPath, partLabel, depth, "", $"{part.Type.Name}[{part.Length}]", true, isOpen) { Value = "{...}" });
             if (isOpen)
             {
-                AddElements(now, tagName, partPath, partLabel, place.Member(part), part.Length, depth + 1);
+                for (int i = 0; i < part.Length; ++i)
+                {
+                    AddRow(now, tagName, $"{partPath}[{i}]", $"{partLabel}[{i}]",
+                        DataRef.ElementOf(place.Buffer, place.Offset + part.Offset, part.Type, part.Length, i), depth + 1);
+                }
             }
         }
     }
@@ -426,9 +436,9 @@ public sealed class TagsView : UserControl
         name.IsEnabled = own;
         change.IsEnabled = own;
         delete.IsEnabled = own;
-        type.SelectedItem = null == tag ? null : OperandEditor.TypeNames.FirstOrDefault(t => t == tag.Type.Name);
+        type.SelectedItem = null == tag ? null : OperandEditor.TypeNames(controller).FirstOrDefault(t => t == tag.Type.Name);
         type.IsEnabled = own && null != tag;
-        length.Text = tag is { IsArray: true } ? tag.Length.ToString(CultureInfo.InvariantCulture) : "";
+        length.Text = null == tag ? "" : string.Join(',', tag.Dimensions);
         length.IsEnabled = own && null != tag;
         description.Text = tag?.Description ?? "";
         description.IsEnabled = own && null != tag;
@@ -529,7 +539,7 @@ public sealed class TagsView : UserControl
         }
         string newTagName = (name.Text ?? "").Trim();
         CrashLog.Note($"change tag {row.TagName} to {newTagName} ({type.SelectedItem}, {length.Text})");
-        if (!TryLength(length, out int elements))
+        if (!TryDimensions(length, out var dimensions))
         {
             return;
         }
@@ -540,10 +550,10 @@ public sealed class TagsView : UserControl
             {
                 TagEdit.Rename(controller!, program, row.TagName, newTagName);
             }
-            if (Scope.Find(newTagName) is { } tag && type.SelectedItem is string typeName && StructType.Predefined(typeName) is { } newType
-                && (newType != tag.Type || elements != tag.Length))
+            if (Scope.Find(newTagName) is { } tag && type.SelectedItem is string typeName && controller!.UserTypes.Find(typeName) is { } newType
+                && (newType != tag.Type || !dimensions.SequenceEqual(tag.Dimensions)))
             {
-                TagEdit.ChangeType(Scope, newTagName, newType, elements);
+                TagEdit.ChangeType(Scope, newTagName, newType, dimensions);
             }
             open.Clear();
             Refresh();
@@ -572,15 +582,14 @@ public sealed class TagsView : UserControl
 
     // Adding a tag ------------------------------------------------------------------------------------------------
 
-    private bool TryLength(TextBox box, out int elements)
+    private bool TryDimensions(TextBox box, out int[] dimensions)
     {
-        string text = (box.Text ?? "").Trim();
-        elements = 0;
-        if (0 == text.Length || (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out elements) && elements > 0))
+        dimensions = OperandEditor.ParseDimensions(box.Text) ?? [];
+        if (null != OperandEditor.ParseDimensions(box.Text))
         {
             return true;
         }
-        Message?.Invoke("The number of elements must be 1 or more, or empty for a tag that is not an array.", Red);
+        Message?.Invoke("Array dimensions are one to three numbers, such as 10 or 4,5; leave them empty for a tag that is not an array.", Red);
         return false;
     }
 
@@ -591,7 +600,7 @@ public sealed class TagsView : UserControl
         string added = (newName.Text ?? "").Trim();
         string target = (newAliasFor.Text ?? "").Trim();
         CrashLog.Note($"add tag {added} ({newType.SelectedItem}, {newLength.Text}, alias for {target})");
-        if (!TryLength(newLength, out int elements))
+        if (!TryDimensions(newLength, out var dimensions))
         {
             return;
         }
@@ -604,7 +613,7 @@ public sealed class TagsView : UserControl
             }
             else
             {
-                Scope.Add(new Tag(added, StructType.Predefined((string)newType.SelectedItem!)!, elements));
+                Scope.Add(new Tag(added, controller!.UserTypes.Find((string)newType.SelectedItem!)!, dimensions));
             }
             newName.Text = "";
             newLength.Text = "";

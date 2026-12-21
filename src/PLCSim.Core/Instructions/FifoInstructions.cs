@@ -81,7 +81,7 @@ public abstract class StackInstruction : Instruction
     }
 
     /// <summary>The number of elements from the array operand's element to the end of its tag.</summary>
-    protected static long Size(DataRef first) => (first.Buffer.Length - first.Offset) / first.Type.Size;
+    protected static long Size(DataRef first) => (first.End - first.Offset) / first.Type.Size;
 
     /// <summary>
     /// Copies one value to another: between numbers, converted to the destination's type (an integer keeps the low

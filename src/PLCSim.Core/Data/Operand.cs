@@ -149,7 +149,44 @@ public sealed class Operand
 
     public override string ToString() => Text;
 
-    private readonly record struct Segment(string Name, Operand? Index, int Bit);
+    /// <summary>A part of a reference: a name with its array indexes, or a bit number (which may be worked out as the
+    /// rung runs: Word.[Index]).</summary>
+    private readonly record struct Segment(string Name, Index[]? Indexes, int Bit, Index? BitIndex = null);
+
+    /// <summary>An array index: a number or tag, or an expression of them (Position + 1).</summary>
+    private sealed record Index(Operand? Value, Instructions.Expression? Expression)
+    {
+        public static Index Parse(string text)
+        {
+            try
+            {
+                return new Index(Operand.Parse(text), null);
+            }
+            catch (OperandException) when (text.AsSpan().IndexOfAny(" +-*/(") >= 0)
+            {
+                return new Index(null, Instructions.Expression.Parse(text, allowComparisons: false));
+            }
+        }
+
+        public long Resolve(TagScope? program, TagScope controller) => null != Expression
+            ? Expression.EvaluateIndex(operand => Number(operand, program, controller))
+            : Number(Value!, program, controller);
+
+        private static long Number(Operand operand, TagScope? program, TagScope controller)
+        {
+            if (operand.IsConstant)
+            {
+                return (long)operand.Constant!.Value;
+            }
+            var place = operand.Resolve(program, controller);
+            return place.Type is AtomicType && !place.IsReal
+                ? place.GetInteger()
+                : throw new OperandException($"The array index {operand.Text} must be a SINT, INT, or DINT.");
+        }
+    }
+
+    /// <summary>True when the reference ends in an array index (Values[2], Station.Values[2]).</summary>
+    public bool IsElement => path.Length > 0 && null != path[^1].Indexes;
 
     public static Operand Parse(string text)
     {
@@ -172,19 +209,24 @@ public sealed class Operand
             if ('[' == c)
             {
                 int close = FindClose(text, position);
-                var index = Parse(text[(position + 1)..close]);
                 var last = segments[^1];
-                if (null != last.Index)
+                if (null != last.Indexes || last.Bit >= 0 || null != last.BitIndex)
                 {
-                    throw new OperandException($"{text}: only one-dimensional arrays are supported so far.");
+                    throw new OperandException($"\"{text}\" is not a valid operand.");
                 }
-                segments[^1] = last with { Index = index };
+                segments[^1] = last with { Indexes = [.. SplitIndexes(text[(position + 1)..close]).Select(Index.Parse)] };
                 position = close + 1;
             }
             else if ('.' == c)
             {
                 ++position;
-                if (position < text.Length && char.IsAsciiDigit(text[position]))
+                if (position < text.Length && '[' == text[position])
+                {
+                    int close = FindClose(text, position);
+                    segments.Add(new Segment("", null, -1, Index.Parse(text[(position + 1)..close])));
+                    position = close + 1;
+                }
+                else if (position < text.Length && char.IsAsciiDigit(text[position]))
                 {
                     int start = position;
                     while (position < text.Length && char.IsAsciiDigit(text[position]))
@@ -219,6 +261,24 @@ public sealed class Operand
             throw new OperandException($"\"{text}\" is not a valid operand.");
         }
         return text[start..position];
+    }
+
+    /// <summary>The indexes of a two- or three-dimensional element, split at the commas that are not inside another
+    /// index.</summary>
+    private static IEnumerable<string> SplitIndexes(string text)
+    {
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < text.Length; ++i)
+        {
+            depth += text[i] is '[' or '(' ? 1 : text[i] is ']' or ')' ? -1 : 0;
+            if (',' == text[i] && 0 == depth)
+            {
+                yield return text[start..i];
+                start = i + 1;
+            }
+        }
+        yield return text[start..];
     }
 
     private static int FindClose(string text, int open)
@@ -284,64 +344,75 @@ public sealed class Operand
 
     /// <summary>Finds the place a tag reference names, looking in the program's tags first and then the
     /// controller's, as Logix does.</summary>
-    public DataRef Resolve(TagScope? program, TagScope controller)
+    public DataRef Resolve(TagScope? program, TagScope controller) => Resolve(program, controller, out _);
+
+    /// <summary>The same, with the dimensions of the array the reference ends in an element of (empty when it does
+    /// not).</summary>
+    public DataRef Resolve(TagScope? program, TagScope controller, out IReadOnlyList<int> dimensions)
     {
+        dimensions = [];
         if (IsConstant)
         {
             throw new OperandException($"{Text} is an immediate value, not a tag.");
         }
         var first = path[0];
         var tag = program?.Find(first.Name) ?? controller.Find(first.Name);
-        DataRef place;
         if (null == tag)
         {
-            // An alias tag: resolve what it stands for, then the rest of the reference from there.
+            // An alias tag: resolve what it stands for, with the rest of the reference after it.
             string alias = program?.FindAlias(first.Name) ?? controller.FindAlias(first.Name)
                 ?? throw new OperandException($"The tag {first.Name} does not exist.");
-            if (null != first.Index)
-            {
-                throw new OperandException($"{Text}: indexing an alias tag is not supported yet.");
-            }
-            place = Parse(alias).Resolve(program, controller);
+            return Parse(alias + Text[first.Name.Length..]).Resolve(program, controller, out dimensions);
         }
-        else if (null != first.Index)
+        DataRef place;
+        if (null != first.Indexes)
         {
-            place = Element(tag.Data, 0, tag.Type, tag.Length, first.Index, program, controller);
+            if (!tag.IsArray)
+            {
+                throw new OperandException($"{Text}: {tag.Name} is not an array.");
+            }
+            place = ElementAt(tag.Data, 0, tag.Type, tag.Dimensions, tag.Name, first.Indexes, program, controller);
+            dimensions = tag.Dimensions;
         }
         else
         {
-            place = tag.IsArray ? throw new OperandException($"{tag.Name} is an array; give an element: {tag.Name}[0].")
+            place = tag.IsArray
+                ? throw new OperandException($"{tag.Name} is an array; give an element: {tag.Name}[{string.Join(',', tag.Dimensions.Select(_ => "0"))}].")
                 : tag.Ref;
         }
         for (int i = 1; i < path.Length; ++i)
         {
             var segment = path[i];
-            if (segment.Bit >= 0)
+            dimensions = [];
+            if (segment.Bit >= 0 || null != segment.BitIndex)
             {
                 if (place.IsBit || place.Type is not AtomicType { Bits: > 0 } atomic)
                 {
-                    throw new OperandException($"{Text}: {place.Type} has no bits to address.");
+                    throw new OperandException($"{Text}: {(place.IsBoolean ? "a BOOL" : place.Type.Name)} has no bits to address.");
                 }
-                if (segment.Bit >= atomic.Bits)
+                long bit = segment.BitIndex?.Resolve(program, controller) ?? segment.Bit;
+                if (bit < 0 || bit >= atomic.Bits)
                 {
-                    throw new OperandException($"{Text}: a {atomic} has bits 0 to {atomic.Bits - 1}.");
+                    string message = $"{Text}: a {atomic} has bits 0 to {atomic.Bits - 1}, not {bit}.";
+                    throw null == segment.BitIndex ? new OperandException(message) : new OperandException(message, 4, 20);
                 }
-                place = place with { Bit = segment.Bit };
+                place = place with { Bit = (int)bit };
                 continue;
             }
-            if (place.Type is not StructType structure || structure.Find(segment.Name) is not { } member || member.Hidden)
+            if (place.IsBit || place.Type is not StructType structure || structure.Find(segment.Name) is not { Hidden: false } member)
             {
-                throw new OperandException($"{Text}: {place.Type} has no member {segment.Name}.");
+                throw new OperandException($"{Text}: {(place.IsBoolean ? "a BOOL" : place.Type.Name)} has no member {segment.Name}.");
             }
             if (member.Length > 0)
             {
                 // An array member, such as a STRING's .DATA[0].
-                place = null != segment.Index
-                    ? Element(place.Buffer, place.Offset + member.Offset, member.Type, member.Length, segment.Index, program, controller)
+                dimensions = [member.Length];
+                place = null != segment.Indexes
+                    ? ElementAt(place.Buffer, place.Offset + member.Offset, member.Type, dimensions, member.Name, segment.Indexes, program, controller)
                     : throw new OperandException($"{Text}: {member.Name} is an array; give an element: {member.Name}[0].");
                 continue;
             }
-            if (null != segment.Index)
+            if (null != segment.Indexes)
             {
                 throw new OperandException($"{Text}: {member.Name} is not an array.");
             }
@@ -350,15 +421,26 @@ public sealed class Operand
         return place;
     }
 
-    private static DataRef Element(byte[] data, int offset, DataType type, int length, Operand index,
+    private static DataRef ElementAt(byte[] data, int offset, DataType type, IReadOnlyList<int> dimensions, string name, Index[] indexes,
         TagScope? program, TagScope controller)
     {
-        long i = index.IsConstant ? (long)index.Constant!.Value : index.Resolve(program, controller).GetInteger();
-        if (i < 0 || i >= length)
+        if (indexes.Length != dimensions.Count)
         {
-            // Major fault type 4, code 20: array subscript too large or negative.
-            throw new OperandException($"The array index {i} is outside 0 to {length - 1}.", 4, 20);
+            throw new OperandException($"{name} has {dimensions.Count} dimension{(1 == dimensions.Count ? "" : "s")}, not {indexes.Length}.");
         }
-        return new DataRef(data, offset + (int)i * type.Size, type);
+        int flat = 0;
+        int length = 1;
+        for (int d = 0; d < indexes.Length; ++d)
+        {
+            long i = indexes[d].Resolve(program, controller);
+            if (i < 0 || i >= dimensions[d])
+            {
+                // Major fault type 4, code 20: array subscript too large or negative.
+                throw new OperandException($"The array index {i} is outside 0 to {dimensions[d] - 1}.", 4, 20);
+            }
+            flat = flat * dimensions[d] + (int)i;
+            length *= dimensions[d];
+        }
+        return DataRef.ElementOf(data, offset, type, length, flat);
     }
 }

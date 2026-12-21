@@ -26,7 +26,7 @@ public static class InstructionSet
         new Cop(), new Cop(synchronous: true), new Fll(), new SizeInElements(), FileStatistic.Average(), FileStatistic.StandardDeviation(),
         new Srt(), new BitShift(left: true), new BitShift(left: false), new Ffl(), new Ffu(), new Lfl(), new Lfu(),
         new Sqi(), new Sqo(), new Sql(), new Pid(), new Fal(), new Fsc(), new For(), new Brk(),
-        new SystemValue(set: false), new SystemValue(set: true), new Concat(), new Substring(delete: false),
+        new SystemValue(set: false), new SystemValue(set: true), new ImmediateOutput(), new Concat(), new Substring(delete: false),
         new Substring(delete: true), new InsertString(), new FindString(), new ChangeCase(upper: true),
         new ChangeCase(upper: false), new NumberToString(real: false), new NumberToString(real: true),
         new StringToNumber(real: false), new StringToNumber(real: true),

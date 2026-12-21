@@ -61,9 +61,26 @@ public abstract class IoModule
         Exchange(running);
     }
 
-    /// <summary>Copies the field inputs to the input tag and the output tag to the field outputs (turned off when the
-    /// controller is not in Run).</summary>
-    protected abstract void Exchange(bool running);
+    /// <summary>Sends the output tag to the module now, as an IOT instruction does, without waiting for the RPI.</summary>
+    internal void SendOutputs(Controller controller)
+    {
+        Now = controller.Now;
+        ExchangeOutputs(true);
+    }
+
+    private void Exchange(bool running)
+    {
+        ExchangeInputs();
+        ExchangeOutputs(running);
+    }
+
+    /// <summary>Copies the field inputs to the input tag.</summary>
+    protected abstract void ExchangeInputs();
+
+    /// <summary>Copies the output tag to the field outputs (turned off when the controller is not in Run).</summary>
+    protected virtual void ExchangeOutputs(bool running)
+    {
+    }
 
     protected void RaiseOutputsChanged() => OutputsChanged?.Invoke();
 }
@@ -116,7 +133,7 @@ public class DiscreteModule : IoModule
     /// <summary>Each output terminal: true for on.</summary>
     public bool[] FieldOutputs { get; }
 
-    protected override void Exchange(bool running)
+    protected override void ExchangeInputs()
     {
         long bits = 0;
         for (int i = 0; i < FieldInputs.Length; ++i)
@@ -127,6 +144,10 @@ public class DiscreteModule : IoModule
             }
         }
         inputData.SetInteger(bits);
+    }
+
+    protected override void ExchangeOutputs(bool running)
+    {
         if (null == outputData)
         {
             return;

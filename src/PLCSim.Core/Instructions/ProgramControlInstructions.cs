@@ -12,7 +12,9 @@ namespace PLCSim.Core.Instructions;
 /// start of the subroutine, and the RET's values into the return parameters when it ends. With rung-condition-in
 /// false the subroutine does not run, and its outputs keep their last state. Prescan runs every subroutine, without
 /// passing parameters; a recursive call is prescanned only the first time. Major fault type 4, code 31 if the SBR has
-/// more input parameters than the JSR passes, or the RET fewer return parameters than the JSR takes.
+/// more input parameters than the JSR passes, or the RET fewer return parameters than the JSR takes. A JSR to the
+/// program's fault routine makes a user-defined major fault, type 4 with the first input parameter as its code, or 990
+/// without one (1756-RM018, JSR; 1756-PM014), which the fault routine then handles.
 /// </summary>
 public sealed class Jsr : Instruction
 {
@@ -63,6 +65,11 @@ public sealed class Jsr : Instruction
         var routine = Subroutine(context, element);
         int inputs = InputCount(element.OperandTexts);
         var passed = element.Operands.Skip(2).Take(inputs).Select(context.Pass).ToList();
+        if (ReferenceEquals(routine, context.Program!.FaultRoutine) && null == context.Controller.HandledFault)
+        {
+            int code = passed.Count > 0 && null == passed[0].Bytes ? (int)passed[0].Number.AsReal : 990;
+            throw context.Major(4, code, $"JSR({routine.Name}) jumps to the program's fault routine.");
+        }
         var returned = context.Controller.RunSubroutine(context.Program!, routine, passed);
         var returns = element.Operands.Skip(2 + inputs).ToArray();
         if (returns.Length > 0 && null != returned)

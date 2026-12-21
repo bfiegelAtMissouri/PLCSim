@@ -31,6 +31,19 @@ public sealed class Program(string name)
     /// <summary>Whether a task runs the program. A program that no task schedules is kept but does not run.</summary>
     public bool Scheduled { get; set; } = true;
 
+    /// <summary>The task that runs the program, or null for the continuous task.</summary>
+    public ControllerTask? Task { get; set; }
+
+    /// <summary>The routine that runs when an instruction of the program causes a major fault, or null for none. It can
+    /// clear the fault, and the scan then goes on (1756-PM014).</summary>
+    public string? FaultRoutineName { get; set; }
+
+    public Routine? FaultRoutine => null == FaultRoutineName ? null
+        : Routines.FirstOrDefault(routine => string.Equals(routine.Name, FaultRoutineName, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>True once the program has run since the controller went to Run; S:FS is set until then.</summary>
+    internal bool HasRun { get; set; }
+
     /// <summary>Set by an SSV of the program's DisableFlag: the task skips the program while it is on.</summary>
     public bool Disabled { get; internal set; }
 
@@ -124,11 +137,28 @@ public sealed class Controller
     /// <summary>The clock, in microseconds since power-up.</summary>
     public long Now { get; private set; }
 
-    /// <summary>The continuous task's name.</summary>
-    public string TaskName { get; set; } = "MainTask";
+    /// <summary>The project's user-defined data types.</summary>
+    public UserTypes UserTypes { get; } = new();
 
-    /// <summary>The clock, in microseconds, when the last scan started.</summary>
-    internal long ScanStart { get; private set; }
+    /// <summary>The project's tasks. A new project has a continuous one, MainTask.</summary>
+    public List<ControllerTask> Tasks { get; } = [new ControllerTask("MainTask", TaskKind.Continuous)];
+
+    public ControllerTask? ContinuousTask => Tasks.FirstOrDefault(task => TaskKind.Continuous == task.Kind);
+
+    /// <summary>The task that runs a program, or null when none does.</summary>
+    public ControllerTask? TaskOf(Program program) => !program.Scheduled ? null : program.Task ?? ContinuousTask;
+
+    /// <summary>The name of the program that runs for a major fault no program's fault routine clears (Studio 5000's
+    /// Controller Fault Handler), or null for none.</summary>
+    public string? FaultHandlerName { get; set; }
+
+    /// <summary>The name of the program that runs when the controller powers up in Run (Studio 5000's Power-Up Handler),
+    /// or null for none.</summary>
+    public string? PowerUpHandlerName { get; set; }
+
+    /// <summary>The major fault a fault routine is handling: the Program object's MajorFaultRecord. A fault routine
+    /// clears it by setting its type and code to 0.</summary>
+    internal Fault? HandledFault { get; set; }
 
     /// <summary>What the wall clock is ahead of <see cref="Now"/>, in microseconds: the WallClockTime object's
     /// CSTOffset.</summary>
@@ -170,18 +200,18 @@ public sealed class Controller
     /// <summary>The time one scan of the continuous task takes (see GAPS.md: not yet measured on a controller).</summary>
     public long ScanMicroseconds { get; set; } = 1000;
 
-    /// <summary>The number of scans since the controller went to Run.</summary>
-    public long ScanCount { get; private set; }
+    /// <summary>The number of scans of the continuous task since the controller went to Run.</summary>
+    public long ScanCount => ContinuousTask?.ScanCount ?? 0;
 
-    /// <summary>The time the last scan of the continuous task took, in microseconds, as Studio 5000 shows it in the
-    /// task's properties (Monitor tab). PLCSim takes every scan to last <see cref="ScanMicroseconds"/>.</summary>
-    public long LastScanMicroseconds { get; internal set; }
+    /// <summary>The time the last scan of the continuous task took, in microseconds. PLCSim takes every run of a task to
+    /// last <see cref="ScanMicroseconds"/>.</summary>
+    public long LastScanMicroseconds => ContinuousTask?.LastScanMicroseconds ?? 0;
 
-    /// <summary>The longest scan since power-up or the last <see cref="ResetMaxScanTime"/>, in microseconds.</summary>
-    public long MaxScanMicroseconds { get; internal set; }
+    /// <summary>The longest scan of the continuous task since power-up or the last reset, in microseconds.</summary>
+    public long MaxScanMicroseconds => ContinuousTask?.MaxScanMicroseconds ?? 0;
 
-    /// <summary>Clears the maximum scan time, as the Reset button in Studio 5000's task properties does.</summary>
-    public void ResetMaxScanTime() => MaxScanMicroseconds = 0;
+    /// <summary>Clears the continuous task's maximum scan time.</summary>
+    public void ResetMaxScanTime() => ContinuousTask?.ResetMaxScanTime();
 
     internal ScanContext Context { get; }
 
@@ -316,7 +346,15 @@ public sealed class Controller
         }
         Mode = ControllerMode.Run;
         Status.FirstScan = true;
-        ScanCount = 0;
+        foreach (var task in Tasks)
+        {
+            task.ScanCount = 0;
+            task.NextRun = Now + Math.Max(1, task.PeriodMicroseconds);
+        }
+        foreach (var program in Programs)
+        {
+            program.HasRun = false;
+        }
         nextScan = Now;
         Changed?.Invoke();
         return [];
@@ -407,7 +445,14 @@ public sealed class Controller
                 Context.Where = $"{program.Name}/{routine.Name} rung {i}";
                 foreach (var element in routine.Rungs[i].Instructions)
                 {
-                    element.Definition!.Prescan(Context, element);
+                    try
+                    {
+                        element.Definition!.Prescan(Context, element);
+                    }
+                    catch (MajorFaultException exception) when (exception.Fault is { Type: 4, Code: 20 or 83 })
+                    {
+                        // The controller clears array faults during prescan (1756-PM014, Fault handling during prescan).
+                    }
                 }
             }
         }
@@ -436,7 +481,11 @@ public sealed class Controller
             }
             if (ControllerMode.Run == Mode)
             {
-                next = Math.Min(next, nextScan);
+                next = null == ContinuousTask ? next : Math.Min(next, nextScan);
+                foreach (var task in PeriodicTasks)
+                {
+                    next = Math.Min(next, task.NextRun);
+                }
             }
             Now = next;
             foreach (var module in Modules)
@@ -446,7 +495,12 @@ public sealed class Controller
                     module.Update(this, ControllerMode.Run == Mode);
                 }
             }
-            if (ControllerMode.Run == Mode && nextScan <= Now)
+            foreach (var task in PeriodicTasks.Where(task => task.NextRun <= Now).OrderBy(task => task.Priority).ToList())
+            {
+                task.NextRun = Now + Math.Max(1, task.PeriodMicroseconds);
+                Scan(task);
+            }
+            if (ControllerMode.Run == Mode && null != ContinuousTask && nextScan <= Now)
             {
                 Scan();
                 nextScan = Now + Math.Max(1, ScanMicroseconds);
@@ -458,10 +512,21 @@ public sealed class Controller
         }
     }
 
+    private IEnumerable<ControllerTask> PeriodicTasks => Tasks.Where(task => TaskKind.Periodic == task.Kind);
+
     /// <summary>Runs one scan of the continuous task now: each program's main routine, in order.</summary>
     public void Scan()
     {
-        if (ControllerMode.Run != Mode)
+        if (ContinuousTask is { } task)
+        {
+            Scan(task);
+        }
+    }
+
+    /// <summary>Runs a task's programs once now.</summary>
+    public void Scan(ControllerTask task)
+    {
+        if (ControllerMode.Run != Mode || task.Inhibited)
         {
             return;
         }
@@ -469,21 +534,26 @@ public sealed class Controller
         Context.PendingJump = null;
         Context.Returning = false;
         Context.CallDepth = 0;
+        Context.CallInputs = null;
         Context.ForDepth = 0;
         Context.Breaking = false;
-        ScanStart = Now;
-        int running = Math.Max(1, Programs.Count(program => program is { Scheduled: true, Disabled: false }));
-        Context.CallInputs = null;
+        Context.Task = task;
+        task.ScanStart = Now;
+        // S:MINOR stays set until the end of the scan it was set in (1756-PM014, Minor Faults), so it can be read after it.
+        Status.MinorFault = false;
+        var running = Programs.Where(program => !program.Disabled && ReferenceEquals(task, TaskOf(program))).ToList();
         try
         {
-            foreach (var program in Programs)
+            foreach (var program in running)
             {
                 Context.Program = program;
                 Context.Returning = false;
-                if (program is { Scheduled: true, Disabled: false, MainRoutine: { } routine })
+                if (program.MainRoutine is { } routine)
                 {
+                    Status.FirstScan = !program.HasRun;
                     RunRoutine(program, routine);
-                    program.LastScanMicroseconds = ScanMicroseconds / running;
+                    program.HasRun = true;
+                    program.LastScanMicroseconds = ScanMicroseconds / running.Count;
                     program.MaxScanMicroseconds = Math.Max(program.MaxScanMicroseconds, program.LastScanMicroseconds);
                 }
             }
@@ -493,11 +563,66 @@ public sealed class Controller
             Fault(exception.Fault);
             return;
         }
-        ++ScanCount;
-        LastScanMicroseconds = ScanMicroseconds;
-        MaxScanMicroseconds = Math.Max(MaxScanMicroseconds, LastScanMicroseconds);
+        ++task.ScanCount;
+        task.LastScanMicroseconds = ScanMicroseconds;
+        task.MaxScanMicroseconds = Math.Max(task.MaxScanMicroseconds, task.LastScanMicroseconds);
         Status.FirstScan = false;
         Changed?.Invoke();
+    }
+
+    // Major faults ------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Gives the program's fault routine, and then the controller's fault handler, the chance to clear a major fault
+    /// (1756-PM014). Returns true when one did: the instruction that faulted is skipped, and the scan goes on with the
+    /// next one. A watchdog fault is not offered to them, since PLCSim's stands for a loop that would go on forever
+    /// (GAPS.md), and neither is a fault inside a fault routine.
+    /// </summary>
+    private bool TryClear(Fault fault)
+    {
+        if (null != HandledFault || 6 == fault.Type || Context.Program is not { } program)
+        {
+            return false;
+        }
+        var handler = Programs.FirstOrDefault(p => string.Equals(p.Name, FaultHandlerName, StringComparison.OrdinalIgnoreCase));
+        return RunFaultRoutine(fault, program, program.FaultRoutine) || RunFaultRoutine(fault, handler, handler?.MainRoutine);
+    }
+
+    /// <summary>Runs a fault routine with a fault as its MajorFaultRecord. Returns true when it cleared the fault.</summary>
+    private bool RunFaultRoutine(Fault fault, Program? program, Routine? routine)
+    {
+        if (null == program || null == routine)
+        {
+            return false;
+        }
+        var (scanned, jump, returning, breaking, loops, values) =
+            (Context.Program, Context.PendingJump, Context.Returning, Context.Breaking, Context.ForDepth, Context.ReturnValues);
+        Context.Program = program;
+        Context.PendingJump = null;
+        Context.Returning = false;
+        Context.Breaking = false;
+        Context.ForDepth = 0;
+        HandledFault = fault;
+        try
+        {
+            RunSubroutine(program, routine, []);
+            if (null != HandledFault)
+            {
+                return false;
+            }
+            ++MajorEvents;
+            return true;
+        }
+        catch (MajorFaultException)
+        {
+            return false; // a fault in the fault routine: the first one stands
+        }
+        finally
+        {
+            HandledFault = null;
+            (Context.Program, Context.PendingJump, Context.Returning, Context.Breaking, Context.ForDepth, Context.ReturnValues) =
+                (scanned, jump, returning, breaking, loops, values);
+        }
     }
 
     /// <summary>
@@ -558,7 +683,12 @@ public sealed class Controller
                 int target = Verifier.FindLabel(routine, label);
                 if (target < 0)
                 {
-                    throw Context.Major(4, 42, $"JMP({label}): there is no LBL({label}) in {routine.Name}.");
+                    var missing = Context.Major(4, 42, $"JMP({label}): there is no LBL({label}) in {routine.Name}.");
+                    if (!TryClear(missing.Fault))
+                    {
+                        throw missing;
+                    }
+                    continue;
                 }
                 i = target - 1;
             }
@@ -618,7 +748,19 @@ public sealed class Controller
             switch (element)
             {
                 case InstructionElement instruction:
-                    condition = instruction.Definition!.Execute(Context, instruction, condition);
+                    try
+                    {
+                        condition = instruction.Definition!.Execute(Context, instruction, condition);
+                    }
+                    catch (MajorFaultException exception) when (!exception.Offered)
+                    {
+                        exception.Offered = true;
+                        if (!TryClear(exception.Fault))
+                        {
+                            throw;
+                        }
+                        // Cleared: the instruction is skipped, and the rung goes on with the condition it had.
+                    }
                     break;
                 case BranchElement branch:
                     bool any = false;
@@ -667,6 +809,13 @@ public sealed class Controller
         if (runAtPowerUp)
         {
             GoToRun();
+            // A power-up handler finds major fault type 1, code 1 and must clear it for the controller to run (1756-PM014).
+            var handler = Programs.FirstOrDefault(p => string.Equals(p.Name, PowerUpHandlerName, StringComparison.OrdinalIgnoreCase));
+            var fault = new Fault(1, 1, "The controller powered on in Run mode.", PowerUpHandlerName ?? "", Now);
+            if (ControllerMode.Run == Mode && null != handler && !RunFaultRoutine(fault, handler, handler.MainRoutine))
+            {
+                Fault(fault);
+            }
         }
         Changed?.Invoke();
     }

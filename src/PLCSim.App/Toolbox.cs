@@ -63,7 +63,7 @@ public sealed class Toolbox : UserControl
             ("LFL", "LIFO Load"), ("LFU", "LIFO Unload"),
         ]),
         ("For/Break", [("BRK", "Break"), ("FOR", "For")]),
-        ("Input/Output", [("GSV", "Get System Value"), ("SSV", "Set System Value")]),
+        ("Input/Output", [("GSV", "Get System Value"), ("IOT", "Immediate Output"), ("SSV", "Set System Value")]),
         ("Math Conversions",
         [
             ("RAD", "Degrees To Radians"), ("BCD_TO", "From BCD"), ("DEG", "Radians To Degrees"), ("TO_BCD", "To BCD"),

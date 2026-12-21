@@ -76,6 +76,9 @@ public enum OperandKind
 
     /// <summary>A number, or a STRING tag to compare with another (EQ, NE, LT, LE, GT, and GE).</summary>
     SourceOrString,
+
+    /// <summary>The output tag of an I/O module, such as Local:1:O (IOT).</summary>
+    OutputTag,
 }
 
 /// <summary>
@@ -112,6 +115,10 @@ public abstract class Instruction
     /// <summary>A further check of an instruction's operands once each has the right kind (a bit number within its
     /// tag's bits), or null when they are valid. <paramref name="resolve"/> gives the place a tag operand names.</summary>
     public virtual string? CheckOperands(IReadOnlyList<Operand> operands, Func<Operand, DataRef> resolve) => null;
+
+    /// <summary>For an instruction with a Dimension to Vary: the index of its array operand and of that operand;
+    /// otherwise -1.</summary>
+    public virtual (int Array, int Dimension) DimensionOperand => (-1, -1);
 
     /// <summary>True for instructions drawn at the right of a rung (outputs); false for conditions on the left.</summary>
     public virtual bool IsOutput => false;

@@ -35,15 +35,22 @@ public static class SystemObjects
             new("DisableFlag", 1, (c, i) => [Find(c, i).Disabled ? (byte)1 : (byte)0], (c, i, b) => Find(c, i).Disabled = 0 != b[0]),
             new("LastScanTime", 4, (c, i) => Int(Find(c, i).LastScanMicroseconds), (c, i, b) => Find(c, i).LastScanMicroseconds = ToInt(b)),
             new("MaxScanTime", 4, (c, i) => Int(Find(c, i).MaxScanMicroseconds), (c, i, b) => Find(c, i).MaxScanMicroseconds = ToInt(b)),
+            new("MajorFaultRecord", 44, (c, _) => Record(c, c.HandledFault), (c, _, b) => SetMajorFault(c, b)),
             new("MinorFaultRecord", 44, (c, i) => Record(c, c.MinorFaults.LastOrDefault(f => f.Where.StartsWith(i + "/", StringComparison.OrdinalIgnoreCase)))),
             new("Name", StructType.String.Size, (c, i) => Name(Find(c, i).Name)),
         ],
         ["Task"] =
         [
-            new("LastScanTime", 4, (c, _) => Int(c.LastScanMicroseconds), (c, _, b) => c.LastScanMicroseconds = ToInt(b)),
-            new("MaxScanTime", 4, (c, _) => Int(c.MaxScanMicroseconds), (c, _, b) => c.MaxScanMicroseconds = ToInt(b)),
-            new("Name", StructType.String.Size, (c, _) => Name(c.TaskName)),
-            new("StartTime", 8, (c, _) => Long(c.WallClockOffset + c.ScanStart)),
+            new("InhibitTask", 4, (c, i) => Int(FindTask(c, i).Inhibited ? 1 : 0), (c, i, b) => FindTask(c, i).Inhibited = 0 != ToInt(b)),
+            new("LastScanTime", 4, (c, i) => Int(FindTask(c, i).LastScanMicroseconds), (c, i, b) => FindTask(c, i).LastScanMicroseconds = ToInt(b)),
+            new("MaxScanTime", 4, (c, i) => Int(FindTask(c, i).MaxScanMicroseconds), (c, i, b) => FindTask(c, i).MaxScanMicroseconds = ToInt(b)),
+            new("Name", StructType.String.Size, (c, i) => Name(FindTask(c, i).Name)),
+            new("Priority", 2, (c, i) => Short(FindTask(c, i).Priority),
+                (c, i, b) => FindTask(c, i).Priority = Within(ToShort(b), ControllerTask.FirstPriority, ControllerTask.LastPriority)),
+            new("Rate", 4, (c, i) => Int(FindTask(c, i) is { Kind: TaskKind.Periodic } task ? task.PeriodMicroseconds : 0),
+                (c, i, b) => FindTask(c, i).PeriodMicroseconds = Within(ToInt(b), 100, 2_000_000_000)),
+            new("StartTime", 8, (c, i) => Long(c.WallClockOffset + FindTask(c, i).ScanStart)),
+            new("Watchdog", 4, (c, i) => Int(FindTask(c, i).WatchdogMicroseconds), (c, i, b) => FindTask(c, i).WatchdogMicroseconds = ToInt(b)),
         ],
         ["WallClockTime"] =
         [
@@ -68,7 +75,7 @@ public static class SystemObjects
     public static IReadOnlyList<string>? Instances(string className, Controller controller) => className.Trim().ToUpperInvariant() switch
     {
         "PROGRAM" => [This, .. controller.Programs.Select(program => program.Name)],
-        "TASK" => [This, controller.TaskName],
+        "TASK" => [This, .. controller.Tasks.Select(task => task.Name)],
         _ => null,
     };
 
@@ -103,6 +110,24 @@ public static class SystemObjects
 
     private static Program Find(Controller controller, string name) =>
         controller.Programs.First(program => string.Equals(program.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    private static ControllerTask FindTask(Controller controller, string name) =>
+        controller.Tasks.First(task => string.Equals(task.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    private static int Within(int value, int first, int last) =>
+        value >= first && value <= last ? value : throw new ArgumentOutOfRangeException(nameof(value));
+
+    /// <summary>Writes the major fault a fault routine is handling: a type and code of 0 clear it, and others replace
+    /// its own (1756-PM014). At any other time there is no fault to change.</summary>
+    private static void SetMajorFault(Controller controller, byte[] record)
+    {
+        if (controller.HandledFault is { } fault)
+        {
+            int type = ToShort(record[8..]);
+            int code = ToShort(record[10..]);
+            controller.HandledFault = 0 == type && 0 == code ? null : fault with { Type = type, Code = code };
+        }
+    }
 
     private static byte[] Short(long value) => BitConverter.GetBytes((short)value);
 
@@ -186,7 +211,7 @@ public sealed class SystemValue(bool set) : Instruction
         string instance = texts[1].Trim();
         if (string.Equals(SystemObjects.This, instance, StringComparison.OrdinalIgnoreCase))
         {
-            instance = context.Program!.Name;
+            instance = "TASK" == texts[0].Trim().ToUpperInvariant() ? context.Task!.Name : context.Program!.Name;
         }
         var place = context.Resolve(element.Operands[3]);
         if (place.Buffer.Length - place.Offset < attribute.Size)
@@ -206,8 +231,30 @@ public sealed class SystemValue(bool set) : Instruction
         }
         catch (ArgumentOutOfRangeException)
         {
-            context.Minor(4, 6, $"{element.Operands[3].Text} does not hold a date and time for {texts[0]} {attribute.Name}.");
+            context.Minor(4, 6, $"{element.Operands[3].Text} does not hold a value {texts[0]} {attribute.Name} can have.");
         }
         return true;
+    }
+}
+
+/// <summary>
+/// IOT (Update Tag): with rung-condition-in true, sends a module's output tag to the module at once, without waiting for
+/// its RPI. Arithmetic status flags are not affected; rung-condition-out follows rung-condition-in (1756-RM018, IOT).
+/// </summary>
+public sealed class ImmediateOutput : Instruction
+{
+    public override string Mnemonic => "IOT";
+    public override string Title => "Immediate Output";
+    public override OperandKind[] Operands => [OperandKind.OutputTag];
+    public override bool IsOutput => true;
+
+    public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
+    {
+        if (rungIn)
+        {
+            context.Controller.Modules.First(module => module.OutputTag is { } tag
+                && string.Equals(tag.Name, element.OperandTexts[0].Trim(), StringComparison.OrdinalIgnoreCase)).SendOutputs(context.Controller);
+        }
+        return rungIn;
     }
 }

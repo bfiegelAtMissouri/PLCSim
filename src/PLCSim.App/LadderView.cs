@@ -822,7 +822,7 @@ public sealed class LadderView : Control
             }
         }
         if (InstructionSet.Find(element.Mnemonic)?.OperandsFor(element.OperandTexts).ElementAtOrDefault(index)
-            is OperandKind.Mode or OperandKind.SystemName or OperandKind.Routine)
+            is OperandKind.Mode or OperandKind.SystemName or OperandKind.Routine or OperandKind.OutputTag)
         {
             return text; // a name that is not a tag's
         }
@@ -892,6 +892,7 @@ public sealed class LadderView : Control
             "FAL" => ["Control", "Length", "Position", "Mode", "Dest", "Expression"],
             "FSC" => ["Control", "Length", "Position", "Mode", "Expression"],
             "FOR" => ["Routine Name", "Index", "Initial Value", "Terminal Value", "Step Size"],
+            "IOT" => ["Update Tag"],
             "GSV" => ["Class Name", "Instance Name", "Attribute Name", "Dest"],
             "SSV" => ["Class Name", "Instance Name", "Attribute Name", "Source"],
             "DTOS" or "RTOS" or "STOD" or "STOR" or "UPPER" or "LOWER" => ["Source", "Dest"],

@@ -22,6 +22,12 @@ public abstract class DataType
     public int Size { get; }
 
     public override string ToString() => Name;
+
+    /// <summary>The bytes an array of <paramref name="length"/> values takes (0 for a single value). A BOOL array takes
+    /// a DINT for each 32 elements.</summary>
+    public static int ArraySize(DataType type, int length) => 0 == length ? type.Size
+        : ReferenceEquals(type, AtomicType.Bool) ? 4 * ((length + 31) / 32)
+        : checked(type.Size * length);
 }
 
 /// <summary>The kinds of atomic (single value) types.</summary>
@@ -64,7 +70,8 @@ public sealed class AtomicType : DataType
 /// <summary>A member of a structure. A BOOL member may be a single bit of a hidden integer (the TIMER's .DN is bit
 /// 29 of its first DINT), so it has a bit number as well as a byte offset.</summary>
 /// <param name="Length">The number of elements for an array member (a STRING's .DATA), or 0 for a single value.</param>
-public sealed record Member(string Name, DataType Type, int Offset, int Bit = -1, bool Hidden = false, int Length = 0);
+public sealed record Member(string Name, DataType Type, int Offset, int Bit = -1, bool Hidden = false, int Length = 0,
+    string Description = "");
 
 /// <summary>A structure: TIMER, COUNTER, CONTROL, PID, or a user-defined type.</summary>
 public sealed class StructType : DataType
@@ -83,6 +90,15 @@ public sealed class StructType : DataType
     public Action<DataRef>? Defaults { get; }
 
     public IReadOnlyList<Member> Members { get; }
+
+    /// <summary>For a string type (STRING, or one with another length), the most characters it holds; 0 for another
+    /// type.</summary>
+    public int StringSize { get; init; }
+
+    /// <summary>True for a type made in the project, false for one that comes with the controller.</summary>
+    public bool IsUserDefined { get; init; }
+
+    public string Description { get; init; } = "";
 
     public Member? Find(string name) => byName.GetValueOrDefault(name);
 
@@ -170,7 +186,7 @@ public sealed class StructType : DataType
             .. Enumerable.Range(0, PidDataLength).Select(i => new Member($"DATA{i}", AtomicType.Real, PidDataOffset + 4 * i, Hidden: true)),
         ]);
 
-    /// <summary>The most characters a STRING holds.</summary>
+    /// <summary>The most characters a STRING holds; other string types hold their own number.</summary>
     public const int StringCapacity = 82;
 
     /// <summary>STRING: .LEN, a DINT with the number of characters, and .DATA, a SINT[82] with their ASCII codes
@@ -179,7 +195,10 @@ public sealed class StructType : DataType
     {
         new("LEN", AtomicType.Dint, 0),
         new("DATA", AtomicType.Sint, 4, Length: StringCapacity),
-    });
+    })
+    {
+        StringSize = StringCapacity,
+    };
 
     /// <summary>The built-in types by name.</summary>
     public static DataType? Predefined(string name) => name.ToUpperInvariant() switch

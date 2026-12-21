@@ -24,18 +24,19 @@ is not yet simulated or not yet checked.
 - Time is simulated: the clock advances in microseconds, the continuous task scans at a set interval, and each I/O
   module exchanges data at its requested packet interval (RPI), apart from the scan, as Logix I/O does. The same
   inputs always give the same results, so tests can check exact timing.
-- Tags: BOOL, SINT, INT, DINT, LINT, REAL, TIMER, COUNTER, and CONTROL, one-dimensional arrays (with tag indexes), bits
-  of integers (`Word.3`), and members (`Timer1.DN`). Controller and program scope.
+- Tags: BOOL, SINT, INT, DINT, LINT, REAL, TIMER, COUNTER, CONTROL, PID, STRING, and user-defined types; arrays of up to
+  three dimensions (with tags or expressions as indexes), bits of integers (`Word.3`), and members (`Timer1.DN`).
+  Controller and program scope.
 - Instructions, under the names Logix Designer uses from version 36 on: bit (XIC, XIO, OTE, OTL, OTU, ONS, OSR, OSF),
   timer and counter (TON, TOF, RTO, CTU, CTD, RES), compare (CMP, EQ, NE, LT, LE, GT, GE, LIMIT, MEQ), compute and math
   (CPT, ADD, SUB, MUL, DIV, MOD, ABS, NEG, SQRT), advanced math (LOG, LN, EXPT), trigonometry (SIN, COS, TAN, ASIN,
   ACOS, ATAN), move and logical (MOVE, MVM, BTD, CLR, AND, OR, XOR, NOT, SWPB), math conversion (DEG, RAD, TRUNC,
   TO_BCD, BCD_TO), file (COP, CPS, FLL, FAL, FSC, SIZE, AVE, STD, SRT), bit shift (BSL, BSR), FIFO and LIFO (FFL, FFU,
   LFL, LFU), sequencer (SQI, SQO, SQL), PID with its PID data type, program control (JSR, SBR, RET, JMP, LBL, MCR, TND,
-  UID, UIE, FOR, BRK), system values (GSV, SSV), ASCII strings (CONCAT, DELETE, FIND, INSERT, MID, DTOS, RTOS, STOD,
-  STOR, UPPER, LOWER) with the STRING data type, NOP, and AFI. CPT and CMP take expressions with Logix's operators,
-  functions, and order of operation. Rungs written with the earlier names (EQU, GRT, MOV, SQR, XPY, and the others) are
-  read under the new names, as Studio 5000 converts them.
+  UID, UIE, FOR, BRK), system values (GSV, SSV), immediate output (IOT), ASCII strings (CONCAT, DELETE, FIND, INSERT,
+  MID, DTOS, RTOS, STOD, STOR, UPPER, LOWER) with the STRING data type, NOP, and AFI. CPT and CMP take expressions with
+  Logix's operators, functions, and order of operation. Rungs written with the earlier names (EQU, GRT, MOV, SQR, XPY,
+  and the others) are read under the new names, as Studio 5000 converts them.
 - A window laid out as Studio 5000 Logix Designer's: a Controller Organizer (tags, tasks, programs, routines, and the
   I/O configuration) at the left, the open routines and tag lists as tabs in the middle, a Toolbox at the right, the
   controller's status lights and mode at the top, and a status bar with the rung position at the bottom. Clicking
@@ -62,9 +63,12 @@ is not yet simulated or not yet checked.
   Program or Run mode.
 - Ladder logic is stored as Studio 5000's rung text (`[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);`), the same text
   Studio 5000's ASCII rung editor and L5X files use, and a selected rung can be edited as text too.
-- Projects open and save as L5X files (Studio 5000's XML export), including alias tags. A project exported from the
-  lab opens even when it holds things PLCSim cannot run yet (other routine languages, user-defined types, periodic
-  tasks); what was left out is listed when the file opens.
+- Projects open and save as L5X files (Studio 5000's XML export), including alias tags, user-defined data types, arrays
+  of up to three dimensions, and tasks. A project exported from the lab opens even when it holds things PLCSim cannot
+  run yet (other routine languages, Add-On Instructions, event tasks); what was left out is listed when the file opens.
+- Continuous and periodic tasks, user-defined data types (written as text, one member to a line), and fault routines: a
+  program's fault routine, the Controller Fault Handler, and the Power-Up Handler run as Rockwell documents, and can
+  clear a major fault so the controller goes on.
 - The lab station, drawn below the ladder: the frame's panels (a DC relay with jacks, an indicator on a stand, the
   operator panel, the motor, the analog panel, and the controller bay with the controller's status and I/O LEDs) and the
   desk modules (a box of selector switches, pushbuttons, and lights, two LabVolt 3201-00 Push Buttons and Lights

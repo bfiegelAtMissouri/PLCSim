@@ -8,9 +8,9 @@ namespace PLCSim.Core.Instructions;
 
 /// <summary>
 /// SIZE (Source, Dimension to Vary, Size): with rung-condition-in true, stores the number of elements in one dimension
-/// of the Source array in Size (a SINT, INT, DINT, or REAL). Arithmetic status flags are not affected; rung-condition-out
-/// follows rung-condition-in (1756-RM018, SIZE). PLCSim's arrays have one dimension, so Dimension to Vary must be 0,
-/// and Source is an array tag or one of its elements.
+/// of the Source array in Size (a SINT, INT, DINT, or REAL): 0 for the first dimension, 1 for the second, 2 for the
+/// third. Source is an array tag, an array in a structure (Name.DATA), or an element of one. Arithmetic status flags are
+/// not affected; rung-condition-out follows rung-condition-in (1756-RM018, SIZE).
 /// </summary>
 public sealed class SizeInElements : Instruction
 {
@@ -18,9 +18,10 @@ public sealed class SizeInElements : Instruction
     public override string Title => "Size in Elements";
     public override OperandKind[] Operands => [OperandKind.ArrayTag, OperandKind.Immediate, OperandKind.Destination];
     public override bool IsOutput => true;
+    public override (int Array, int Dimension) DimensionOperand => (0, 1);
 
     public override string? CheckOperands(IReadOnlyList<Operand> operands, Func<Operand, DataRef> resolve) =>
-        FileStatistic.CheckDimension(operands[1]) ?? (resolve(operands[2]).IsBoolean ? "SIZE's Size must be a SINT, INT, DINT, or REAL." : null);
+        (resolve(operands[2]).IsBoolean ? "SIZE's Size must be a SINT, INT, DINT, or REAL." : null);
 
     public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
     {
@@ -28,8 +29,8 @@ public sealed class SizeInElements : Instruction
         {
             return false;
         }
-        var source = context.Resolve(element.Operands[0]);
-        int count = source.Buffer.Length / source.Type.Size;
+        element.Operands[0].Resolve(context.Program?.Tags, context.Controller.Tags, out var dimensions);
+        int count = dimensions[(int)element.Operands[1].Constant!.Value];
         var size = context.Resolve(element.Operands[2]);
         if (size.IsReal)
         {
@@ -45,7 +46,7 @@ public sealed class SizeInElements : Instruction
 
 /// <summary>
 /// AVE and STD (Array, Dimension to Vary, Dest, Control, Length, Position): on a false-to-true rung, the mean (AVE) or
-/// the standard deviation (STD, with N - 1 in the divisor) of the .LEN elements that start at Array, stored in Dest.
+/// the standard deviation (STD, with N - 1 in the divisor) of the .LEN elements from Array along the Dimension to Vary, stored in Dest.
 /// Both run as a FAL in All mode: .EN is set, all the elements are used in one scan, then .POS equals .LEN and .DN is
 /// set; while the rung stays true nothing more happens. A .LEN or .POS below 0 is major fault type 4, code 21; a .LEN
 /// of 0 sets .DN and .EN without a result. An overflow, or reading past the end of the array, sets .ER and stops; with
@@ -74,14 +75,11 @@ public sealed class FileStatistic : Instruction
     ];
     public override StructType StructureType => StructType.Control;
     public override bool IsOutput => true;
+    public override (int Array, int Dimension) DimensionOperand => (0, 1);
     public override (int Structure, (int Operand, string Member)[] Members) PseudoOperands => (3, [(4, "LEN"), (5, "POS")]);
 
     public override string? CheckOperands(IReadOnlyList<Operand> operands, Func<Operand, DataRef> resolve) =>
-        CheckDimension(operands[1]) ?? CheckNumbers(Mnemonic, resolve(operands[0]));
-
-    /// <summary>PLCSim's arrays have one dimension, so the only dimension to vary is 0.</summary>
-    internal static string? CheckDimension(Operand operand) =>
-        0 == operand.Constant ? null : "Dimension to Vary must be 0: PLCSim's arrays have one dimension.";
+        CheckNumbers(Mnemonic, resolve(operands[0]));
 
     /// <summary>The Array of AVE, STD, and SRT holds numbers: SINT, INT, DINT, or REAL.</summary>
     internal static string? CheckNumbers(string mnemonic, DataRef first) =>
@@ -120,8 +118,7 @@ public sealed class FileStatistic : Instruction
             dn.SetBool(true);
             return true;
         }
-        var first = context.Resolve(element.Operands[0]);
-        long available = (first.Buffer.Length - first.Offset) / first.Type.Size;
+        var at = context.Along(element.Operands[0], element.Operands[1], out long available);
         if (length > available)
         {
             er.SetBool(true);
@@ -131,7 +128,7 @@ public sealed class FileStatistic : Instruction
         var values = new double[length];
         for (int i = 0; i < length; ++i)
         {
-            values[i] = new DataRef(first.Buffer, first.Offset + i * first.Type.Size, first.Type).GetNumber();
+            values[i] = at(i).GetNumber();
         }
         double mean = values.Sum() / length;
         double result = mean;
@@ -184,10 +181,11 @@ public sealed class Srt : Instruction
         [OperandKind.AnyArray, OperandKind.Immediate, OperandKind.Structure, OperandKind.Immediate, OperandKind.Immediate];
     public override StructType StructureType => StructType.Control;
     public override bool IsOutput => true;
+    public override (int Array, int Dimension) DimensionOperand => (0, 1);
     public override (int Structure, (int Operand, string Member)[] Members) PseudoOperands => (2, [(3, "LEN"), (4, "POS")]);
 
     public override string? CheckOperands(IReadOnlyList<Operand> operands, Func<Operand, DataRef> resolve) =>
-        FileStatistic.CheckDimension(operands[1]) ?? FileStatistic.CheckNumbers(Mnemonic, resolve(operands[0]));
+        FileStatistic.CheckNumbers(Mnemonic, resolve(operands[0]));
 
     public override bool Execute(ScanContext context, InstructionElement element, bool rungIn)
     {
@@ -212,15 +210,13 @@ public sealed class Srt : Instruction
             er.SetBool(true);
             throw context.Major(4, 21, $"SRT's .LEN ({length}) or .POS ({position}) is below 0.");
         }
-        var first = context.Resolve(element.Operands[0]);
-        long available = (first.Buffer.Length - first.Offset) / first.Type.Size;
+        var at = context.Along(element.Operands[0], element.Operands[1], out long available);
         if (length > available)
         {
             throw context.Major(4, 20, $"SRT's Length ({length}) is past the end of the array ({available} elements from the Array operand).");
         }
-        var places = Enumerable.Range(0, (int)length)
-            .Select(i => new DataRef(first.Buffer, first.Offset + i * first.Type.Size, first.Type)).ToList();
-        if (first.IsReal)
+        var places = Enumerable.Range(0, (int)length).Select(i => at(i)).ToList();
+        if (at(0).IsReal)
         {
             var sorted = places.Select(p => p.GetReal()).Order().ToList();
             for (int i = 0; i < sorted.Count; ++i)

@@ -36,18 +36,23 @@ public static class L5xFile
             model = ControllerModel.L16ER;
         }
         var controller = new Controller(model) { Name = (string?)controllerElement.Attribute("Name") ?? "Controller" };
-        if (controllerElement.Element("DataTypes")?.Elements("DataType").Any() == true)
+        ReadDataTypes(controllerElement.Element("DataTypes"), controller.UserTypes, notes);
+        foreach (var definition in controllerElement.Element("AddOnInstructionDefinitions")?.Elements() ?? [])
         {
-            notes.Add("User-defined data types are not supported yet; tags of those types are left out.");
+            notes.Add($"The Add-On Instruction {(string?)definition.Attribute("Name")} is not supported yet; rungs that use it do not verify.");
         }
-        ReadTags(controllerElement.Element("Tags"), controller.Tags, "controller", notes);
+        controller.FaultHandlerName = NameOf(controllerElement, "MajorFaultProgram");
+        controller.PowerUpHandlerName = NameOf(controllerElement, "PowerLossProgram");
+        ReadTags(controllerElement.Element("Tags"), controller.Tags, controller.UserTypes, "controller", notes);
         foreach (var programElement in controllerElement.Element("Programs")?.Elements("Program") ?? [])
         {
             var program = new Program((string?)programElement.Attribute("Name") ?? "MainProgram")
             {
                 MainRoutineName = (string?)programElement.Attribute("MainRoutineName") ?? "MainRoutine",
+                FaultRoutineName = NameOf(programElement, "FaultRoutineName"),
+                Disabled = "true" == (string?)programElement.Attribute("Disabled"),
             };
-            ReadTags(programElement.Element("Tags"), program.Tags, $"program {program.Name}", notes);
+            ReadTags(programElement.Element("Tags"), program.Tags, controller.UserTypes, $"program {program.Name}", notes);
             foreach (var routineElement in programElement.Element("Routines")?.Elements("Routine") ?? [])
             {
                 string routineName = (string?)routineElement.Attribute("Name") ?? "Routine";
@@ -90,9 +95,62 @@ public static class L5xFile
         _ => type,
     };
 
+    /// <summary>A name attribute, or null when it is missing or empty.</summary>
+    private static string? NameOf(XElement element, string attribute) =>
+        (string?)element.Attribute(attribute) is { Length: > 0 } name ? name : null;
+
+    /// <summary>Reads the user-defined types. A type may use one that stands after it in the file, so types are read
+    /// again until no more can be.</summary>
+    private static void ReadDataTypes(XElement? types, UserTypes into, List<string> notes)
+    {
+        var waiting = types?.Elements("DataType").ToList() ?? [];
+        while (waiting.Count > 0)
+        {
+            var problems = new Dictionary<XElement, string>();
+            foreach (var element in waiting)
+            {
+                try
+                {
+                    into.Add(ReadDataType(element, into));
+                }
+                catch (Exception exception) when (exception is FormatException or ArgumentException or OverflowException)
+                {
+                    problems[element] = exception.Message;
+                }
+            }
+            if (problems.Count == waiting.Count)
+            {
+                notes.AddRange(problems.Select(p => $"The data type {(string?)p.Key.Attribute("Name")} could not be read ({p.Value}); it is left out."));
+                return;
+            }
+            waiting = [.. problems.Keys];
+        }
+    }
+
+    private static StructType ReadDataType(XElement element, UserTypes known)
+    {
+        var builder = new UserTypeBuilder((string?)element.Attribute("Name") ?? "");
+        foreach (var member in element.Element("Members")?.Elements("Member") ?? [])
+        {
+            string name = (string?)member.Attribute("Name") ?? "";
+            string typeName = (string?)member.Attribute("DataType") ?? "";
+            string description = ((string?)member.Element("Description") ?? "").Trim();
+            if ("BIT" == typeName)
+            {
+                builder.AddBit(name, (string?)member.Attribute("Target") ?? "",
+                    int.Parse((string?)member.Attribute("BitNumber") ?? "0", CultureInfo.InvariantCulture), description);
+                continue;
+            }
+            var type = known.Find(typeName) ?? throw new FormatException($"it has a member of type {typeName}, which is not supported");
+            builder.Add(name, type, int.Parse((string?)member.Attribute("Dimension") ?? "0", CultureInfo.InvariantCulture), description,
+                "true" == (string?)member.Attribute("Hidden"));
+        }
+        return builder.Build(((string?)element.Element("Description") ?? "").Trim(), "StringFamily" == (string?)element.Attribute("Family"));
+    }
+
     /// <summary>
-    /// Runs the programs the continuous task schedules, in its order. Programs only a periodic or event task schedules,
-    /// and programs no task schedules, do not run.
+    /// Reads the tasks, and puts the programs in the order they run. An event task is kept, but its programs do not run,
+    /// and neither do programs no task schedules.
     /// </summary>
     private static void ReadTasks(XElement? tasks, Controller controller, List<string> notes)
     {
@@ -100,24 +158,35 @@ public static class L5xFile
         {
             return;
         }
+        controller.Tasks.Clear();
         var order = new List<Program>();
-        foreach (var task in tasks.Elements("Task"))
+        foreach (var element in tasks.Elements("Task"))
         {
-            string name = (string?)task.Attribute("Name") ?? "";
-            string type = (string?)task.Attribute("Type") ?? "";
-            var scheduled = task.Element("ScheduledPrograms")?.Elements("ScheduledProgram")
-                .Select(e => (string?)e.Attribute("Name") ?? "").ToList() ?? [];
-            if ("CONTINUOUS" != type)
+            string name = (string?)element.Attribute("Name") ?? "";
+            var kind = ((string?)element.Attribute("Type") ?? "").ToUpperInvariant() switch
             {
-                notes.Add($"Task {name} is a {type.ToLowerInvariant()} task; only the continuous task runs so far, so its programs ({string.Join(", ", scheduled)}) do not run.");
-                continue;
+                "PERIODIC" => TaskKind.Periodic,
+                "EVENT" => TaskKind.Event,
+                _ => TaskKind.Continuous,
+            };
+            var task = new ControllerTask(0 == name.Length ? "MainTask" : name, kind);
+            task.PeriodMicroseconds = Milliseconds(element, "Rate", task.PeriodMicroseconds);
+            task.WatchdogMicroseconds = Milliseconds(element, "Watchdog", task.WatchdogMicroseconds);
+            task.Priority = int.TryParse((string?)element.Attribute("Priority"), CultureInfo.InvariantCulture, out int priority) ? priority : task.Priority;
+            task.Inhibited = "true" == (string?)element.Attribute("InhibitTask");
+            controller.Tasks.Add(task);
+            var scheduled = element.Element("ScheduledPrograms")?.Elements("ScheduledProgram")
+                .Select(e => (string?)e.Attribute("Name") ?? "").ToList() ?? [];
+            if (TaskKind.Event == kind)
+            {
+                notes.Add($"Task {name} is an event task, which PLCSim does not run yet, so its programs ({string.Join(", ", scheduled)}) do not run.");
             }
-            controller.TaskName = 0 == name.Length ? controller.TaskName : name;
             foreach (string programName in scheduled)
             {
                 var program = controller.Programs.FirstOrDefault(p => string.Equals(p.Name, programName, StringComparison.OrdinalIgnoreCase));
                 if (null != program && !order.Contains(program))
                 {
+                    program.Task = task;
                     order.Add(program);
                 }
             }
@@ -126,14 +195,19 @@ public static class L5xFile
         {
             program.Scheduled = order.Contains(program);
         }
-        // Scheduled programs first, in the task's order; the others after them.
+        // Scheduled programs first, in their tasks' order; the others after them.
         var rest = controller.Programs.Where(p => !order.Contains(p)).ToList();
         controller.Programs.Clear();
         controller.Programs.AddRange(order);
         controller.Programs.AddRange(rest);
     }
 
-    private static void ReadTags(XElement? tags, TagScope scope, string where, List<string> notes)
+    private static long Milliseconds(XElement element, string attribute, long otherwise) =>
+        double.TryParse((string?)element.Attribute(attribute), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && value > 0
+            ? (long)Math.Round(value * 1000)
+            : otherwise;
+
+    private static void ReadTags(XElement? tags, TagScope scope, UserTypes types, string where, List<string> notes)
     {
         foreach (var element in tags?.Elements("Tag") ?? [])
         {
@@ -152,30 +226,24 @@ public static class L5xFile
                     continue;
                 }
                 string typeName = (string?)element.Attribute("DataType") ?? "";
-                var type = StructType.Predefined(typeName);
+                var type = types.Find(typeName);
                 if (null == type)
                 {
                     notes.Add($"Tag {name} ({where}) is a {typeName}, a data type not supported yet; it is left out.");
                     continue;
                 }
-                string dimensions = ((string?)element.Attribute("Dimensions") ?? "").Trim();
-                int length = 0;
-                if (dimensions.Length > 0 && !int.TryParse(dimensions, NumberStyles.Integer, CultureInfo.InvariantCulture, out length))
-                {
-                    notes.Add($"Tag {name} ({where}) is a multidimensional array ({dimensions}), not supported yet; it is left out.");
-                    continue;
-                }
-                var tag = scope.Add(new Tag(name, type, length));
+                var dimensions = ((string?)element.Attribute("Dimensions") ?? "").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)
+                    .Select(d => int.Parse(d, CultureInfo.InvariantCulture)).ToArray();
+                var tag = scope.Add(new Tag(name, type, dimensions));
                 tag.Description = ((string?)element.Element("Description") ?? "").Trim();
-                if (StructType.String == type)
+                var data = element.Elements("Data").ToList();
+                if (tag is { IsArray: false, Ref.IsString: true } && data.FirstOrDefault(d => "String" == (string?)d.Attribute("Format")) is { } text)
                 {
-                    ReadStrings(tag, element);
-                    continue;
+                    tag.Ref.SetText(StringText.Unquote(text.Value.Trim()));
                 }
-                string? l5k = element.Elements("Data").FirstOrDefault(data => "L5K" == (string?)data.Attribute("Format"))?.Value;
-                if (null != l5k)
+                else if (data.FirstOrDefault(d => "L5K" == (string?)d.Attribute("Format")) is { } l5k)
                 {
-                    ReadL5k(tag, l5k);
+                    ReadL5k(tag, l5k.Value);
                 }
             }
             catch (Exception exception) when (exception is ArgumentException or FormatException)
@@ -186,92 +254,122 @@ public static class L5xFile
     }
 
     /// <summary>
-    /// Reads a STRING tag's characters: from the String form of its data ('text' with a Length), or for an array from the
-    /// L5K form ([[5,'Hello$00$00'],[3,'abc$00']]), where .LEN says how many of the characters count.
+    /// Reads a value in L5K form: a number for an atomic tag, and [a,b,c] for a structure or an array, one inside another
+    /// as the type is. The brackets are not needed to read it, since the type gives the order of the values.
     /// </summary>
-    private static void ReadStrings(Tag tag, XElement element)
+    private static void ReadL5k(Tag tag, string text)
     {
-        var data = element.Elements("Data").ToList();
-        if (!tag.IsArray && data.FirstOrDefault(d => "String" == (string?)d.Attribute("Format")) is { } single)
+        var values = System.Text.RegularExpressions.Regex.Matches(text, @"'(?:\$.|[^'$])*'|[^\[\],\s']+", System.Text.RegularExpressions.RegexOptions.Singleline);
+        int next = 0;
+        void Read(DataRef place)
         {
-            tag.Ref.SetText(StringText.Unquote(single.Value.Trim()));
-            return;
-        }
-        string l5k = data.FirstOrDefault(d => "L5K" == (string?)d.Attribute("Format"))?.Value ?? "";
-        int index = 0;
-        foreach (System.Text.RegularExpressions.Match match in
-            System.Text.RegularExpressions.Regex.Matches(l5k, @"([0-9]+)\s*,\s*'((?:\$.|[^'$])*)'", System.Text.RegularExpressions.RegexOptions.Singleline))
-        {
-            if (index >= Math.Max(1, tag.Length))
+            if (next >= values.Count)
             {
                 return;
             }
-            string text = StringText.Unquote($"'{match.Groups[2].Value}'");
-            int length = Math.Min(text.Length, int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture));
-            new DataRef(tag.Data, index++ * tag.Type.Size, tag.Type).SetText(text[..length]);
-        }
-    }
-
-    /// <summary>Reads a value in L5K form: a number for an atomic tag, [a,b,c] for a structure or an array.</summary>
-    private static void ReadL5k(Tag tag, string text)
-    {
-        var values = text.Replace("[", "", StringComparison.Ordinal).Replace("]", "", StringComparison.Ordinal)
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var places = Places(tag).ToList();
-        for (int i = 0; i < Math.Min(values.Length, places.Count); ++i)
-        {
-            if (!Operand.TryParseNumber(values[i], out double value, out _))
+            string value = values[next++].Value;
+            if (value.StartsWith('\'') || !Operand.TryParseNumber(value, out double number, out _))
             {
-                continue;
+                return;
             }
-            if (places[i].IsReal)
+            if (place.IsReal)
             {
-                places[i].SetReal((float)value);
+                place.SetReal((float)number);
             }
             else
             {
-                places[i].SetInteger((long)value);
+                place.SetInteger((long)number);
             }
         }
-    }
-
-    /// <summary>The stored values of a tag in L5K order: each element, and in a structure each visible member that
-    /// is not a bit, with the hidden status word first.</summary>
-    private static IEnumerable<DataRef> Places(Tag tag)
-    {
-        for (int i = 0; i < Math.Max(1, tag.Length); ++i)
+        void ReadAll(DataRef place)
         {
-            var element = new DataRef(tag.Data, i * tag.Type.Size, tag.Type);
-            if (tag.Type is StructType structure)
+            if (place.IsBit || place.Type is not StructType structure)
             {
-                foreach (var member in structure.Members.Where(member => member.Bit < 0))
+                Read(place);
+                return;
+            }
+            foreach (var member in structure.Members.Where(member => member.Bit < 0))
+            {
+                if (structure.StringSize > 0 && member.Length > 0)
                 {
-                    yield return element.Member(member);
+                    // The characters of a string type: 'Hello$00$00', of which .LEN count.
+                    if (next < values.Count)
+                    {
+                        string characters = StringText.Unquote(values[next++].Value);
+                        int length = (int)Math.Clamp(place.Member("LEN")!.Value.GetInteger(), 0, characters.Length);
+                        place.SetText(characters[..length]);
+                    }
+                }
+                else if (member.Length > 0)
+                {
+                    for (int i = 0; i < member.Length; ++i)
+                    {
+                        ReadAll(DataRef.ElementOf(place.Buffer, place.Offset + member.Offset, member.Type, member.Length, i));
+                    }
+                }
+                else
+                {
+                    ReadAll(place.Member(member));
                 }
             }
-            else
-            {
-                yield return element;
-            }
+        }
+        for (int i = 0; i < tag.Count; ++i)
+        {
+            ReadAll(tag.Element(i));
         }
     }
 
-    private static string WriteL5k(Tag tag)
+    private static string WriteL5k(Tag tag) => tag.IsArray
+        ? $"[{string.Join(',', Enumerable.Range(0, tag.Count).Select(i => WriteL5k(tag.Element(i), true)))}]"
+        : WriteL5k(tag.Ref, false);
+
+    private static string WriteL5k(DataRef place, bool isElement)
     {
-        if (StructType.String == tag.Type)
+        if (place.IsBit && isElement)
         {
-            var strings = Enumerable.Range(0, Math.Max(1, tag.Length)).Select(i =>
-            {
-                string text = new DataRef(tag.Data, i * tag.Type.Size, tag.Type).GetText() ?? "";
-                return $"[{text.Length},{StringText.Quote(text.PadRight(StructType.StringCapacity, '\0'))}]";
-            });
-            return tag.IsArray ? $"[{string.Join(',', strings)}]" : strings.First();
+            return place.GetBool() ? "2#1" : "2#0"; // an element of a BOOL array
         }
-        var values = Places(tag).Select(place => place.IsReal
-            ? place.GetReal().ToString("R", CultureInfo.InvariantCulture)
-            : place.GetInteger().ToString(CultureInfo.InvariantCulture)).ToList();
-        return tag.IsArray || tag.Type is StructType ? $"[{string.Join(',', values)}]" : values[0];
+        if (place.IsBoolean || place.Type is not StructType structure)
+        {
+            return place.IsReal ? place.GetReal().ToString("R", CultureInfo.InvariantCulture) : place.GetInteger().ToString(CultureInfo.InvariantCulture);
+        }
+        if (structure.StringSize > 0)
+        {
+            string text = place.GetText() ?? "";
+            return $"[{text.Length},{StringText.Quote(text.PadRight(structure.StringSize, '\0'))}]";
+        }
+        return "[" + string.Join(',', structure.Members.Where(member => member.Bit < 0).Select(member => 0 == member.Length
+            ? WriteL5k(place.Member(member), false)
+            : "[" + string.Join(',', Enumerable.Range(0, member.Length).Select(i =>
+                WriteL5k(DataRef.ElementOf(place.Buffer, place.Offset + member.Offset, member.Type, member.Length, i), true))) + "]")) + "]";
     }
+
+    private static XElement WriteDataType(StructType type) => new("DataType",
+        new XAttribute("Name", type.Name),
+        new XAttribute("Family", type.StringSize > 0 ? "StringFamily" : "NoFamily"),
+        new XAttribute("Class", "User"),
+        0 == type.Description.Length ? null : new XElement("Description", new XCData(type.Description)),
+        new XElement("Members", type.Members.Select(member => new XElement("Member",
+            new XAttribute("Name", member.Name),
+            new XAttribute("DataType", member.Bit >= 0 ? "BIT" : member.Type.Name),
+            new XAttribute("Dimension", member.Length),
+            new XAttribute("Radix", member.Type is StructType ? "NullType" : ReferenceEquals(member.Type, AtomicType.Real) ? "Float" : "Decimal"),
+            new XAttribute("Hidden", member.Hidden ? "true" : "false"),
+            member.Bit < 0 ? null : new XAttribute("Target", type.Members.First(m => m.Bit < 0 && m.Offset == member.Offset).Name),
+            member.Bit < 0 ? null : new XAttribute("BitNumber", member.Bit),
+            new XAttribute("ExternalAccess", "Read/Write"),
+            0 == member.Description.Length ? null : new XElement("Description", new XCData(member.Description))))));
+
+    private static XElement WriteTask(Controller controller, ControllerTask task) => new("Task",
+        new XAttribute("Name", task.Name),
+        new XAttribute("Type", task.Kind.ToString().ToUpperInvariant()),
+        TaskKind.Periodic == task.Kind ? new XAttribute("Rate", task.PeriodMicroseconds / 1000.0) : null,
+        new XAttribute("Priority", task.Priority),
+        new XAttribute("Watchdog", task.WatchdogMicroseconds / 1000.0),
+        new XAttribute("DisableUpdateOutputs", "false"),
+        new XAttribute("InhibitTask", task.Inhibited ? "true" : "false"),
+        new XElement("ScheduledPrograms", controller.Programs.Where(program => ReferenceEquals(task, controller.TaskOf(program)))
+            .Select(program => new XElement("ScheduledProgram", new XAttribute("Name", program.Name)))));
 
     /// <summary>The XML processing instruction that holds one patch lead, as its two jacks separated by a space. A
     /// program that does not know it, such as Studio 5000, must skip it by XML's rules (GAPS.md).</summary>
@@ -294,13 +392,12 @@ public static class L5xFile
             new XAttribute("ProcessorType", controller.Model.Catalog),
             new XAttribute("MajorRev", "38"),
             new XAttribute("MinorRev", "11"),
+            null == controller.FaultHandlerName ? null : new XAttribute("MajorFaultProgram", controller.FaultHandlerName),
+            null == controller.PowerUpHandlerName ? null : new XAttribute("PowerLossProgram", controller.PowerUpHandlerName),
+            0 == controller.UserTypes.All.Count ? null : new XElement("DataTypes", controller.UserTypes.All.Select(WriteDataType)),
             new XElement("Tags", WriteTags(controller.Tags)),
             new XElement("Programs", controller.Programs.Select(WriteProgram)),
-            new XElement("Tasks", new XElement("Task",
-                new XAttribute("Name", controller.TaskName),
-                new XAttribute("Type", "CONTINUOUS"),
-                new XElement("ScheduledPrograms", controller.Programs.Where(program => program.Scheduled).Select(program =>
-                    new XElement("ScheduledProgram", new XAttribute("Name", program.Name)))))));
+            new XElement("Tasks", controller.Tasks.Select(task => WriteTask(controller, task))));
         var root = new XElement("RSLogix5000Content",
             new XAttribute("SchemaRevision", "1.0"),
             new XAttribute("SoftwareRevision", "38.03"),
@@ -315,6 +412,8 @@ public static class L5xFile
     private static XElement WriteProgram(Program program) => new("Program",
         new XAttribute("Name", program.Name),
         new XAttribute("MainRoutineName", program.MainRoutineName),
+        null == program.FaultRoutineName ? null : new XAttribute("FaultRoutineName", program.FaultRoutineName),
+        !program.Disabled ? null : new XAttribute("Disabled", "true"),
         new XElement("Tags", WriteTags(program.Tags)),
         new XElement("Routines", program.Routines.Select(WriteRoutine)));
 
@@ -340,10 +439,10 @@ public static class L5xFile
             new XAttribute("Name", tag.Name),
             new XAttribute("TagType", "Base"),
             new XAttribute("DataType", tag.Type.Name),
-            tag.IsArray ? new XAttribute("Dimensions", tag.Length) : null,
+            tag.IsArray ? new XAttribute("Dimensions", string.Join(' ', tag.Dimensions)) : null,
             string.IsNullOrEmpty(tag.Description) ? null : new XElement("Description", new XCData(tag.Description)),
             new XElement("Data", new XAttribute("Format", "L5K"), new XCData(WriteL5k(tag))),
-            StructType.String == tag.Type && !tag.IsArray
+            tag is { IsArray: false, Ref.IsString: true }
                 ? new XElement("Data", new XAttribute("Format", "String"), new XAttribute("Length", (tag.Ref.GetText() ?? "").Length),
                     new XCData(tag.Ref.Format()))
                 : null));

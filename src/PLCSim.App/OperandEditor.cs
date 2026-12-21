@@ -26,7 +26,7 @@ public sealed class OperandEditor
     private readonly TextBlock title = new() { FontWeight = FontWeight.SemiBold };
     private readonly AutoCompleteBox entry = new() { MinWidth = 260, FilterMode = AutoCompleteFilterMode.ContainsOrdinal, MinimumPrefixLength = 0 };
     private readonly TextBlock createText = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly ComboBox createType = new() { ItemsSource = TypeNames, MinWidth = 100 };
+    private readonly ComboBox createType = new() { MinWidth = 100 };
     private readonly TextBlock lengthText = new() { Text = "elements", VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBox createLength = new() { Text = "10", Width = 56 };
     private readonly StackPanel createRow;
@@ -35,7 +35,26 @@ public sealed class OperandEditor
     private Func<IEnumerable<string>>? candidates;
 
     /// <summary>The data types a new tag can have.</summary>
-    public static readonly string[] TypeNames = ["BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER", "CONTROL", "PID", "STRING"];
+    public static readonly string[] BuiltInTypeNames = ["BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER", "CONTROL", "PID", "STRING"];
+
+    /// <summary>The data types a new tag in a project can have, its user-defined ones last.</summary>
+    public static List<string> TypeNames(Controller? controller) =>
+        [.. BuiltInTypeNames, .. controller?.UserTypes.All.Select(type => type.Name) ?? []];
+
+    /// <summary>Reads array dimensions such as 10 or 4,5: an empty list for no text, or null when they are not
+    /// valid.</summary>
+    public static int[]? ParseDimensions(string? text)
+    {
+        string t = (text ?? "").Trim();
+        if (0 == t.Length)
+        {
+            return [];
+        }
+        var parts = t.Split(',');
+        var dimensions = parts.Select(part => int.TryParse(part.Trim(), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out int count) ? count : 0).ToArray();
+        return parts.Length > 3 || dimensions.Any(count => count < 1) ? null : dimensions;
+    }
 
     public OperandEditor(Control target)
     {
@@ -102,8 +121,9 @@ public sealed class OperandEditor
         var definition = InstructionSet.Find(instruction.Mnemonic);
         var kind = definition?.OperandsFor(instruction.OperandTexts).ElementAtOrDefault(operandIndex) ?? OperandKind.Source;
         namesNotTags = kind is OperandKind.Routine or OperandKind.Label or OperandKind.Immediate or OperandKind.Expression
-            or OperandKind.Choice or OperandKind.Mode or OperandKind.SystemName;
+            or OperandKind.Choice or OperandKind.Mode or OperandKind.SystemName or OperandKind.OutputTag;
         title.Text = $"{instruction.Mnemonic} operand {operandIndex + 1}: {Describe(kind, definition, operandIndex)}";
+        createType.ItemsSource = TypeNames(Controller);
         createType.SelectedItem = DefaultType(kind, definition);
         candidates = () => Candidates(kind, definition);
         entry.ItemsSource = candidates().ToList();
@@ -137,7 +157,7 @@ public sealed class OperandEditor
     private bool IsNewTag(string text)
     {
         string name = BaseName(text);
-        if (name.Length != text.Length && !System.Text.RegularExpressions.Regex.IsMatch(text[name.Length..], @"^\[\d+\]$"))
+        if (name.Length != text.Length && !System.Text.RegularExpressions.Regex.IsMatch(text[name.Length..], @"^\[\d+(,\d+){0,2}\]$"))
         {
             return false;
         }
@@ -156,14 +176,18 @@ public sealed class OperandEditor
         NewTag? create = null;
         if (IsNewTag(text))
         {
-            int length = 0;
-            if (text.Contains('[', StringComparison.Ordinal)
-                && (!int.TryParse(createLength.Text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out length) || length < 1))
+            int[] dimensions = [];
+            if (text.Contains('[', StringComparison.Ordinal))
             {
-                createText.Text = "The number of elements must be 1 or more.";
-                return;
+                int indexes = text.Count(c => ',' == c) + 1;
+                if (ParseDimensions(createLength.Text) is not { } entered || entered.Length != indexes)
+                {
+                    createText.Text = 1 == indexes ? "The number of elements must be 1 or more." : $"Give {indexes} dimensions, such as {string.Join(',', Enumerable.Repeat("4", indexes))}.";
+                    return;
+                }
+                dimensions = entered;
             }
-            create = new NewTag(BaseName(text), StructType.Predefined((string)createType.SelectedItem!)!, length);
+            create = new NewTag(BaseName(text), Controller!.UserTypes.Find((string)createType.SelectedItem!)!, dimensions);
         }
         popup.IsOpen = false;
         Entered?.Invoke(element, index, text, create);
@@ -189,6 +213,7 @@ public sealed class OperandEditor
         OperandKind.Mode => "ALL, INC, or the number of elements for each scan",
         OperandKind.SystemName => index switch { 0 => "a class name", 1 => "an instance name", _ => "an attribute name" },
         OperandKind.String => "a STRING tag",
+        OperandKind.OutputTag => "a module's output tag, such as Local:1:O",
         OperandKind.SourceOrString => "a number, a numeric tag, or a STRING tag",
         OperandKind.Choice => "one of " + string.Join(", ", definition?.Choices(index) ?? []),
         _ => "a number",
@@ -215,6 +240,14 @@ public sealed class OperandEditor
             foreach (string choice in definition?.Choices(index) ?? [])
             {
                 yield return choice;
+            }
+            yield break;
+        }
+        if (OperandKind.OutputTag == kind)
+        {
+            foreach (var module in Controller.Modules.Where(module => null != module.OutputTag))
+            {
+                yield return module.OutputTag!.Name;
             }
             yield break;
         }
@@ -289,7 +322,7 @@ public sealed class OperandEditor
                 else if ((OperandKind.Array == kind && tag.Type == AtomicType.Dint) || OperandKind.AnyTag == kind
                     || (OperandKind.AnyArray == kind && tag.Type != AtomicType.Bool))
                 {
-                    yield return $"{tag.Name}[0]";
+                    yield return $"{tag.Name}[{string.Join(',', tag.Dimensions.Select(_ => "0"))}]";
                 }
                 continue;
             }
@@ -303,6 +336,14 @@ public sealed class OperandEditor
                 continue;
             }
             var place = tag.Ref;
+            if (tag.Type is StructType { IsUserDefined: true, StringSize: 0 })
+            {
+                foreach (string member in Members(tag.Name, place, kind, definition, 0))
+                {
+                    yield return member;
+                }
+                continue;
+            }
             switch (kind)
             {
                 case OperandKind.Bit:
@@ -364,8 +405,48 @@ public sealed class OperandEditor
             }
         }
     }
+
+    /// <summary>The members of a structure of a user-defined type, and of structures in it, that fit an operand.</summary>
+    private static IEnumerable<string> Members(string name, DataRef place, OperandKind kind, Instruction? definition, int depth)
+    {
+        foreach (var member in ((StructType)place.Type).Members.Where(m => !m.Hidden && 0 == m.Length))
+        {
+            string path = $"{name}.{member.Name}";
+            var part = place.Member(member);
+            bool fits = kind switch
+            {
+                OperandKind.Bit => part.IsBoolean,
+                OperandKind.Structure => part.Type is StructType type && (type == definition?.StructureType || (definition is Res && Res.Resets(type))),
+                OperandKind.String => part.IsString,
+                OperandKind.SourceOrString => part.IsString || (part.Type is AtomicType && !part.IsBoolean),
+                OperandKind.Integer or OperandKind.IntegerTag => part.Type is AtomicType { IsInteger: true } && !part.IsBoolean,
+                _ => part.Type is AtomicType && !part.IsBoolean,
+            };
+            if (fits)
+            {
+                yield return path;
+            }
+            else if (!part.IsBit && part.Type is StructType { StringSize: 0 } inner && depth < 4)
+            {
+                if (inner.IsUserDefined)
+                {
+                    foreach (string deeper in Members(path, part, kind, definition, depth + 1))
+                    {
+                        yield return deeper;
+                    }
+                }
+                else if (OperandKind.Bit == kind)
+                {
+                    foreach (var bit in inner.Members.Where(m => !m.Hidden && ReferenceEquals(m.Type, AtomicType.Bool)))
+                    {
+                        yield return $"{path}.{bit.Name}";
+                    }
+                }
+            }
+        }
+    }
 }
 
-/// <summary>A tag to create when an operand is entered: its name, data type, and number of elements (0 for a single
+/// <summary>A tag to create when an operand is entered: its name, data type, and array dimensions (none for a single
 /// value).</summary>
-public sealed record NewTag(string Name, DataType Type, int Length);
+public sealed record NewTag(string Name, DataType Type, IReadOnlyList<int> Dimensions);
