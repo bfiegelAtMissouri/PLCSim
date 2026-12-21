@@ -221,7 +221,7 @@ public sealed class Mcr : Instruction
 }
 
 /// <summary>
-/// TND: with rung-condition-in true, acts as the end of the routine: a subroutine returns to its calling routine
+/// TND: with rung-condition-in true, the scan of the routine stops here: a subroutine returns to its calling routine
 /// (without return parameters), and a main routine ends, so the controller goes on to the next program
 /// (1756-RM018, TND). As for RET, the rest of the TND's rung still runs (GAPS.md).
 /// </summary>
@@ -243,9 +243,8 @@ public sealed class Tnd : Instruction
 }
 
 /// <summary>
-/// UID and UIE: with rung-condition-in true, UID keeps higher-priority tasks from interrupting the current task and UIE
-/// allows them again (1756-RM018, UID/UIE). PLCSim runs one continuous task and nothing else, so no task can interrupt
-/// it and both change nothing. Rung-condition-out follows rung-condition-in.
+/// UID and UIE: with rung-condition-in true, UID holds off tasks of higher priority and UIE lets
+/// them run again (1756-RM018, UID/UIE). In PLCSim they change nothing (GAPS.md). Rung-condition-out follows rung-condition-in.
 /// </summary>
 public sealed class UserInterrupt(bool disable) : Instruction
 {

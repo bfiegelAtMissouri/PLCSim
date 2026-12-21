@@ -12,7 +12,7 @@ namespace PLCSim.Core.Instructions;
 /// copy goes forward one byte at a time, so a copy into the next element of the same array repeats the first element
 /// (the reference's example 5), and it stops at the end of the Dest array or tag without a fault. Source and Dest
 /// should be the same data type; arithmetic status flags are not affected (1756-RM003, COP). What a Source shorter
-/// than the copy gives for the rest is "unpredictable"; PLCSim stops at the end of the Source tag (GAPS.md). CPS is the
+/// than the copy gives for the rest is not defined; PLCSim stops at the end of the Source tag (GAPS.md). CPS is the
 /// same copy made without interruption, so I/O updates and other tasks cannot change Source or Dest part way through
 /// (1756-RM018, COP and CPS); PLCSim updates I/O only between scans, so the two behave the same.
 /// </summary>

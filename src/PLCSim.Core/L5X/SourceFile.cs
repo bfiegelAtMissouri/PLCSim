@@ -125,6 +125,11 @@ internal sealed class SourceFile(XElement root)
     private void MergeList(XElement from, XElement parent)
     {
         var into = parent.Element(from.Name);
+        if (null == into && !from.HasElements)
+        {
+            parent.Add(new XElement(from));
+            return;
+        }
         foreach (var item in from.Elements())
         {
             var same = into?.Elements(item.Name).FirstOrDefault(element =>

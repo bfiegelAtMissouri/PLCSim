@@ -164,7 +164,7 @@ public sealed class Arithmetic(string mnemonic, string title, Func<long, long, l
     }
 
     /// <summary>
-    /// ADD with integer operands sets S:C on a carry out of the most significant bit (1756-RM018, Math status flags),
+    /// ADD with integer operands sets S:C when the sum carries past the top bit (1756-RM018, Math status flags),
     /// taken here as bit 31 of the DINT the sum is computed in: the two values added as unsigned 32-bit numbers exceed
     /// 32 bits (GAPS.md).
     /// </summary>

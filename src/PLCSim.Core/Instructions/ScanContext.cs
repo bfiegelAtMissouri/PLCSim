@@ -103,7 +103,7 @@ public sealed class ScanContext
 
     /// <summary>Copies a passed value into a parameter tag (SBR input, JSR return). A number is stored as an
     /// instruction stores a result, so the arithmetic status flags follow it; a structure is copied when the tag has
-    /// the same type. Rockwell says only that parameters of different types "may produce unexpected results", so
+    /// the same type. Rockwell does not say what parameters of different types give, so
     /// PLCSim copies nothing between a number and a structure or between structures of different types (GAPS.md).</summary>
     internal void Receive(Operand operand, PassedValue value)
     {
@@ -140,7 +140,7 @@ public sealed class ScanContext
     /// <summary>
     /// The elements an instruction with a Dimension to Vary works on: from the array operand's element, stepping along
     /// one dimension. The steps go through the array as a block of memory, so a length past the end of the dimension
-    /// goes on into other rows (1756-RM018, AVE: "the destination will be incorrect"). <paramref name="available"/> is how
+    /// goes on into other rows (1756-RM018, AVE, warns against it). <paramref name="available"/> is how
     /// many steps stay inside the array.
     /// </summary>
     internal Func<long, DataRef> Along(Operand array, Operand dimension, out long available)

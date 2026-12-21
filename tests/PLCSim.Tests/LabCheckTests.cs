@@ -4,27 +4,30 @@
 using PLCSim.Core;
 using PLCSim.Core.Data;
 using PLCSim.Core.L5X;
-using PLCSim.Core.Ladder;
 
 namespace PLCSim.Tests;
 
 /// <summary>
 /// The lab check program (tools/LabChecks) gives the values its README lists: those a lab 1769-L16ER-BB1B gave, and
-/// PLCSim's own answers for the checks still to measure.
+/// PLCSim's own answers for the checks of the next visit.
 /// When a check is added or a controller answers differently, change PLCSim, this test, the README, and GAPS.md
 /// together.
 /// </summary>
 public class LabCheckTests
 {
-    private static Controller RunLabChecks(Action<Controller>? addByHand = null)
+    private static string ReadCheck(string file)
     {
         string folder = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(folder, "PLCSim.sln")))
         {
             folder = Path.GetDirectoryName(folder) ?? throw new DirectoryNotFoundException("PLCSim.sln was not found.");
         }
-        var controller = L5xFile.Load(File.ReadAllText(Path.Combine(folder, "tools", "LabChecks", "PLCSim-lab-checks.L5X")));
-        addByHand?.Invoke(controller);
+        return File.ReadAllText(Path.Combine(folder, "tools", "LabChecks", file));
+    }
+
+    private static Controller RunLabChecks()
+    {
+        var controller = L5xFile.Load(ReadCheck("PLCSim-lab-checks.L5X"));
         Assert.Empty(controller.GoToRun());
         for (int i = 0; i < 5; ++i)
         {
@@ -64,19 +67,42 @@ public class LabCheckTests
         }
     }
 
-    /// <summary>T21 and T22 are not measured yet; these are PLCSim's answers, as the README lists them.</summary>
+    /// <summary>The checks for the next visit are not measured yet; these are PLCSim's answers, as VISIT.md lists
+    /// them.</summary>
     [Fact]
-    public void TheRestOfARungRunsAfterATrueTndOrRetUntilALabControllerSaysOtherwise()
+    public void TheVisitChecksGiveTheAnswersTheGuideListsForPLCSim()
     {
-        var controller = RunLabChecks(controller =>
-        {
-            var program = controller.Programs[0];
-            var subroutine = new Routine("T22_Sub");
-            subroutine.Rungs.Add(Rung.Parse("RET()MOVE(1,T22_AfterRet);"));
-            program.Routines.Add(subroutine);
-            program.MainRoutine!.Rungs.Insert(0, Rung.Parse("JSR(T22_Sub,0);"));
-        });
-        Assert.Equal(1, Value(controller, "T21_AfterTnd"));
-        Assert.Equal(1, Value(controller, "T22_AfterRet"));
+        var controller = L5xFile.Load(ReadCheck("PLCSim-visit-checks.L5X"));
+        var routine = L5xFile.Load(ReadCheck("PLCSim-T22-routine.L5X")).Programs[0].Routines[0];
+        controller.Programs[0].Routines.Add(routine);
+        Assert.Empty(controller.GoToRun());
+        controller.Advance(5_000);
+        Assert.Null(controller.MajorFault);
+        (string Operand, double Expected)[] expected =
+        [
+            ("T21_AfterTnd", 1), ("T22_AfterRet", 1), ("T23_Ctl.POS", 4), ("T23_Dest[4]", 4), ("T24_AddReal", int.MinValue), ("T26_Average", 20),
+            ("T27_LnNegative", double.NaN), ("T27_SinNegative", double.PositiveInfinity), ("T28_Starts", 1),
+        ];
+        Assert.All(expected, e => Assert.Equal(e.Expected, Value(controller, e.Operand)));
+        Assert.Equal("1E+10", Operand.Parse("T25_Big").Resolve(null, controller.Tags).GetText());
+        Assert.Equal("9.99999975E-06", Operand.Parse("T25_Small").Resolve(null, controller.Tags).GetText());
+        controller.PowerOff();
+        controller.PowerOn();
+        controller.Advance(5_000);
+        Assert.Equal(2, Value(controller, "T28_Starts"));
+        // Infinity and values that are not numbers are kept in a saved project.
+        var again = L5xFile.Load(L5xFile.Save(controller));
+        Assert.Equal(double.PositiveInfinity, Value(again, "T27_SinNegative"));
+        Assert.Equal(double.NaN, Value(again, "T27_LnNegative"));
+    }
+
+    [Theory]
+    [InlineData("PLCSim-layout-1.L5X", "LayMixed.InDint", 1202)]
+    [InlineData("PLCSim-layout-2.L5X", "LayNest.Preset", 7101)]
+    public void TheLayoutFilesOpenWithTheirKnownValues(string file, string operand, double expected)
+    {
+        var controller = L5xFile.Load(ReadCheck(file));
+        Assert.Empty(controller.Verify());
+        Assert.Equal(expected, Value(controller, operand));
     }
 }

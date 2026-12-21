@@ -5,15 +5,15 @@ Read this first, then `CLAUDE.local.md` when it exists (private context, not in 
 
 @CLAUDE.local.md
 
-This file is committed to a public repository: keep it free of anything
-that names the university, the department, a course, or a person other than the author.
+This repository is public. Keep private details, and the names of people other than the author, out of every committed
+file; they belong in the private file.
 
 ## What PLCSim is
 
 A C# (.NET 10, Avalonia 12.2) simulator of an Allen-Bradley CompactLogix 1769-L16ER-BB1B controller and the lab
-trainer station wired to it, so students can write, run, and test ladder logic between lab sessions. It replaces
-Rockwell's paid emulation software, and students cannot install Studio 5000 on their own computers (licensing), so
-PLCSim's own editor is their only editor: it must be complete, not a viewer.
+trainer station wired to it, so students can write, run, and test ladder logic between lab sessions, on
+their own computers. PLCSim's own editor is the one they have there, so it must be complete, not a viewer. PLCSim is a
+teaching aid for use alongside Studio 5000 and real controllers, not a replacement for them.
 
 ## Principles (decided; do not revisit without asking)
 
@@ -29,8 +29,7 @@ PLCSim's own editor is their only editor: it must be complete, not a viewer.
 3. **Both editing paths.** Students edit in PLCSim (graphical ladder editor modeled on Studio 5000's, plus rung text),
    and projects open and save as L5X so work moves to and from Studio 5000 on the lab PCs.
 4. **Desktop and browser** builds from one shared Avalonia app project.
-5. **Public-ready repository:** MIT license, nothing naming the university or class anywhere, including history.
-   The station is described generically ("the lab station").
+5. **Public repository:** MIT license. The station is described generically ("the lab station").
 6. **The whole Logix instruction set is the eventual goal.** Order of work comes from the labs (see Roadmap).
 7. **The station is modular hardware on a bench:** fixed frame panels plus desk modules, wired by students with
    banana-jack patch leads. The GUI mirrors that, like placing modules on a board.
@@ -49,6 +48,8 @@ Code:
 Writing (README, GAPS.md, comments, UI text, commit messages):
 - American spelling. Precise, plain language; vague is better than slightly wrong.
 - Do not use em dashes in place of commas. Prefer "must" over "has to".
+- Never quote or closely copy Rockwell's manuals, in docs, comments, UI text, or commit messages. State the behavior in
+  your own words and cite the publication number.
 - Do not leave change-history footprints (dates, "revised", who changed what) in docs or UI text.
 - Every gap, placeholder, or unverified assumption goes in GAPS.md, worded as what would close it.
 
@@ -78,7 +79,7 @@ Git:
 | tests/PLCSim.Tests | Controller, ladder edit, station, and L5X tests |
 | art/PLCSim-icon.png | The app icon's master image (1024 by 1024, transparent corners); `tools/make_icons.sh` makes the window icon, Windows .ico, macOS .icns, and the browser's favicon from it, and the results are committed |
 | tools/make_release.sh | Self-contained zips for win-x64, osx-arm64, osx-x64 (app bundle), linux-x64 |
-| tools/LabChecks | `PLCSim-lab-checks.L5X`, rungs to import into Studio 5000 and run on a lab controller, each settling a GAPS.md question; its README has the steps and PLCSim's answers (checked by `LabCheckTests`) |
+| tools/LabChecks | `VISIT.md`, a click-by-click guide for the next visit to a Studio 5000 PC and station, with its import files (Add-On Instruction layout, checks T21 to T28), and the checks already measured; each settles a GAPS.md question (checked by `LabCheckTests`) |
 | tools/Screenshot | Headless Avalonia harness that renders the window to PNG files for checking UI changes |
 | .github/workflows/release.yml | Hand-started release (Actions > Release > Run workflow): tests, build, pre-release |
 | .github/workflows/web.yml | Hand-started GitHub Pages deploy of the browser version (Actions > Web > Run workflow) |

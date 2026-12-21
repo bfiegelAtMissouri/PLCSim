@@ -321,10 +321,10 @@ public class MathTests
     [InlineData("CMP(2>1 || 3>1)OTE(B);")]
     [InlineData("CMP(2>1 ^^ 3>1)OTE(B);")]
     [InlineData("CMP(!(2>1))OTE(B);")]
-    public void LogicalOperatorsAreRejectedWithStudio5000sMessage(string rung)
+    public void LogicalOperatorsAreRejected(string rung)
     {
         var errors = VerifyErrors(rung, ("B", AtomicType.Bool));
-        Assert.Contains(errors, e => e.Contains("Logical operators (!, &&, ||, ^^) are not supported.", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("does not have the operators", StringComparison.Ordinal));
     }
 
     [Fact]

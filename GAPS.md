@@ -109,7 +109,7 @@ are not yet confirmed and need a measurement:
 - CTD: prescan sets .CD so a true rung does not count on the first scan, as prescan sets .CU for a CTU (a lab
   1769-L16ER confirmed the CTU, lab check T11); .OV and .UN set on wrapping are not confirmed.
 - MOD, ADD, and SUB into a REAL destination from integer sources: PLCSim computes them as DINT. DIV (the reference's
-  example) and MUL (a lab 1769-L16ER, lab check T13) compute as REAL, so these may too. Check ADD(2147483647,1,RealTag).
+  example) and MUL (a lab 1769-L16ER, lab check T13) compute as REAL, so these may too. Lab check T24 measures ADD.
 - CPT and CMP data types: as 1756-RM018 says, PLCSim computes the whole expression as REAL when any operand is a REAL,
   when the expression uses SIN, COS, TAN, ASIN, ACOS, ATAN, LN, LOG, DEG, or RAD, or (CPT) when the Dest is a REAL;
   otherwise as DINT, wrapping each result to 32 bits and setting S:V on overflow. Not confirmed: how AND, OR, XOR, and
@@ -136,7 +136,7 @@ are not yet confirmed and need a measurement:
   nested subroutine calls. What a controller does when nested calls exhaust its memory has not been checked.
 - A subroutine with no RET, called by a JSR with return parameters: PLCSim leaves the return parameters unchanged.
   The reference faults a RET with too few return parameters but does not say what happens with no RET at all.
-- JSR, SBR, and RET parameters of different types: Rockwell says only that they "may produce unexpected results".
+- JSR, SBR, and RET parameters of different types: Rockwell does not say what they give.
   PLCSim converts between numbers (as an instruction stores a result, setting S:N, S:Z, and S:V), copies a structure
   to a structure of the same type, and copies nothing otherwise. Whole arrays are not passed (a tag with no index
   passes its first element).
@@ -148,7 +148,8 @@ are not yet confirmed and need a measurement:
   instruction, so an MCR inside one is reported). A JSR is never true inside a disabled zone, so a subroutine always
   starts with the override off; the reference's note that the override is reset when a subroutine returns is followed
   by giving the caller back its own override.
-- UID and UIE change nothing: PLCSim runs one continuous task, so no other task can interrupt it.
+- UID and UIE change nothing. PLCSim interrupts a task only for an EVENT instruction in it; whether UID holds that event
+  task off until UIE, as on a controller, is not simulated.
 - CPS behaves as COP: PLCSim updates I/O only between scans, so nothing can change the data during a copy.
 - SWPB of an INT into a DINT sign extends the swapped INT (1756-RM018); SWPB into an INT Dest from a DINT Source is
   refused by Verify, as the reference allows only a DINT Dest for a DINT Source.
@@ -160,7 +161,7 @@ are not yet confirmed and need a measurement:
 - FAL and FSC follow 1756-RM018's flow charts, which do not agree with its text everywhere. The charts leave .POS at the
   last element worked on (.LEN - 1) when .DN is set, and PLCSim does the same; the text says .POS = .LEN then. PLCSim
   goes on from the element after .POS when .IN is cleared or at the next scan or rising rung, as the 2008 reference's
-  charts and FSC's example show. Run FAL(C,5,0,ALL,...) on a controller and read C.POS. A FAL overflow stores the
+  charts and FSC's example show. Lab check T23 measures it. A FAL overflow stores the
   wrapped value and records minor fault type 4, code 4, as other instructions do; the reference says only that .ER is
   set.
 - Add-On Instructions follow 1756-PM010 (the 2009 edition). PLCSim does not know how Studio 5000 lays out the local tags
@@ -168,9 +169,10 @@ are not yet confirmed and need a measurement:
   ...?>`) that only PLCSim reads. A project exported from Studio 5000 opens with the local tags at their first values;
   saving writes back the file's own data for a tag that has not changed, and otherwise the parameters only, so Studio
   5000 would start the local tags over. An export of an Add-On Instruction's tag with known local values would show the
-  layout. An InOut parameter of several dimensions, protected source, the Postscan routine, and logic in Function Block
-  Diagram are not supported. How long the EnableIn and EnableOut parameters keep their values between uses, and what
-  prescan passes for a parameter whose argument is out of range, have not been checked.
+  layout (tools/LabChecks/VISIT.md, Part A). An InOut parameter of several dimensions, protected source, the Postscan
+  routine, and logic in Function Block Diagram are not supported. How long the EnableIn and EnableOut parameters keep
+  their values between uses, and what prescan passes for a parameter whose argument is out of range, have not been
+  checked.
 - Structured text follows 1756-RM018's chapter on it. Each operation is done with REAL values when either side is a
   REAL, and otherwise with DINT values; whether the controller instead decides for the whole expression, as CPT does, is
   not stated. Check RealTag := 7 / 2 * 1.0 on a controller (PLCSim gives 3.0). The order of operations (comparisons
@@ -193,7 +195,7 @@ are not yet confirmed and need a measurement:
   one (the characters that fit). PLCSim does the same for INSERT and the others (code 52), leaves Dest unchanged for a
   Start or Quantity that is not valid (code 56), and stores 0 for a number STOD or STOR cannot fit (code 53). Storing a
   result clears the rest of .DATA. RTOS writes nine significant digits, from the reference's one example; how it writes
-  values such as 1.0e10 and 0.00001 is not known (PLCSim gives 1E+10 and 9.99999975E-06). Check RTOS on a controller.
+  values such as 1.0e10 and 0.00001 is not known (PLCSim gives 1E+10 and 9.99999975E-06). Lab check T25 measures it.
 - AVE and STD follow FAL's older All-mode flow chart: they use the .LEN elements that start at the Array operand,
   whatever .POS holds when the rung goes true, and leave .POS equal to .LEN. Whether a nonzero .POS at that moment
   changes which elements are used is not documented. Reading past the end of the array sets .ER and leaves .POS at the
@@ -202,10 +204,11 @@ are not yet confirmed and need a measurement:
   = 0) sets .ER. Check AVE with .POS 2 and with Length one past the array on a controller.
 - SRT: what .POS holds after a sort is not documented; PLCSim leaves it unchanged.
 - COP and FLL: a Length of 0 or less copies nothing. When COP's Source ends before
-  the copy does, the reference calls the rest "unpredictable"; PLCSim stops at the end of the Source tag. FLL converts a
+  the copy does, the reference does not define the rest; PLCSim stops at the end of the Source tag. FLL converts a
   REAL Source to an integer by rounding, ties to even, as other instructions store.
 - The CONTROL's bit numbers (.EN 31, .EU 30, .DN 29, .EM 28, .ER 27, .UL 26, .IN 25, .FD 24) are not in either
-  reference; they matter only when a CONTROL is copied with COP or read as a whole in an L5X file.
+  reference. An export from a lab controller confirms .DN and .EM; the others matter only when a CONTROL is copied with
+  COP or read as a whole in an L5X file.
 - SQO and SQL follow 1756-RM018's flow charts. SQO keeps .POS from Program to Run, as PLCSim does, which a lab
   1769-L16ER-BB1B confirmed (lab check T09); the 2008 reference's SQO text says it clears .POS.
 - SQL's example in 1756-RM018 shows a value loaded at array_dint[5] by an SQL with Position 5, while its flow chart
@@ -231,7 +234,8 @@ are not yet confirmed and need a measurement:
   - Within the deadband the output holds its last value; an integer CV is not forced to 0 there.
   - The negative deviation alarm (.DVNA) sets when PV - SP is below .DVN, so .DVN is a negative number (default
     -100); 1756-RM018 does not give its sign.
-  - The PID tag's byte layout and the order of its members are PLCSim's own; .CTL's bit numbers come from 1756-RM018.
+  - The order of the PID tag's members is the one an export from a lab controller shows; .CTL's bit numbers come from
+    1756-RM018.
   - PLCSim's PID box shows the Setpoint, Process Variable, and Output % below the operands; compare with Studio 5000's
     PID box.
 - Instructions not yet simulated: all others; the User interface section lists those Studio 5000 offers for this
@@ -241,10 +245,10 @@ are not yet confirmed and need a measurement:
 
 - Data types: module-defined types and produced and consumed tags are not supported; those tags cannot be used, but stay
   in the file. An existing alias cannot be pointed somewhere else (delete it and add it again).
-- User-defined types: the layout (alignment, BOOLs packed into hidden SINTs, sizes rounded up to 4 bytes) follows
-  Rockwell's description of Logix structures. A type with a LINT is taken to align it to 8 bytes. COP between a type and
-  an array of another type shows the layout; compare one on a controller. The names of the hidden SINTs are PLCSim's in
-  a type made in PLCSim.
+- User-defined types: the layout (alignment, BOOLs packed into hidden SINTs, sizes
+  rounded up to 4 bytes) follows Rockwell's description of Logix structures. A type with a LINT is taken to align it to
+  8 bytes. COP between a type and an array of another type shows the layout; compare one on a controller. The names of
+  the hidden SINTs are PLCSim's in a type made in PLCSim.
 - Values in an L5X file are read and written in the L5K form, and those of Add-On Instructions and of structured text's
   timers, counters, and one-shots in the Decorated form. How Studio 5000 writes a BOOL array in the L5K form (PLCSim
   writes 2#0 and 2#1 for each element) needs an export of a project with one.

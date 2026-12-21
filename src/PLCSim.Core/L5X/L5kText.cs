@@ -9,6 +9,25 @@ namespace PLCSim.Core.L5X;
 /// <summary>Values as L5X files write them in the L5K format.</summary>
 internal static class L5kText
 {
+    /// <summary>A REAL as Studio 5000 writes it: 5.00000000e+001, and 1.#INF0000e+000 for infinity, as an export from a lab
+    /// controller shows. The form for a value that is not a number is the one that goes with it.</summary>
+    public static string Real(float value) => float.IsNaN(value) ? "1.#QNAN000e+000"
+        : float.IsInfinity(value) ? (value < 0 ? "-1.#INF0000e+000" : "1.#INF0000e+000")
+        : value.ToString("0.00000000e+000", CultureInfo.InvariantCulture);
+
+    /// <summary>Reads a number, or for a REAL also infinity and a value that is not a number.</summary>
+    public static bool TryNumber(string text, out double value)
+    {
+        string t = text.Trim();
+        if (t.Contains(".#", StringComparison.Ordinal))
+        {
+            value = !t.Contains("#INF", StringComparison.OrdinalIgnoreCase) ? double.NaN
+                : t.StartsWith('-') ? double.NegativeInfinity : double.PositiveInfinity;
+            return true;
+        }
+        return Operand.TryParseNumber(t, out value, out _);
+    }
+
     /// <summary>
     /// Reads a value in L5K form: a number for an atomic tag, and [a,b,c] for a structure or an array, one inside another
     /// as the type is. The brackets are not needed to read it, since the type gives the order of the values.
@@ -27,7 +46,7 @@ internal static class L5kText
                 return;
             }
             string value = values[next++].Value;
-            if (value.StartsWith('\'') || !Operand.TryParseNumber(value, out double number, out _))
+            if (value.StartsWith('\'') || !TryNumber(value, out double number))
             {
                 return;
             }
@@ -91,7 +110,7 @@ internal static class L5kText
         }
         if (place.IsBoolean || place.Type is not StructType structure)
         {
-            return place.IsReal ? place.GetReal().ToString("R", CultureInfo.InvariantCulture) : place.GetInteger().ToString(CultureInfo.InvariantCulture);
+            return place.IsReal ? Real(place.GetReal()) : place.GetInteger().ToString(CultureInfo.InvariantCulture);
         }
         if (structure.StringSize > 0)
         {

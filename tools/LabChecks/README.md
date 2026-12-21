@@ -1,32 +1,17 @@
 # Lab checks
 
-`PLCSim-lab-checks.L5X` holds rungs that settle questions GAPS.md lists, on a lab 1769-L16ER-BB1B with Studio 5000
-Logix Designer 38. Each rung stores its answer in a tag whose name starts with its check number (T01_ to T22_), so the
-tags sort together in the tag list. The file is a rung export (Import Rungs), so it brings its tags but no controller,
-modules, or tasks. PLCSim opens the same file (Open L5X), and tests/PLCSim.Tests/LabCheckTests.cs checks that PLCSim
-gives the values in the tables below.
+Rungs that settle questions GAPS.md lists, on a lab 1769-L16ER-BB1B with Studio 5000 Logix Designer 38.
+tests/PLCSim.Tests/LabCheckTests.cs checks that PLCSim gives the values listed here and in VISIT.md.
 
-## At the lab PC
+| File | What it is |
+| --- | --- |
+| `VISIT.md` | The next visit, step by step, for someone new to Studio 5000. Start there. |
+| `PLCSim-layout-1.L5X`, `PLCSim-layout-2.L5X` | Add-On Instructions and other tags with known values, to show how Studio 5000 lays them out in a file |
+| `PLCSim-visit-checks.L5X`, `PLCSim-T22-routine.L5X` | The checks still to measure (T21 to T28), and the routine T22 calls |
+| `PLCSim-lab-checks.L5X` | The checks already measured (T01 to T18) |
 
-1. Open a project for the 1769-L16ER-BB1B that may be changed, or make a new one (File > New, 1769-L16ER-BB1B,
-   version 38). Open its MainRoutine.
-2. Right-click a rung (or the (End) rung) and choose Import Rungs. Pick `PLCSim-lab-checks.L5X`. Accept the tags it
-   creates.
-3. For T22, add a ladder routine named `T22_Sub` to the program, with one rung: `RET()MOVE(1,T22_AfterRet);`. Then add
-   the rung `JSR(T22_Sub,0);` at the top of MainRoutine. The T21 rung must stay the last rung of MainRoutine, because
-   nothing below a true TND runs. To type a rung as text, select it and double-click its number; leave out spaces.
-4. Verify the routine, download to the controller, and go to Run (Remote Run). If Verify reports an error on the T21 or
-   T22 rungs, a photo of the message is the answer.
-5. In Controller Tags (Monitor Tags), read the tags of the checks still to measure.
-6. Drag check, offline: drag an XIC onto another instruction in another rung and note where it lands; do it again
-   holding Ctrl and note whether it copies.
-
-## Still to measure
-
-| Check | Question | Tag(s) | PLCSim gives |
-| --- | --- | --- | --- |
-| T21 | The rest of a rung runs after a true TND | T21_AfterTnd | 1 |
-| T22 | The rest of a rung runs after a true RET | T22_AfterRet | 1 |
+Each is a rung or routine export, for Import Rungs or Import Routine, not File > Open. Each check stores its answer in a
+tag whose name starts with its number, so the tags sort together in the tag list.
 
 ## Measured on a lab controller
 

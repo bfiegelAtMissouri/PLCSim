@@ -82,7 +82,7 @@ public sealed class Otu : Instruction
 }
 
 /// <summary>
-/// ONS: rung-condition-out is true for one scan when rung-condition-in goes from false to true. The storage bit
+/// ONS: passes power for a single scan each time its rung turns on. The storage bit
 /// remembers the last rung-condition-in; prescan sets it, so a rung that is true when the controller goes to Run
 /// does not fire.
 /// </summary>
@@ -105,7 +105,7 @@ public sealed class Ons : Instruction
 }
 
 /// <summary>
-/// OSR (Storage, Output): sets the output bit for one scan when rung-condition-in goes from false to true.
+/// OSR (Storage, Output): turns the output bit on for a single scan each time the rung turns on.
 /// Rung-condition-out is rung-condition-in. Prescan sets the storage bit and clears the output bit.
 /// </summary>
 public sealed class Osr : Instruction
@@ -132,7 +132,7 @@ public sealed class Osr : Instruction
 }
 
 /// <summary>
-/// OSF (Storage, Output): sets the output bit for one scan when rung-condition-in goes from true to false.
+/// OSF (Storage, Output): turns the output bit on for a single scan each time the rung turns off.
 /// Rung-condition-out is rung-condition-in. Prescan clears both bits.
 /// </summary>
 public sealed class Osf : Instruction

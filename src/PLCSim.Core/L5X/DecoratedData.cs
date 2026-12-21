@@ -41,7 +41,7 @@ internal static class DecoratedData
     {
         if (place.IsBit || place.Type is not StructType type)
         {
-            if (Operand.TryParseNumber((string?)value.Attribute("Value") ?? "", out double number, out _))
+            if (L5kText.TryNumber((string?)value.Attribute("Value") ?? "", out double number))
             {
                 if (place.IsReal)
                 {
@@ -102,7 +102,7 @@ internal static class DecoratedData
     }
 
     private static string Text(DataRef place) => place.IsReal
-        ? place.GetReal().ToString("0.0########", CultureInfo.InvariantCulture)
+        ? float.IsFinite(place.GetReal()) ? place.GetReal().ToString("0.0########", CultureInfo.InvariantCulture) : L5kText.Real(place.GetReal())
         : place.GetInteger().ToString(CultureInfo.InvariantCulture);
 
     private static XAttribute? Radix(DataType type) => ReferenceEquals(type, AtomicType.Bool) ? null

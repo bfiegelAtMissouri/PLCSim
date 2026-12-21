@@ -13,7 +13,7 @@ namespace PLCSim.Core.Instructions;
 /// RAD, SIN, SQRT, TAN, TO_BCD, TRUNC, also under their names before version 36: ACS, ASN, ATN, FRD, SQR, TOD, TRN),
 /// then <c>**</c>, then negation and NOT, then <c>*</c>, <c>/</c>, and MOD, then <c>+</c> and <c>-</c>, then AND, XOR,
 /// and OR, and last (CMP only) the comparisons <c>=</c>, <c>&lt;&gt;</c>, <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>, and
-/// <c>&gt;=</c>. Operations of equal order are performed from left to right. The operators RM018 lists that the
+/// <c>&gt;=</c>. Where the order is the same, the leftmost operation goes first. The operators RM018 lists that the
 /// lab's controller does not offer (ATAN2, IsINF, IsNAN, and the logical <c>&amp;&amp;</c>, <c>||</c>, <c>^^</c>,
 /// <c>!</c>) are left out (GAPS.md).
 /// </summary>
@@ -330,8 +330,8 @@ public sealed class Expression
                 }
                 else if (c is '!' || new[] { "&&", "||", "^^" }.Any(pair => text[i..].StartsWith(pair, StringComparison.Ordinal)))
                 {
-                    // Studio 5000 38's verify error for the lab 1769-L16ER, word for word.
-                    throw new OperandException("Logical operators (!, &&, ||, ^^) are not supported.");
+                    // Studio 5000 38 refuses these for the lab 1769-L16ER too (lab check T19).
+                    throw new OperandException("This controller does not have the operators &&, ||, ^^, and !; use AND, OR, XOR, and NOT.");
                 }
                 else
                 {
