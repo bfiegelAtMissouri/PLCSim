@@ -118,7 +118,8 @@ WebAssembly, which takes a few minutes.
 Releases are built by hand, so they use GitHub Actions minutes only when wanted: on GitHub, open Actions > Release >
 Run workflow. It runs the tests (unless turned off), builds self-contained zips for Windows, macOS (Apple silicon and
 Intel), and Linux with tools/make_release.sh, and publishes them as a release named for the date and time of the
-build (a pre-release unless that box is cleared). The same script builds the zips on any computer with the .NET SDK:
+build (a pre-release unless that box is cleared). The Windows and Linux builds are each one program file with .NET and
+the libraries inside. The same script builds the zips on any computer with the .NET SDK:
 
 ```
 tools/make_release.sh 2026.1214.0830 out

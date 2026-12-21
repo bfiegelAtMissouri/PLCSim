@@ -31,13 +31,21 @@ sign_bundle() {
 }
 
 for rid in win-x64 osx-arm64 osx-x64 linux-x64; do
-  # A macOS build is published as a single file, so that the bundle's Contents/MacOS holds only Mach-O files (the app
-  # and the native libraries), whose signatures are inside the files. codesign keeps the signature of any other file
-  # there in extended attributes, which a zip loses, and macOS then reports the app as damaged.
-  single=false
-  case "$rid" in osx-*) single=true ;; esac
-  dotnet publish "$ROOT/src/PLCSim.Desktop" -c Release -r "$rid" --self-contained true -p:PublishSingleFile="$single" \
+  # On Windows and Linux the program is one file: the runtime, the libraries, and their native code are inside it, so
+  # the folder holds the program and nothing else. On macOS the program is one file too, with the native libraries
+  # beside it, so that the bundle's Contents/MacOS holds only Mach-O files, whose signatures are inside the files:
+  # codesign keeps the signature of any other file there in extended attributes, which a zip loses, and macOS then
+  # reports the app as damaged.
+  single="-p:PublishSingleFile=true -p:DebugType=embedded"
+  case "$rid" in
+    win-*|linux-*) single="$single -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true" ;;
+  esac
+  # shellcheck disable=SC2086
+  dotnet publish "$ROOT/src/PLCSim.Desktop" -c Release -r "$rid" --self-contained true $single \
     -p:Version="$VERSION" -p:InformationalVersion="$INFO" -o "$WORK/$rid/PLCSim" -v quiet -nologo
+  # SkiaSharp's and HarfBuzzSharp's packages add their native debug symbols (about 100 MB), which no one running the
+  # app needs.
+  rm -f "$WORK/$rid/PLCSim"/*.pdb
   case "$rid" in
     osx-*)
       app="$WORK/$rid/PLCSim.app"

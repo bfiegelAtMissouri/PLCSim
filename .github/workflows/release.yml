@@ -59,7 +59,7 @@ jobs:
 
           Download the zip for your computer, unzip it, and run PLCSim. Each build includes .NET, so nothing else needs to be installed.
 
-          - Windows: PLCSim-$VERSION-win-x64.zip, then PLCSim.exe. Windows SmartScreen may warn about an unrecognized app: choose More info, then Run anyway.
+          - Windows: PLCSim-$VERSION-win-x64.zip, then PLCSim.exe (the only file in the folder). Windows SmartScreen may warn about an unrecognized app: choose More info, then Run anyway.
           - Mac with Apple silicon (M1 and later): PLCSim-$VERSION-osx-arm64.zip. Intel Mac: PLCSim-$VERSION-osx-x64.zip. The app is not signed by an identified developer, so the first time macOS refuses to open it: open System Settings > Privacy & Security, choose Open Anyway next to the PLCSim message, and confirm.
           - Linux: PLCSim-$VERSION-linux-x64.zip, then ./PLCSim.
           NOTES
