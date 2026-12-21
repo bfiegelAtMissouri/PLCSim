@@ -41,15 +41,18 @@ public static class SystemObjects
         ],
         ["Task"] =
         [
+            new("EnableTimeOut", 4, (c, i) => Int(FindTask(c, i).HasTimeout ? 1 : 0), (c, i, b) => FindTask(c, i).HasTimeout = 0 != ToInt(b)),
             new("InhibitTask", 4, (c, i) => Int(FindTask(c, i).Inhibited ? 1 : 0), (c, i, b) => FindTask(c, i).Inhibited = 0 != ToInt(b)),
             new("LastScanTime", 4, (c, i) => Int(FindTask(c, i).LastScanMicroseconds), (c, i, b) => FindTask(c, i).LastScanMicroseconds = ToInt(b)),
             new("MaxScanTime", 4, (c, i) => Int(FindTask(c, i).MaxScanMicroseconds), (c, i, b) => FindTask(c, i).MaxScanMicroseconds = ToInt(b)),
             new("Name", StructType.String.Size, (c, i) => Name(FindTask(c, i).Name)),
+            new("OverlapCount", 4, (c, i) => Int(FindTask(c, i).OverlapCount), (c, i, b) => FindTask(c, i).OverlapCount = ToInt(b)),
             new("Priority", 2, (c, i) => Short(FindTask(c, i).Priority),
                 (c, i, b) => FindTask(c, i).Priority = Within(ToShort(b), ControllerTask.FirstPriority, ControllerTask.LastPriority)),
-            new("Rate", 4, (c, i) => Int(FindTask(c, i) is { Kind: TaskKind.Periodic } task ? task.PeriodMicroseconds : 0),
+            new("Rate", 4, (c, i) => Int(FindTask(c, i) is { Kind: not TaskKind.Continuous } task ? task.PeriodMicroseconds : 0),
                 (c, i, b) => FindTask(c, i).PeriodMicroseconds = Within(ToInt(b), 100, 2_000_000_000)),
             new("StartTime", 8, (c, i) => Long(c.WallClockOffset + FindTask(c, i).ScanStart)),
+            new("Status", 4, (c, i) => Int(FindTask(c, i).Status), (c, i, b) => FindTask(c, i).Status = ToInt(b)),
             new("Watchdog", 4, (c, i) => Int(FindTask(c, i).WatchdogMicroseconds), (c, i, b) => FindTask(c, i).WatchdogMicroseconds = ToInt(b)),
         ],
         ["WallClockTime"] =

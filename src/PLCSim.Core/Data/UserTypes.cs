@@ -32,7 +32,7 @@ public sealed class UserTypeBuilder(string name)
                 host = members[^1];
                 hostBits = 0;
             }
-            return AddBit(member, host.Name, hostBits++, description);
+            return AddBit(member, host.Name, hostBits++, description, hidden);
         }
         host = null;
         int alignment = ReferenceEquals(type, AtomicType.Bool) || type is StructType ? 4 : Math.Min(8, type.Size);
@@ -44,7 +44,7 @@ public sealed class UserTypeBuilder(string name)
     }
 
     /// <summary>Adds a BOOL that is one bit of a member already added.</summary>
-    public UserTypeBuilder AddBit(string member, string target, int bit, string description = "")
+    public UserTypeBuilder AddBit(string member, string target, int bit, string description = "", bool hidden = false)
     {
         var word = members.FirstOrDefault(m => string.Equals(m.Name, target, StringComparison.OrdinalIgnoreCase) && m.Bit < 0)
             ?? throw new FormatException($"{name}.{member} is a bit of {target}, which is not a member before it.");
@@ -53,7 +53,7 @@ public sealed class UserTypeBuilder(string name)
             throw new FormatException($"{name}.{member}: {target} has no bit {bit}.");
         }
         Check(member);
-        members.Add(new Member(member, AtomicType.Bool, word.Offset, bit, Description: description));
+        members.Add(new Member(member, AtomicType.Bool, word.Offset, bit, hidden, Description: description));
         return this;
     }
 
@@ -94,7 +94,32 @@ public sealed class UserTypes
 
     /// <summary>A type by name: one that comes with the controller, or one of the project's.</summary>
     public DataType? Find(string name) =>
-        StructType.Predefined(name) ?? types.FirstOrDefault(type => string.Equals(type.Name, name, StringComparison.OrdinalIgnoreCase));
+        StructType.Predefined(name) ?? types.FirstOrDefault(type => string.Equals(type.Name, name, StringComparison.OrdinalIgnoreCase))
+            ?? FindAddOn(name)?.Type;
+
+    private readonly List<Instructions.AddOnDefinition> addOns = [];
+
+    /// <summary>The project's Add-On Instructions, each after the ones it uses.</summary>
+    public IReadOnlyList<Instructions.AddOnDefinition> AddOns => addOns;
+
+    public Instructions.AddOnDefinition? FindAddOn(string name) =>
+        addOns.FirstOrDefault(addOn => string.Equals(addOn.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    public void Add(Instructions.AddOnDefinition addOn)
+    {
+        if (null != Find(addOn.Name))
+        {
+            throw new ArgumentException($"A data type or Add-On Instruction named {addOn.Name} already exists.");
+        }
+        addOns.Add(addOn);
+    }
+
+    internal void Set(IEnumerable<Instructions.AddOnDefinition> all)
+    {
+        var next = all.ToList();
+        addOns.Clear();
+        addOns.AddRange(next);
+    }
 
     public void Add(StructType type)
     {

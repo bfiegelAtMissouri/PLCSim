@@ -15,7 +15,8 @@ using Avalonia.VisualTree;
 // shift, sequencer, and masked move boxes with the analog panel's meter following its knob, the PID and FIFO boxes,
 // the tag editor setting a PID setpoint, several rungs selected, a rung and an instruction being dragged, and the panel
 // a crash report opens, the array loop, FOR, GSV, and string boxes, online edits, a branch's end being dragged, the
-// station with its power off, a data type, a tag of it, a periodic task, and the fault handler. Add steps here to check new UI.
+// station with its power off, a data type, a tag of it, a periodic task, the fault handler, and an Add-On
+// Instruction with structured text. Add steps here to check new UI.
 string folder = args.Length > 0 ? args[0] : "screenshots";
 Directory.CreateDirectory(folder);
 // Crash reports from the harness go beside the pictures, not to the user's log folder.
@@ -367,12 +368,41 @@ tagsView.Select("Tanks[1].Level");
 Pump(300);
 Save("25-user-type-tags.png");
 Choose("MainTask");
-window.GetVisualDescendants().OfType<TextBox>().First(box => "New periodic task name" == box.PlaceholderText).Text = "Fast";
+window.GetVisualDescendants().OfType<TextBox>().First(box => "New task name" == box.PlaceholderText).Text = "Fast";
 Click("Add periodic task");
 Save("26-periodic-task.png");
 Click("Close");
 Choose("Controller Fault Handler");
 Save("27-fault-handler.png");
+
+// An Add-On Instruction with its definition, its logic in structured text, and a rung that uses it.
+Choose("New Add-On Instruction...");
+window.GetVisualDescendants().OfType<TextBox>().First(box => "Add-On Instruction name" == box.PlaceholderText).Text = "Scale";
+window.GetVisualDescendants().OfType<TextBox>().First(box => "What it does" == box.PlaceholderText).Text = "Scales a raw value to engineering units";
+window.GetVisualDescendants().OfType<TextBox>().First(box => box.AcceptsReturn && box.IsEffectivelyVisible).Text =
+    "Input Raw : DINT  // counts\nInput Span : REAL optional = 100\nOutput Percent : REAL\nOutput High : BOOL";
+window.GetVisualDescendants().OfType<ComboBox>().First(box => box.IsEffectivelyVisible && box.ItemsSource is string[] { Length: 2 } items && "Structured text" == items[1]).SelectedIndex = 1;
+Pump(200);
+Save("28-add-on-definition.png");
+Click("OK");
+Choose("Logic");
+var program = window.GetVisualDescendants().OfType<TextBox>().First(box => box.AcceptsReturn && box.IsEffectivelyVisible);
+program.Text = "// Raw is 0 to 10,000 counts.\nPercent := Raw / 10000.0 * Span;\nIF Percent > 90 THEN\n    High := 1;\nELSE\n    High := Raw;\nEND_IF;";
+Click("Accept text");
+Save("29-structured-text-error.png");
+program.Text = program.Text!.Replace("High := Raw", "High := 0");
+Click("Accept text");
+tags.Add(new PLCSim.Core.Data.Tag("LevelScale", ladder.Controller!.UserTypes.Find("Scale")!));
+window.GetVisualDescendants().OfType<TreeViewItem>().Where(item => "MainRoutine (main)" == item.Header as string).ElementAt(1).IsSelected = true;
+Pump(300);
+ladder.SelectedRung = 0;
+Enter("Scale(LevelScale,AnalogIn,Level,TimeLight);");
+Click("Run");
+Pump(500);
+ladderScroll.Offset = new Vector(0, 180);
+Pump(300);
+Save("30-add-on-rung.png");
+Click("Program");
 
 // A crash report: the panel that offers to send it.
 PLCSim.App.CrashLog.Note("screenshot harness: raise a test crash");

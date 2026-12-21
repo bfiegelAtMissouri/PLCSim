@@ -9,14 +9,22 @@ namespace PLCSim.Core.Instructions;
 /// <summary>Checks instructions and their operands before a routine runs, as Studio 5000 verifies a routine.</summary>
 internal static class Verifier
 {
-    public static string? Check(InstructionElement element, Program owner, Controller device)
+    public static string? Check(InstructionElement element, Program owner, Controller device, bool inStructuredText = false)
     {
-        var controller = device.Tags;
+        var controller = device.VisibleTo(owner);
         var program = owner.Tags;
-        var definition = InstructionSet.Find(element.Mnemonic);
+        var definition = device.FindInstruction(element.Mnemonic);
+        if (null != owner.AddOn && AddOnInstruction.Unavailable.Contains(element.Mnemonic))
+        {
+            return $"{element.Mnemonic} cannot be used in an Add-On Instruction.";
+        }
         if (null == definition)
         {
             return $"{element.Mnemonic} is not an instruction PLCSim knows yet.";
+        }
+        if (definition.IsStructuredTextOnly && !inStructuredText)
+        {
+            return $"{element.Mnemonic} is an instruction for structured text, not for ladder.";
         }
         if (definition is Jsr && Jsr.InputCount(element.OperandTexts) < 0)
         {
@@ -47,6 +55,33 @@ internal static class Verifier
                     return $"{element.Mnemonic} operand {i + 1} ({text}): {nameError}";
                 }
                 operands[i] = Operand.Parse("0");
+                continue;
+            }
+            if (OperandKind.TaskName == kinds[i])
+            {
+                if (!device.Tasks.Any(task => string.Equals(task.Name, text.Trim(), StringComparison.OrdinalIgnoreCase)))
+                {
+                    return $"{element.Mnemonic} operand {i + 1} ({text}): there is no task of that name";
+                }
+                operands[i] = Operand.Parse("0");
+                continue;
+            }
+            if (OperandKind.Reference == kinds[i])
+            {
+                string? wrong;
+                try
+                {
+                    operands[i] = Reference(text, program, controller, out var place, out var dimensions, out bool isWholeArray);
+                    wrong = ((AddOnInstruction)definition).CheckReference(i, place, dimensions, isWholeArray);
+                }
+                catch (OperandException exception)
+                {
+                    wrong = exception.Message;
+                }
+                if (null != wrong)
+                {
+                    return $"{element.Mnemonic} operand {i + 1} ({text}): {wrong}";
+                }
                 continue;
             }
             if (OperandKind.OutputTag == kinds[i])
@@ -247,6 +282,10 @@ internal static class Verifier
         {
             return "must be an array tag or an element of one, such as Values or Values[0]";
         }
+        if (OperandKind.BitSource == kind && operand.IsConstant)
+        {
+            return !operand.IsRealConstant && operand.Constant is 0 or 1 ? null : "must be a BOOL, 0, or 1";
+        }
         if (OperandKind.Integer == kind && operand.IsConstant)
         {
             return operand.IsRealConstant ? "must be an integer, not a REAL value" : null;
@@ -271,7 +310,7 @@ internal static class Verifier
         }
         return kind switch
         {
-            OperandKind.Bit => place.IsBoolean ? null : $"must be a BOOL or a bit, not a {place.Type}",
+            OperandKind.Bit or OperandKind.BitSource => place.IsBoolean ? null : $"must be a BOOL or a bit, not a {place.Type}",
             OperandKind.Structure => place.Type is StructType structure
                 && (structure == definition.StructureType || (definition is Res && Res.Resets(structure)))
                 ? null
@@ -300,6 +339,31 @@ internal static class Verifier
             OperandKind.Parameter or OperandKind.ParameterTag => null,
             _ => null,
         };
+    }
+
+    /// <summary>The argument of an InOut parameter: a tag, or a whole array, which is then held as its first
+    /// element.</summary>
+    private static Operand Reference(string text, TagScope program, TagScope controller, out DataRef place, out IReadOnlyList<int> dimensions,
+        out bool isWholeArray)
+    {
+        var operand = Operand.Parse(text);
+        try
+        {
+            place = operand.Resolve(program, controller, out dimensions);
+            isWholeArray = false;
+            return operand;
+        }
+        catch (OperandException)
+        {
+            var first = WholeArray(text, program, controller);
+            if (!first.IsElement || first.Text == operand.Text)
+            {
+                throw;
+            }
+            place = first.Resolve(program, controller, out dimensions);
+            isWholeArray = true;
+            return first;
+        }
     }
 
     /// <summary>SIZE's Source, which may name a whole array (Values); the instruction works from its first element.</summary>

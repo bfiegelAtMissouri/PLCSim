@@ -33,10 +33,10 @@ is not yet simulated or not yet checked.
   ACOS, ATAN), move and logical (MOVE, MVM, BTD, CLR, AND, OR, XOR, NOT, SWPB), math conversion (DEG, RAD, TRUNC,
   TO_BCD, BCD_TO), file (COP, CPS, FLL, FAL, FSC, SIZE, AVE, STD, SRT), bit shift (BSL, BSR), FIFO and LIFO (FFL, FFU,
   LFL, LFU), sequencer (SQI, SQO, SQL), PID with its PID data type, program control (JSR, SBR, RET, JMP, LBL, MCR, TND,
-  UID, UIE, FOR, BRK), system values (GSV, SSV), immediate output (IOT), ASCII strings (CONCAT, DELETE, FIND, INSERT,
-  MID, DTOS, RTOS, STOD, STOR, UPPER, LOWER) with the STRING data type, NOP, and AFI. CPT and CMP take expressions with
-  Logix's operators, functions, and order of operation. Rungs written with the earlier names (EQU, GRT, MOV, SQR, XPY,
-  and the others) are read under the new names, as Studio 5000 converts them.
+  UID, UIE, FOR, BRK, EVENT), system values (GSV, SSV), immediate output (IOT), ASCII strings (CONCAT, DELETE, FIND,
+  INSERT, MID, DTOS, RTOS, STOD, STOR, UPPER, LOWER) with the STRING data type, NOP, and AFI. CPT and CMP take
+  expressions with Logix's operators, functions, and order of operation. Rungs written with the earlier names (EQU, GRT,
+  MOV, SQR, XPY, and the others) are read under the new names, as Studio 5000 converts them.
 - A window laid out as Studio 5000 Logix Designer's: a Controller Organizer (tags, tasks, programs, routines, and the
   I/O configuration) at the left, the open routines and tag lists as tabs in the middle, a Toolbox at the right, the
   controller's status lights and mode at the top, and a status bar with the rung position at the bottom. Clicking
@@ -63,12 +63,18 @@ is not yet simulated or not yet checked.
   Program or Run mode.
 - Ladder logic is stored as Studio 5000's rung text (`[XIC(Start),XIC(Motor)]XIO(Stop)OTE(Motor);`), the same text
   Studio 5000's ASCII rung editor and L5X files use, and a selected rung can be edited as text too.
-- Projects open and save as L5X files (Studio 5000's XML export), including alias tags, user-defined data types, arrays
-  of up to three dimensions, and tasks. A project exported from the lab opens even when it holds things PLCSim cannot
-  run yet (other routine languages, Add-On Instructions, event tasks); what was left out is listed when the file opens.
-- Continuous and periodic tasks, user-defined data types (written as text, one member to a line), and fault routines: a
-  program's fault routine, the Controller Fault Handler, and the Power-Up Handler run as Rockwell documents, and can
-  clear a major fault so the controller goes on.
+- Projects open and save as L5X files (Studio 5000's XML export), including alias tags, user-defined data types, Add-On
+  Instructions, arrays of up to three dimensions, and tasks. A project exported from the lab opens even when it holds
+  things PLCSim cannot run yet (Function Block Diagram and Sequential Function Chart routines, for example); they are
+  listed when the file opens, and saving the project keeps them as they were.
+- Structured text routines (assignments, IF, CASE, FOR, WHILE, REPEAT, and instructions, with TONR, TOFR, RTOR, CTUD,
+  OSRI, and OSFI), which ladder can call and which can call ladder, with verify errors by line.
+- Add-On Instructions: make one from its parameters and local tags, write its logic in ladder or structured text, and
+  use it from the Toolbox. Each use keeps its own local tags, and the Prescan and EnableInFalse routines run as Rockwell
+  documents.
+- Continuous, periodic, and event tasks, user-defined data types (written as text, one member to a line), and fault
+  routines: a program's fault routine, the Controller Fault Handler, and the Power-Up Handler run as Rockwell documents,
+  and can clear a major fault so the controller goes on.
 - The lab station, drawn below the ladder: the frame's panels (a DC relay with jacks, an indicator on a stand, the
   operator panel, the motor, the analog panel, and the controller bay with the controller's status and I/O LEDs) and the
   desk modules (a box of selector switches, pushbuttons, and lights, two LabVolt 3201-00 Push Buttons and Lights

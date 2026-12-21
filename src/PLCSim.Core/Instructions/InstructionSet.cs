@@ -29,7 +29,11 @@ public static class InstructionSet
         new SystemValue(set: false), new SystemValue(set: true), new ImmediateOutput(), new Concat(), new Substring(delete: false),
         new Substring(delete: true), new InsertString(), new FindString(), new ChangeCase(upper: true),
         new ChangeCase(upper: false), new NumberToString(real: false), new NumberToString(real: true),
-        new StringToNumber(real: false), new StringToNumber(real: true),
+        new StringToNumber(real: false), new StringToNumber(real: true), new TriggerEvent(),
+        new FunctionTimer("TONR", "Timer On Delay with Reset", offDelay: false, retentive: false),
+        new FunctionTimer("TOFR", "Timer Off Delay with Reset", offDelay: true, retentive: false),
+        new FunctionTimer("RTOR", "Retentive Timer On with Reset", offDelay: false, retentive: true), new FunctionCounter(),
+        new FunctionOneShot(falling: false), new FunctionOneShot(falling: true),
     }.Concat(RealFunction.All()).ToDictionary(instruction => instruction.Mnemonic, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -43,10 +47,10 @@ public static class InstructionSet
         ["NEQ"] = "NE", ["SQR"] = "SQRT", ["TRN"] = "TRUNC", ["XPY"] = "EXPT",
     };
 
-    /// <summary>The current (version 36 and later) mnemonic for one that was renamed; others are returned in upper
-    /// case.</summary>
+    /// <summary>The current (version 36 and later) mnemonic for one that was renamed; others that PLCSim
+    /// knows are returned in upper case, and a name it does not know (an Add-On Instruction's) as it is.</summary>
     public static string CurrentMnemonic(string mnemonic) =>
-        renamed.TryGetValue(mnemonic, out string? current) ? current : mnemonic.ToUpperInvariant();
+        renamed.TryGetValue(mnemonic, out string? current) ? current : all.ContainsKey(mnemonic) ? mnemonic.ToUpperInvariant() : mnemonic;
 
     public static Instruction? Find(string mnemonic) => all.GetValueOrDefault(CurrentMnemonic(mnemonic));
 

@@ -178,6 +178,8 @@ public sealed class LadderView : Control
     /// <summary>Raised when an operand is clicked: the instruction, the operand's index, and where it is drawn.</summary>
     public event Action<InstructionElement, int, Rect>? OperandClicked;
 
+    private Instruction? Find(string mnemonic) => null == Controller ? InstructionSet.Find(mnemonic) : Controller.FindInstruction(mnemonic);
+
     private bool Online => ControllerMode.Run == Controller?.Mode;
 
     protected override Size MeasureOverride(Size availableSize)
@@ -446,7 +448,7 @@ public sealed class LadderView : Control
     /// Where the outputs that end a rung begin: the index of the first of the instructions (and branches holding only
     /// outputs) after the last condition. Studio 5000 draws those against the right rail.
     /// </summary>
-    private static int OutputStart(IReadOnlyList<RungElement> elements)
+    private int OutputStart(IReadOnlyList<RungElement> elements)
     {
         int start = elements.Count;
         while (start > 0 && IsOutput(elements[start - 1]))
@@ -456,22 +458,22 @@ public sealed class LadderView : Control
         return start;
     }
 
-    private static bool IsOutput(RungElement element) => element switch
+    private bool IsOutput(RungElement element) => element switch
     {
-        InstructionElement instruction => InstructionSet.Find(instruction.Mnemonic)?.IsOutput ?? false,
+        InstructionElement instruction => Find(instruction.Mnemonic)?.IsOutput ?? false,
         BranchElement branch => branch.Legs.All(leg => leg.Count > 0 && leg.All(IsOutput)),
         _ => false,
     };
 
     /// <summary>The size of a rung's top-level series: its conditions, a wire, its outputs, and a wire to the rail.</summary>
-    private static (double Width, double Height) MeasureRung(IReadOnlyList<RungElement> elements)
+    private (double Width, double Height) MeasureRung(IReadOnlyList<RungElement> elements)
     {
         var (w, h) = MeasureSeries(elements);
         return (w + Lead * 2, h);
     }
 
     /// <summary>The size of a series, including its lead-in wire and (for an empty series) room to click.</summary>
-    private static (double Width, double Height) MeasureSeries(IReadOnlyList<RungElement> elements)
+    private (double Width, double Height) MeasureSeries(IReadOnlyList<RungElement> elements)
     {
         double width = Lead;
         double height = CellHeight;
@@ -484,7 +486,7 @@ public sealed class LadderView : Control
         return (0 == elements.Count ? Math.Max(width, EmptyLeg) : width, height);
     }
 
-    private static (double Width, double Height) Measure(RungElement element)
+    private (double Width, double Height) Measure(RungElement element)
     {
         if (element is BranchElement branch)
         {
@@ -719,7 +721,7 @@ public sealed class LadderView : Control
             // A box without status bits: its wire continues from its right side, and when it is true (a condition
             // that passes, or an output whose rung is true) it is marked as Studio 5000 marks a true instruction.
             context.DrawLine(WirePen, new Point(boxRight, mid), new Point(x + width, mid));
-            bool output = InstructionSet.Find(element.Mnemonic)?.IsOutput ?? false;
+            bool output = Find(element.Mnemonic)?.IsOutput ?? false;
             if (Online && (output ? element.LastIn : element.LastOut))
             {
                 DrawTrueBars(context, left, boxRight, mid, BoxLead - 4);
@@ -812,7 +814,7 @@ public sealed class LadderView : Control
         string text = element.OperandTexts[index];
         // Pseudo-operands (a timer's preset and accumulator, a sequencer's length and position) show the structure's
         // live values.
-        var (structureIndex, members) = InstructionSet.Find(element.Mnemonic)?.PseudoOperands ?? (-1, []);
+        var (structureIndex, members) = Find(element.Mnemonic)?.PseudoOperands ?? (-1, []);
         foreach (var (operand, memberName) in members)
         {
             if (operand == index && structureIndex < element.OperandTexts.Count)
@@ -821,8 +823,8 @@ public sealed class LadderView : Control
                 return member?.GetInteger().ToString(CultureInfo.InvariantCulture) ?? text;
             }
         }
-        if (InstructionSet.Find(element.Mnemonic)?.OperandsFor(element.OperandTexts).ElementAtOrDefault(index)
-            is OperandKind.Mode or OperandKind.SystemName or OperandKind.Routine or OperandKind.OutputTag)
+        if (Find(element.Mnemonic)?.OperandsFor(element.OperandTexts).ElementAtOrDefault(index)
+            is OperandKind.Mode or OperandKind.SystemName or OperandKind.Routine or OperandKind.OutputTag or OperandKind.TaskName)
         {
             return text; // a name that is not a tag's
         }
@@ -843,12 +845,12 @@ public sealed class LadderView : Control
 
     private bool BitValue(InstructionElement element, string bit)
     {
-        int structureIndex = Math.Max(0, InstructionSet.Find(element.Mnemonic)?.PseudoOperands.Structure ?? 0);
+        int structureIndex = Math.Max(0, Find(element.Mnemonic)?.PseudoOperands.Structure ?? 0);
         var structure = Resolve(element.OperandTexts.Count > structureIndex ? element.OperandTexts[structureIndex] : "");
         return structure?.Member(bit)?.GetBool() ?? false;
     }
 
-    private static string[] OperandLabels(InstructionElement element)
+    private string[] OperandLabels(InstructionElement element)
     {
         int count = element.OperandTexts.Count;
         if ("JSR" == element.Mnemonic)
@@ -907,7 +909,8 @@ public sealed class LadderView : Control
             "CLR" => ["Dest"],
             "SBR" => [.. Enumerable.Repeat("Input Par", count)],
             "RET" => [.. Enumerable.Repeat("Return Par", count)],
-            _ => [],
+            "EVENT" => ["Task"],
+            var name => Find(name) is AddOnInstruction addOn ? [.. addOn.Labels] : [],
         };
         return Enumerable.Range(0, count).Select(i => i < labels.Length ? labels[i] : $"Operand {i + 1}").ToArray();
     }

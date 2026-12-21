@@ -76,6 +76,9 @@ public sealed class MainView : UserControl
     private readonly SelectableTextBlock overlayText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TaskPanel taskPanel = new();
     private readonly DataTypePanel dataTypePanel = new();
+    private readonly AddOnPanel addOnPanel = new();
+    private readonly StructuredTextView textView = new();
+    private readonly StackPanel rungEditor = new() { Spacing = 4 };
     private Core.Program currentProgram = null!;
     private Routine currentRoutine = null!;
     private Controller controller = ExampleProject.Create();
@@ -179,6 +182,10 @@ public sealed class MainView : UserControl
         organizer.FaultRoutineToggled += ToggleFaultRoutine;
         taskPanel.ProjectChanged += ProjectChanged;
         dataTypePanel.ProjectChanged += ProjectChanged;
+        addOnPanel.ProjectChanged += ProjectChanged;
+        organizer.AddOnChosen += definition => addOnPanel.Show(controller, definition);
+        textView.CheckProgramMode = CheckProgramMode;
+        textView.Accepted += () => messageText.Text = "";
 
         // Rung text editor.
         var accept = new Button { Content = "Accept rung text" };
@@ -209,12 +216,12 @@ public sealed class MainView : UserControl
         copyButton.Click += async (_, _) => await CopyAsync(cut: false);
         pasteButton.Click += async (_, _) => await PasteAsync();
         var editor = new StackPanel { Spacing = 4, Margin = new Thickness(6) };
-        editor.Children.AddRange([
+        rungEditor.Children.AddRange([
             new TextBlock { Text = "Selected rung as text (Studio 5000's ASCII rung text)", FontWeight = FontWeight.SemiBold },
             rungTextBox, commentBox,
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { accept, insert, delete, new Separator { Width = 12 }, undoButton, redoButton, new Separator { Width = 12 }, cutButton, copyButton, pasteButton } },
-            messageText,
         ]);
+        editor.Children.AddRange([rungEditor, messageText]);
 
         ladder.SelectionChanged += (_, _) => ShowSelectedRung();
         ladder.OperandClicked += (element, index, area) =>
@@ -320,7 +327,7 @@ public sealed class MainView : UserControl
                 },
             },
         };
-        Content = new Panel { Children = { root, overlay, taskPanel, dataTypePanel } };
+        Content = new Panel { Children = { root, overlay, taskPanel, dataTypePanel, addOnPanel } };
 
         CrashLog.ProjectL5x = () => L5xFile.Save(controller, station);
         // A crash report shows in a panel that offers to send it; a crash that ended the last run shows once the
@@ -368,7 +375,7 @@ public sealed class MainView : UserControl
     /// <summary>Begins online edits of the open routine: the controller goes on running it while a copy is edited.</summary>
     private void StartOnlineEdits()
     {
-        if (activeDocument?.Routine is null || onlineEdits.ContainsKey(currentRoutine))
+        if (activeDocument?.Routine is not { Language: RoutineLanguage.Ladder } || null != currentProgram.AddOn || onlineEdits.ContainsKey(currentRoutine))
         {
             return;
         }
@@ -420,10 +427,10 @@ public sealed class MainView : UserControl
         AfterEdit();
     }
 
-    /// <summary>Adds an empty ladder routine to the program of the open tab, or the first program, and opens it.</summary>
-    private void AddRoutine(string name)
+    /// <summary>Adds an empty routine to the program of the open tab, or the first program, and opens it.</summary>
+    private void AddRoutine(string name, RoutineLanguage language)
     {
-        var program = activeDocument?.Program ?? controller.Programs[0];
+        var program = activeDocument?.Program is { AddOn: null } open ? open : controller.Programs[0];
         CrashLog.Note($"add routine {name} to {program.Name}");
         string? problem = !Core.Data.Tag.IsValidName(name) ? $"\"{name}\" is not a valid routine name: use letters, numbers, and underscores, up to 40."
             : program.Routines.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)) ? $"{program.Name} already has a routine named {name}."
@@ -434,7 +441,11 @@ public sealed class MainView : UserControl
             messageText.Text = problem;
             return;
         }
-        var routine = new Routine(name) { Rungs = { new Rung([]) } };
+        var routine = new Routine(name, language);
+        if (RoutineLanguage.Ladder == language)
+        {
+            routine.Rungs.Add(new Rung([]));
+        }
         program.Routines.Add(routine);
         organizer.Show(controller);
         OpenDocument(new Document(program, routine));
@@ -447,6 +458,12 @@ public sealed class MainView : UserControl
     {
         if (activeDocument is not { Routine: { } routine, Program: { } program } document || !CheckProgramMode())
         {
+            return;
+        }
+        if (null != program.AddOn)
+        {
+            messageText.Foreground = Brushes.Firebrick;
+            messageText.Text = $"{routine.Name} belongs to the Add-On Instruction {program.Name}; its definition says whether it is used.";
             return;
         }
         if (ReferenceEquals(program.MainRoutine, routine))
@@ -490,6 +507,7 @@ public sealed class MainView : UserControl
         stationView.Station = station;
         stationView.Controller = controller;
         organizer.Show(controller);
+        toolbox.ShowAddOns(controller.UserTypes.AddOns);
         documents.Clear();
         activeDocument = null;
         var first = controller.Programs[0];
@@ -509,14 +527,23 @@ public sealed class MainView : UserControl
         activeDocument = existing;
         if (existing.Routine is { } routine)
         {
-            ShowRoutine(existing.Program!, routine);
-            documentHost.Content = ladderPanel;
+            if (RoutineLanguage.StructuredText == routine.Language)
+            {
+                textView.Show(controller, existing.Program!, routine);
+                documentHost.Content = textView;
+            }
+            else
+            {
+                ShowRoutine(existing.Program!, routine);
+                documentHost.Content = ladderPanel;
+            }
         }
         else
         {
             tagsView.Show(controller, existing.Program, DocumentTitle(existing));
             documentHost.Content = tagsView;
         }
+        rungEditor.IsVisible = RoutineLanguage.StructuredText != existing.Routine?.Language;
         RefreshTabs();
     }
 
@@ -613,6 +640,28 @@ public sealed class MainView : UserControl
     private void ProjectChanged()
     {
         organizer.Show(controller);
+        toolbox.ShowAddOns(controller.UserTypes.AddOns);
+        // A changed Add-On Instruction is a new definition with the same routines.
+        for (int i = documents.Count - 1; i >= 0; --i)
+        {
+            if (documents[i] is { Program.AddOn: not null, Routine: { } open } old)
+            {
+                var body = controller.UserTypes.AddOns.Select(addOn => addOn.Body).FirstOrDefault(b => b.Routines.Contains(open));
+                if (null == body)
+                {
+                    CloseDocument(old);
+                }
+                else if (!ReferenceEquals(body, old.Program))
+                {
+                    documents[i] = new Document(body, open);
+                    if (ReferenceEquals(activeDocument, old))
+                    {
+                        activeDocument = documents[i];
+                        (currentProgram, ladder.Program, operandEditor.Program) = (body, body, body);
+                    }
+                }
+            }
+        }
         // Tags of a changed data type are new tags.
         if (activeDocument is { IsTags: true } tags)
         {
@@ -648,7 +697,7 @@ public sealed class MainView : UserControl
 
     private void ToggleFaultRoutine()
     {
-        if (activeDocument is not { Routine: { } routine, Program: { } program } || !CheckProgramMode())
+        if (activeDocument is not { Routine: { } routine, Program: { AddOn: null } program } || !CheckProgramMode())
         {
             return;
         }
@@ -833,7 +882,7 @@ public sealed class MainView : UserControl
             : selected == rungs ? $"Rung (End) of {rungs}"
             : selected >= 0 ? $"Rung {selected} of {rungs}" : $"{rungs} rung{(1 == rungs ? "" : "s")}";
         bool pending = onlineEdits.ContainsKey(currentRoutine);
-        editOnline.IsVisible = ControllerMode.Run == controller.Mode && !pending && activeDocument?.Routine is not null;
+        editOnline.IsVisible = ControllerMode.Run == controller.Mode && !pending && activeDocument is { Routine.Language: RoutineLanguage.Ladder, Program.AddOn: null };
         finalizeEdits.IsVisible = pending;
         cancelEdits.IsVisible = pending;
         editsText.Text = onlineEdits.Count > 0 ? "Edits Pending" : "No Edits";
@@ -982,10 +1031,10 @@ public sealed class MainView : UserControl
         {
             return;
         }
-        if (activeDocument?.Routine is null)
+        if (activeDocument?.Routine is not { Language: RoutineLanguage.Ladder })
         {
             messageText.Foreground = Brushes.Firebrick;
-            messageText.Text = "Open a routine to add to it.";
+            messageText.Text = "Open a ladder routine to add to it.";
             return;
         }
         if ("Rung" == item)
@@ -1020,7 +1069,9 @@ public sealed class MainView : UserControl
         else
         {
             BeginEdit();
-            var element = LadderEdit.NewInstruction(item);
+            var element = controller.UserTypes.FindAddOn(item) is { } addOn
+                ? new InstructionElement(addOn.Name, addOn.Instruction.Operands.Select(_ => "?"))
+                : LadderEdit.NewInstruction(item);
             next = LadderEdit.Insert(at, element);
         }
         ladder.EditCursor = next;
@@ -1080,7 +1131,7 @@ public sealed class MainView : UserControl
         }
         LadderEdit.SetOperand(element, index, text);
         // A pseudo-operand entered in the rung (a timer's preset, a sequencer's position) goes into its structure.
-        var definition = InstructionSet.Find(element.Mnemonic);
+        var definition = controller.FindInstruction(element.Mnemonic);
         if (null != definition && definition.PseudoOperands.Members.Any(m => m.Operand == index)
             && ladder.EditCursor?.Rung is { } rung && 0 == controller.VerifyRung(Program, rung, Routine).Count)
         {
@@ -1399,8 +1450,8 @@ public sealed class MainView : UserControl
             if (warnings.Count > 0)
             {
                 ShowOverlay($"Opened {files[0].Name}",
-                    "PLCSim does not support everything in this project yet. It opened with these left out:\n\n"
-                    + string.Join("\n", warnings.Select(w => "- " + w)));
+                    "PLCSim does not support everything in this project yet:\n\n" + string.Join("\n", warnings.Select(w => "- " + w))
+                    + "\n\nSave L5X keeps these parts of the file as they are.");
             }
         }
         catch (Exception exception) when (exception is FormatException or System.Xml.XmlException or OperandException or ArgumentException)

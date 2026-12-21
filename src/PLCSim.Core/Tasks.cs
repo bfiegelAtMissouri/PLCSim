@@ -12,7 +12,8 @@ public enum TaskKind
     /// <summary>Runs once each period.</summary>
     Periodic,
 
-    /// <summary>Runs when an event happens. PLCSim keeps such a task but does not run it.</summary>
+    /// <summary>Runs when an event triggers it. In PLCSim an EVENT instruction or a timeout does; the triggers of I/O
+    /// modules, consumed tags, and motion do not happen (GAPS.md).</summary>
     Event,
 }
 
@@ -31,7 +32,8 @@ public sealed class ControllerTask(string name, TaskKind kind)
 
     public TaskKind Kind { get; } = kind;
 
-    /// <summary>A periodic task's period, in microseconds.</summary>
+    /// <summary>A periodic task's period, or the time after which an event task with a timeout runs, in
+    /// microseconds.</summary>
     public long PeriodMicroseconds { get; set; } = 10_000;
 
     public int Priority { get; set; } = 10;
@@ -42,6 +44,27 @@ public sealed class ControllerTask(string name, TaskKind kind)
 
     /// <summary>Set to keep the task from running (the Task object's InhibitTask).</summary>
     public bool Inhibited { get; set; }
+
+    /// <summary>What triggers an event task, as an L5X file names it.</summary>
+    public string Trigger { get; set; } = InstructionTrigger;
+
+    /// <summary>The trigger of an event task that only EVENT instructions run.</summary>
+    public const string InstructionTrigger = "EVENT Instruction Only";
+
+    /// <summary>Whether an event task also runs when nothing has triggered it for its period (the Task object's
+    /// EnableTimeOut).</summary>
+    public bool HasTimeout { get; set; }
+
+    /// <summary>The Task object's Status: bit 0 for an EVENT instruction, bit 1 for a timeout, and bit 2 for an overlap. The
+    /// program clears it.</summary>
+    public int Status { get; internal set; }
+
+    /// <summary>How many times the task was triggered while it was running or waiting to.</summary>
+    public int OverlapCount { get; internal set; }
+
+    internal bool IsRunning { get; set; }
+
+    internal bool IsTriggered { get; set; }
 
     /// <summary>The time the last run took, in microseconds, as the Monitor tab of the task's properties shows it.</summary>
     public long LastScanMicroseconds { get; internal set; }

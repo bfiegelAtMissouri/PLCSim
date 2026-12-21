@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Xml.Linq;
 using PLCSim.Core.Data;
+using PLCSim.Core.Instructions;
 using PLCSim.Core.Ladder;
 
 namespace PLCSim.Core.L5X;
@@ -18,9 +19,9 @@ public static class L5xFile
     public static Controller Load(string xml) => Load(xml, out _);
 
     /// <summary>
-    /// Reads an L5X project. What PLCSim does not support yet (a data type, a routine in another language, a task that
-    /// is not continuous) is left out, and each thing left out is listed in <paramref name="warnings"/>, so a lab
-    /// project still opens with the parts PLCSim can run.
+    /// Reads an L5X project. What PLCSim does not support yet (a data type, a routine in another language) is listed in
+    /// <paramref name="warnings"/>, so a lab project still opens with the parts PLCSim can run. It stays in the controller's
+    /// copy of the file, and saving the project writes it back.
     /// </summary>
     public static Controller Load(string xml, out List<string> warnings)
     {
@@ -35,15 +36,20 @@ public static class L5xFile
             notes.Add($"The project is for a {(0 == processor.Length ? "controller of no stated type" : processor)}; PLCSim simulates it as a {ControllerModel.L16ER.Catalog}.");
             model = ControllerModel.L16ER;
         }
-        var controller = new Controller(model) { Name = (string?)controllerElement.Attribute("Name") ?? "Controller" };
-        ReadDataTypes(controllerElement.Element("DataTypes"), controller.UserTypes, notes);
-        foreach (var definition in controllerElement.Element("AddOnInstructionDefinitions")?.Elements() ?? [])
+        var file = new SourceFile(content);
+        var controller = new Controller(model) { Source = file, Name = (string?)controllerElement.Attribute("Name") ?? "Controller" };
+        ReadDataTypes(controllerElement.Element("DataTypes"), controller.UserTypes, file, notes);
+        ReadAddOns(controllerElement.Element("AddOnInstructionDefinitions"), controller.UserTypes, file, notes);
+        var modules = controllerElement.Element("Modules")?.Elements("Module").Select(module => (string?)module.Attribute("Name") ?? "")
+            .Where(name => "Local" != name).ToList() ?? [];
+        if (modules.Count > 0)
         {
-            notes.Add($"The Add-On Instruction {(string?)definition.Attribute("Name")} is not supported yet; rungs that use it do not verify.");
+            notes.Add($"The I/O configuration ({string.Join(", ", modules)}) is kept, but PLCSim runs the lab station's modules with its own settings; rungs "
+                + "that use tags of other modules do not verify.");
         }
         controller.FaultHandlerName = NameOf(controllerElement, "MajorFaultProgram");
         controller.PowerUpHandlerName = NameOf(controllerElement, "PowerLossProgram");
-        ReadTags(controllerElement.Element("Tags"), controller.Tags, controller.UserTypes, "controller", notes);
+        ReadTags(controllerElement.Element("Tags"), controller.Tags, controller.UserTypes, "controller", file, notes);
         foreach (var programElement in controllerElement.Element("Programs")?.Elements("Program") ?? [])
         {
             var program = new Program((string?)programElement.Attribute("Name") ?? "MainProgram")
@@ -52,39 +58,126 @@ public static class L5xFile
                 FaultRoutineName = NameOf(programElement, "FaultRoutineName"),
                 Disabled = "true" == (string?)programElement.Attribute("Disabled"),
             };
-            ReadTags(programElement.Element("Tags"), program.Tags, controller.UserTypes, $"program {program.Name}", notes);
+            ReadTags(programElement.Element("Tags"), program.Tags, controller.UserTypes, $"program {program.Name}", file, notes);
             foreach (var routineElement in programElement.Element("Routines")?.Elements("Routine") ?? [])
             {
-                string routineName = (string?)routineElement.Attribute("Name") ?? "Routine";
-                string type = (string?)routineElement.Attribute("Type") ?? "";
-                if ("RLL" != type)
+                if (ReadRoutine(routineElement, program.Name, file, notes) is { } routine)
                 {
-                    notes.Add($"{program.Name}/{routineName} is a {LanguageName(type)} routine; only ladder routines are supported yet, so it is left out.");
-                    continue;
+                    program.Routines.Add(routine);
                 }
-                var routine = new Routine(routineName);
-                int number = 0;
-                foreach (var rungElement in routineElement.Element("RLLContent")?.Elements("Rung") ?? [])
-                {
-                    string text = ((string?)rungElement.Element("Text") ?? "").Trim();
-                    string comment = ((string?)rungElement.Element("Comment") ?? "").Trim();
-                    try
-                    {
-                        routine.Rungs.Add(Rung.Parse(text, comment));
-                    }
-                    catch (FormatException exception)
-                    {
-                        notes.Add($"{program.Name}/{routineName} rung {number}: {exception.Message} The rung is left out.");
-                    }
-                    ++number;
-                }
-                program.Routines.Add(routine);
             }
             controller.Programs.Add(program);
         }
         ReadTasks(controllerElement.Element("Tasks"), controller, notes);
         warnings = notes;
         return controller;
+    }
+
+    /// <summary>Reads a ladder or structured text routine, or returns null for one in another language.</summary>
+    private static Routine? ReadRoutine(XElement element, string owner, SourceFile file, List<string> notes)
+    {
+        string name = (string?)element.Attribute("Name") ?? "Routine";
+        string type = (string?)element.Attribute("Type") ?? "";
+        if ("ST" == type)
+        {
+            return new Routine(name, RoutineLanguage.StructuredText)
+            {
+                Text = string.Join("\n", element.Element("STContent")?.Elements("Line").Select(line => line.Value.TrimEnd('\r', '\n')) ?? []),
+            };
+        }
+        if ("RLL" != type)
+        {
+            file.LeftOut.Add(element);
+            notes.Add($"{owner}/{name} is a {LanguageName(type)} routine, which PLCSim does not run yet.");
+            return null;
+        }
+        var routine = new Routine(name);
+        foreach (var rung in element.Element("RLLContent")?.Elements("Rung") ?? [])
+        {
+            string text = ((string?)rung.Element("Text") ?? "").Trim();
+            string comment = ((string?)rung.Element("Comment") ?? "").Trim();
+            try
+            {
+                routine.Rungs.Add(Rung.Parse(text, comment));
+            }
+            catch (FormatException exception)
+            {
+                notes.Add($"{owner}/{name} rung {routine.Rungs.Count} cannot be read: {exception.Message}");
+                routine.Rungs.Add(Rung.Unreadable(text, comment, exception.Message));
+            }
+        }
+        return routine;
+    }
+
+    /// <summary>Reads the Add-On Instructions. One may use another that stands after it in the file.</summary>
+    private static void ReadAddOns(XElement? definitions, UserTypes into, SourceFile file, List<string> notes)
+    {
+        var waiting = definitions?.Elements().ToList() ?? [];
+        while (waiting.Count > 0)
+        {
+            var problems = new Dictionary<XElement, string>();
+            foreach (var element in waiting)
+            {
+                try
+                {
+                    into.Add(ReadAddOn(element, into, file));
+                }
+                catch (Exception exception) when (exception is FormatException or ArgumentException or OverflowException)
+                {
+                    problems[element] = exception.Message;
+                }
+            }
+            if (problems.Count == waiting.Count)
+            {
+                foreach (var (element, problem) in problems)
+                {
+                    file.LeftOut.Add(element);
+                    notes.Add($"The Add-On Instruction {(string?)element.Attribute("Name")} cannot be used ({problem}); rungs that use it do not verify.");
+                }
+                return;
+            }
+            waiting = [.. problems.Keys];
+        }
+    }
+
+    private static AddOnDefinition ReadAddOn(XElement element, UserTypes known, SourceFile file)
+    {
+        if ("AddOnInstructionDefinition" != element.Name.LocalName)
+        {
+            throw new FormatException("its source is protected");
+        }
+        var members = new List<AddOnMember>();
+        foreach (var member in (element.Element("Parameters")?.Elements() ?? []).Concat(element.Element("LocalTags")?.Elements() ?? []))
+        {
+            string name = (string?)member.Attribute("Name") ?? "";
+            string typeName = (string?)member.Attribute("DataType") ?? "";
+            var dimensions = ((string?)member.Attribute("Dimensions") ?? "").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
+            if (dimensions.Length > 1)
+            {
+                throw new FormatException($"{name} is an array of several dimensions, which PLCSim does not support in an Add-On Instruction");
+            }
+            members.Add(new AddOnMember(name,
+                Enum.TryParse<AddOnUsage>((string?)member.Attribute("Usage"), ignoreCase: true, out var usage) ? usage : AddOnUsage.Local,
+                known.Find(typeName) ?? throw new FormatException($"{name} is a {typeName}, a data type PLCSim does not support"),
+                dimensions.Length > 0 ? int.Parse(dimensions[0], CultureInfo.InvariantCulture) : 0,
+                "true" == (string?)member.Attribute("Required"),
+                ((string?)member.Element("Description") ?? "").Trim(),
+                (member.Elements("DefaultData").FirstOrDefault(d => "L5K" == (string?)d.Attribute("Format"))?.Value ?? "").Trim(),
+                (string?)member.Attribute("AliasFor") ?? ""));
+        }
+        var definition = new AddOnDefinition((string?)element.Attribute("Name") ?? "", members, ((string?)element.Element("Description") ?? "").Trim())
+        {
+            RunsPrescan = "true" == (string?)element.Attribute("ExecutePrescan"),
+            RunsEnableInFalse = "true" == (string?)element.Attribute("ExecuteEnableInFalse"),
+        };
+        foreach (var routineElement in element.Element("Routines")?.Elements("Routine") ?? [])
+        {
+            string type = (string?)routineElement.Attribute("Type") ?? "";
+            definition.Body.Routines.Add(type is "RLL" or "ST"
+                ? ReadRoutine(routineElement, definition.Name, file, [])!
+                : throw new FormatException($"its {(string?)routineElement.Attribute("Name")} routine is a {LanguageName(type)}, which PLCSim does not run yet"));
+        }
+        return definition;
     }
 
     private static string LanguageName(string type) => type switch
@@ -101,7 +194,7 @@ public static class L5xFile
 
     /// <summary>Reads the user-defined types. A type may use one that stands after it in the file, so types are read
     /// again until no more can be.</summary>
-    private static void ReadDataTypes(XElement? types, UserTypes into, List<string> notes)
+    private static void ReadDataTypes(XElement? types, UserTypes into, SourceFile file, List<string> notes)
     {
         var waiting = types?.Elements("DataType").ToList() ?? [];
         while (waiting.Count > 0)
@@ -120,7 +213,8 @@ public static class L5xFile
             }
             if (problems.Count == waiting.Count)
             {
-                notes.AddRange(problems.Select(p => $"The data type {(string?)p.Key.Attribute("Name")} could not be read ({p.Value}); it is left out."));
+                file.LeftOut.UnionWith(problems.Keys);
+                notes.AddRange(problems.Select(p => $"The data type {(string?)p.Key.Attribute("Name")} cannot be used ({p.Value})."));
                 return;
             }
             waiting = [.. problems.Keys];
@@ -149,8 +243,7 @@ public static class L5xFile
     }
 
     /// <summary>
-    /// Reads the tasks, and puts the programs in the order they run. An event task is kept, but its programs do not run,
-    /// and neither do programs no task schedules.
+    /// Reads the tasks, and puts the programs in the order they run. Programs no task schedules do not run.
     /// </summary>
     private static void ReadTasks(XElement? tasks, Controller controller, List<string> notes)
     {
@@ -179,7 +272,12 @@ public static class L5xFile
                 .Select(e => (string?)e.Attribute("Name") ?? "").ToList() ?? [];
             if (TaskKind.Event == kind)
             {
-                notes.Add($"Task {name} is an event task, which PLCSim does not run yet, so its programs ({string.Join(", ", scheduled)}) do not run.");
+                task.Trigger = (string?)element.Element("EventInfo")?.Attribute("EventTrigger") ?? task.Trigger;
+                task.HasTimeout = "true" == (string?)element.Element("EventInfo")?.Attribute("EnableTimeout");
+                if (ControllerTask.InstructionTrigger != task.Trigger)
+                {
+                    notes.Add($"Task {name} is triggered by {task.Trigger}, which does not happen in PLCSim; only an EVENT instruction{(task.HasTimeout ? " or its timeout" : "")} runs it.");
+                }
             }
             foreach (string programName in scheduled)
             {
@@ -207,7 +305,7 @@ public static class L5xFile
             ? (long)Math.Round(value * 1000)
             : otherwise;
 
-    private static void ReadTags(XElement? tags, TagScope scope, UserTypes types, string where, List<string> notes)
+    private static void ReadTags(XElement? tags, TagScope scope, UserTypes types, string where, SourceFile file, List<string> notes)
     {
         foreach (var element in tags?.Elements("Tag") ?? [])
         {
@@ -222,14 +320,16 @@ public static class L5xFile
                 }
                 if ("Base" != tagType)
                 {
-                    notes.Add($"Tag {name} ({where}) is a {tagType.ToLowerInvariant()} tag, which is not supported yet; it is left out.");
+                    file.LeftOut.Add(element);
+                    notes.Add($"Tag {name} ({where}) is a {tagType.ToLowerInvariant()} tag, which PLCSim does not support yet.");
                     continue;
                 }
                 string typeName = (string?)element.Attribute("DataType") ?? "";
                 var type = types.Find(typeName);
                 if (null == type)
                 {
-                    notes.Add($"Tag {name} ({where}) is a {typeName}, a data type not supported yet; it is left out.");
+                    file.LeftOut.Add(element);
+                    notes.Add($"Tag {name} ({where}) is a {typeName}, a data type PLCSim does not support.");
                     continue;
                 }
                 var dimensions = ((string?)element.Attribute("Dimensions") ?? "").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)
@@ -241,107 +341,21 @@ public static class L5xFile
                 {
                     tag.Ref.SetText(StringText.Unquote(text.Value.Trim()));
                 }
+                else if (DecoratedData.IsNeededFor(type))
+                {
+                    DecoratedData.Read(tag, data.FirstOrDefault(d => "Decorated" == (string?)d.Attribute("Format")));
+                }
                 else if (data.FirstOrDefault(d => "L5K" == (string?)d.Attribute("Format")) is { } l5k)
                 {
-                    ReadL5k(tag, l5k.Value);
+                    L5kText.Read(tag, l5k.Value);
                 }
             }
             catch (Exception exception) when (exception is ArgumentException or FormatException)
             {
-                notes.Add($"Tag {name} ({where}) could not be read ({exception.Message}); it is left out.");
+                file.LeftOut.Add(element);
+                notes.Add($"Tag {name} ({where}) cannot be used ({exception.Message}).");
             }
         }
-    }
-
-    /// <summary>
-    /// Reads a value in L5K form: a number for an atomic tag, and [a,b,c] for a structure or an array, one inside another
-    /// as the type is. The brackets are not needed to read it, since the type gives the order of the values.
-    /// </summary>
-    private static void ReadL5k(Tag tag, string text)
-    {
-        var values = System.Text.RegularExpressions.Regex.Matches(text, @"'(?:\$.|[^'$])*'|[^\[\],\s']+", System.Text.RegularExpressions.RegexOptions.Singleline);
-        int next = 0;
-        void Read(DataRef place)
-        {
-            if (next >= values.Count)
-            {
-                return;
-            }
-            string value = values[next++].Value;
-            if (value.StartsWith('\'') || !Operand.TryParseNumber(value, out double number, out _))
-            {
-                return;
-            }
-            if (place.IsReal)
-            {
-                place.SetReal((float)number);
-            }
-            else
-            {
-                place.SetInteger((long)number);
-            }
-        }
-        void ReadAll(DataRef place)
-        {
-            if (place.IsBit || place.Type is not StructType structure)
-            {
-                Read(place);
-                return;
-            }
-            foreach (var member in structure.Members.Where(member => member.Bit < 0))
-            {
-                if (structure.StringSize > 0 && member.Length > 0)
-                {
-                    // The characters of a string type: 'Hello$00$00', of which .LEN count.
-                    if (next < values.Count)
-                    {
-                        string characters = StringText.Unquote(values[next++].Value);
-                        int length = (int)Math.Clamp(place.Member("LEN")!.Value.GetInteger(), 0, characters.Length);
-                        place.SetText(characters[..length]);
-                    }
-                }
-                else if (member.Length > 0)
-                {
-                    for (int i = 0; i < member.Length; ++i)
-                    {
-                        ReadAll(DataRef.ElementOf(place.Buffer, place.Offset + member.Offset, member.Type, member.Length, i));
-                    }
-                }
-                else
-                {
-                    ReadAll(place.Member(member));
-                }
-            }
-        }
-        for (int i = 0; i < tag.Count; ++i)
-        {
-            ReadAll(tag.Element(i));
-        }
-    }
-
-    private static string WriteL5k(Tag tag) => tag.IsArray
-        ? $"[{string.Join(',', Enumerable.Range(0, tag.Count).Select(i => WriteL5k(tag.Element(i), true)))}]"
-        : WriteL5k(tag.Ref, false);
-
-    private static string WriteL5k(DataRef place, bool isElement)
-    {
-        if (place.IsBit && isElement)
-        {
-            return place.GetBool() ? "2#1" : "2#0"; // an element of a BOOL array
-        }
-        if (place.IsBoolean || place.Type is not StructType structure)
-        {
-            return place.IsReal ? place.GetReal().ToString("R", CultureInfo.InvariantCulture) : place.GetInteger().ToString(CultureInfo.InvariantCulture);
-        }
-        if (structure.StringSize > 0)
-        {
-            string text = place.GetText() ?? "";
-            return $"[{text.Length},{StringText.Quote(text.PadRight(structure.StringSize, '\0'))}]";
-        }
-        return "[" + string.Join(',', structure.Members.Where(member => member.Bit < 0).Select(member => 0 == member.Length
-            ? WriteL5k(place.Member(member), false)
-            : "[" + string.Join(',', Enumerable.Range(0, member.Length).Select(i =>
-                WriteL5k(DataRef.ElementOf(place.Buffer, place.Offset + member.Offset, member.Type, member.Length, i), true))) + "]")) + "]";
     }
 
     private static XElement WriteDataType(StructType type) => new("DataType",
@@ -360,14 +374,55 @@ public static class L5xFile
             new XAttribute("ExternalAccess", "Read/Write"),
             0 == member.Description.Length ? null : new XElement("Description", new XCData(member.Description))))));
 
+    private static XElement WriteAddOn(AddOnDefinition definition)
+    {
+        XElement Member(AddOnMember member) => new(AddOnUsage.Local == member.Usage ? "LocalTag" : "Parameter",
+            new XAttribute("Name", member.Name),
+            AddOnUsage.Local == member.Usage ? null : new XAttribute("TagType", member.AliasFor.Length > 0 ? "Alias" : "Base"),
+            new XAttribute("DataType", member.Type.Name),
+            0 == member.Length ? null : new XAttribute("Dimensions", member.Length),
+            AddOnUsage.Local == member.Usage ? null : new XAttribute("Usage", member.Usage),
+            0 == member.AliasFor.Length ? null : new XAttribute("AliasFor", member.AliasFor),
+            member.Type is StructType ? null : new XAttribute("Radix", ReferenceEquals(member.Type, AtomicType.Real) ? "Float" : "Decimal"),
+            AddOnUsage.Local == member.Usage ? null : new XAttribute("Required", member.IsArgument ? "true" : "false"),
+            AddOnUsage.Local == member.Usage ? null : new XAttribute("Visible", member.IsArgument ? "true" : "false"),
+            AddOnUsage.InOut == member.Usage ? null : new XAttribute("ExternalAccess", member.Usage switch
+            {
+                AddOnUsage.Local => "None",
+                AddOnUsage.Output => "Read Only",
+                _ => "Read/Write",
+            }),
+            0 == member.Description.Length ? null : new XElement("Description", new XCData(member.Description)),
+            AddOnUsage.InOut == member.Usage || 0 == member.Default.Length ? null
+                : new XElement("DefaultData", new XAttribute("Format", "L5K"), new XCData(member.Default)));
+        var enables = new[] { "EnableIn", "EnableOut" }.Select(name =>
+        {
+            var element = Member(new AddOnMember(name, "EnableIn" == name ? AddOnUsage.Input : AddOnUsage.Output, AtomicType.Bool, Required: false));
+            element.SetAttributeValue("ExternalAccess", "Read Only");
+            return element;
+        });
+        return new XElement("AddOnInstructionDefinition",
+            new XAttribute("Name", definition.Name),
+            new XAttribute("Revision", "1.0"),
+            new XAttribute("ExecutePrescan", definition.RunsPrescan ? "true" : "false"),
+            new XAttribute("ExecutePostscan", "false"),
+            new XAttribute("ExecuteEnableInFalse", definition.RunsEnableInFalse ? "true" : "false"),
+            0 == definition.Description.Length ? null : new XElement("Description", new XCData(definition.Description)),
+            new XElement("Parameters", enables, definition.Members.Where(m => AddOnUsage.Local != m.Usage).Select(Member)),
+            new XElement("LocalTags", definition.Members.Where(m => AddOnUsage.Local == m.Usage).Select(Member)),
+            new XElement("Routines", definition.Body.Routines.Select(WriteRoutine)));
+    }
+
     private static XElement WriteTask(Controller controller, ControllerTask task) => new("Task",
         new XAttribute("Name", task.Name),
         new XAttribute("Type", task.Kind.ToString().ToUpperInvariant()),
-        TaskKind.Periodic == task.Kind ? new XAttribute("Rate", task.PeriodMicroseconds / 1000.0) : null,
+        TaskKind.Continuous != task.Kind ? new XAttribute("Rate", task.PeriodMicroseconds / 1000.0) : null,
         new XAttribute("Priority", task.Priority),
         new XAttribute("Watchdog", task.WatchdogMicroseconds / 1000.0),
         new XAttribute("DisableUpdateOutputs", "false"),
         new XAttribute("InhibitTask", task.Inhibited ? "true" : "false"),
+        TaskKind.Event != task.Kind ? null : new XElement("EventInfo", new XAttribute("EventTrigger", task.Trigger),
+            new XAttribute("EnableTimeout", task.HasTimeout ? "true" : "false")),
         new XElement("ScheduledPrograms", controller.Programs.Where(program => ReferenceEquals(task, controller.TaskOf(program)))
             .Select(program => new XElement("ScheduledProgram", new XAttribute("Name", program.Name)))));
 
@@ -395,6 +450,8 @@ public static class L5xFile
             null == controller.FaultHandlerName ? null : new XAttribute("MajorFaultProgram", controller.FaultHandlerName),
             null == controller.PowerUpHandlerName ? null : new XAttribute("PowerLossProgram", controller.PowerUpHandlerName),
             0 == controller.UserTypes.All.Count ? null : new XElement("DataTypes", controller.UserTypes.All.Select(WriteDataType)),
+            0 == controller.UserTypes.AddOns.Count ? null
+                : new XElement("AddOnInstructionDefinitions", controller.UserTypes.AddOns.Select(WriteAddOn)),
             new XElement("Tags", WriteTags(controller.Tags)),
             new XElement("Programs", controller.Programs.Select(WriteProgram)),
             new XElement("Tasks", controller.Tasks.Select(task => WriteTask(controller, task))));
@@ -406,6 +463,7 @@ public static class L5xFile
             new XAttribute("ContainsContext", "false"),
             station?.PatchLeads.Select(lead => new XProcessingInstruction(LeadInstruction, $"{lead.From} {lead.To}")),
             controllerElement);
+        controller.Source?.AddTo(root);
         return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root).ToString();
     }
 
@@ -419,8 +477,10 @@ public static class L5xFile
 
     private static XElement WriteRoutine(Routine routine) => new("Routine",
         new XAttribute("Name", routine.Name),
-        new XAttribute("Type", "RLL"),
-        new XElement("RLLContent", routine.Rungs.Select((rung, i) => new XElement("Rung",
+        new XAttribute("Type", RoutineLanguage.StructuredText == routine.Language ? "ST" : "RLL"),
+        RoutineLanguage.StructuredText != routine.Language ? null : new XElement("STContent", routine.Text.ReplaceLineEndings("\n").Split('\n')
+            .Select((line, i) => new XElement("Line", new XAttribute("Number", i), new XCData(line)))),
+        RoutineLanguage.Ladder != routine.Language ? null : new XElement("RLLContent", routine.Rungs.Select((rung, i) => new XElement("Rung",
             new XAttribute("Number", i),
             new XAttribute("Type", "N"),
             string.IsNullOrEmpty(rung.Comment) ? null : new XElement("Comment", new XCData(rung.Comment)),
@@ -441,7 +501,8 @@ public static class L5xFile
             new XAttribute("DataType", tag.Type.Name),
             tag.IsArray ? new XAttribute("Dimensions", string.Join(' ', tag.Dimensions)) : null,
             string.IsNullOrEmpty(tag.Description) ? null : new XElement("Description", new XCData(tag.Description)),
-            new XElement("Data", new XAttribute("Format", "L5K"), new XCData(WriteL5k(tag))),
+            DecoratedData.IsNeededFor(tag.Type) ? DecoratedData.Write(tag)
+                : new XElement("Data", new XAttribute("Format", "L5K"), new XCData(L5kText.Write(tag))),
             tag is { IsArray: false, Ref.IsString: true }
                 ? new XElement("Data", new XAttribute("Format", "String"), new XAttribute("Length", (tag.Ref.GetText() ?? "").Length),
                     new XCData(tag.Ref.Format()))

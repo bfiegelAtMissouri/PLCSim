@@ -79,6 +79,16 @@ public enum OperandKind
 
     /// <summary>The output tag of an I/O module, such as Local:1:O (IOT).</summary>
     OutputTag,
+
+    /// <summary>The name of a task (EVENT).</summary>
+    TaskName,
+
+    /// <summary>A BOOL tag, a bit, 0, or 1 (a BOOL Input parameter of an Add-On Instruction).</summary>
+    BitSource,
+
+    /// <summary>A tag of the type of an Add-On Instruction's InOut parameter; an array is named without an
+    /// index.</summary>
+    Reference,
 }
 
 /// <summary>
@@ -119,6 +129,9 @@ public abstract class Instruction
     /// <summary>For an instruction with a Dimension to Vary: the index of its array operand and of that operand;
     /// otherwise -1.</summary>
     public virtual (int Array, int Dimension) DimensionOperand => (-1, -1);
+
+    /// <summary>True for an instruction only structured text has.</summary>
+    public virtual bool IsStructuredTextOnly => false;
 
     /// <summary>True for instructions drawn at the right of a rung (outputs); false for conditions on the left.</summary>
     public virtual bool IsOutput => false;

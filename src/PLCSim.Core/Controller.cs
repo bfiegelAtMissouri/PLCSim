@@ -9,22 +9,55 @@ using PLCSim.Core.Ladder;
 
 namespace PLCSim.Core;
 
-/// <summary>A ladder routine: a name and its rungs.</summary>
-public sealed class Routine(string name)
+/// <summary>The language a routine is written in.</summary>
+public enum RoutineLanguage
+{
+    Ladder,
+    StructuredText,
+}
+
+/// <summary>A routine: a name, and its ladder rungs or its structured text.</summary>
+public sealed class Routine(string name, RoutineLanguage language = RoutineLanguage.Ladder)
 {
     public string Name { get; set; } = name;
+
+    public RoutineLanguage Language { get; } = language;
+
+    /// <summary>The text of a structured text routine.</summary>
+    public string Text { get; set; } = "";
+
+    /// <summary>The structured text ready to run, once it verifies.</summary>
+    internal StructuredText.CompiledText? Compiled { get; set; }
 
     public List<Rung> Rungs { get; } = [];
 }
 
 /// <summary>A program: its own tags, its routines, and the routine the task runs (the main routine).</summary>
-public sealed class Program(string name)
+public sealed class Program
 {
-    public string Name { get; set; } = name;
+    public Program(string name)
+        : this(name, new TagScope(), [])
+    {
+    }
 
-    public TagScope Tags { get; } = new();
+    private Program(string name, TagScope tags, List<Routine> routines)
+    {
+        Name = name;
+        Tags = tags;
+        Routines = routines;
+    }
 
-    public List<Routine> Routines { get; } = [];
+    public string Name { get; set; }
+
+    public TagScope Tags { get; }
+
+    public List<Routine> Routines { get; }
+
+    /// <summary>The Add-On Instruction whose routines and tags these are, or null for a program.</summary>
+    public AddOnDefinition? AddOn { get; internal init; }
+
+    /// <summary>The same routines with other tags, for one use of an Add-On Instruction.</summary>
+    internal Program WithTags(TagScope tags) => new(Name, tags, Routines) { MainRoutineName = MainRoutineName, AddOn = AddOn };
 
     public string MainRoutineName { get; set; } = "MainRoutine";
 
@@ -137,7 +170,11 @@ public sealed class Controller
     /// <summary>The clock, in microseconds since power-up.</summary>
     public long Now { get; private set; }
 
-    /// <summary>The project's user-defined data types.</summary>
+    /// <summary>The L5X file the project came from, whose parts that PLCSim does not hold are kept when it is
+    /// saved.</summary>
+    internal L5X.SourceFile? Source { get; set; }
+
+    /// <summary>The project's user-defined data types and Add-On Instructions.</summary>
     public UserTypes UserTypes { get; } = new();
 
     /// <summary>The project's tasks. A new project has a continuous one, MainTask.</summary>
@@ -239,6 +276,31 @@ public sealed class Controller
         }
     }
 
+    /// <summary>An instruction by mnemonic: one that comes with the controller, or an Add-On Instruction of the
+    /// project.</summary>
+    public Instruction? FindInstruction(string mnemonic) => InstructionSet.Find(mnemonic) ?? UserTypes.FindAddOn(mnemonic)?.Instruction;
+
+    private TagScope? statusTags;
+
+    /// <summary>The controller tags a program's routines can use: all of them, or in an Add-On Instruction only the status
+    /// flags (S:FS and the others).</summary>
+    public TagScope VisibleTo(Program program)
+    {
+        if (null == program.AddOn)
+        {
+            return Tags;
+        }
+        if (null == statusTags)
+        {
+            statusTags = new TagScope();
+            foreach (var tag in Tags.Tags.Where(tag => tag.Name.StartsWith("S:", StringComparison.Ordinal)))
+            {
+                statusTags.AddModuleTag(tag);
+            }
+        }
+        return statusTags;
+    }
+
     internal object? InstructionState(InstructionElement element) =>
         instructionStates.TryGetValue(element, out var state) ? state : null;
 
@@ -256,13 +318,18 @@ public sealed class Controller
     public List<string> Verify()
     {
         var errors = new List<string>();
-        foreach (var program in Programs)
+        foreach (var program in UserTypes.AddOns.Select(addOn => addOn.Body).Concat(Programs))
         {
             foreach (var routine in program.Routines)
             {
+                errors.AddRange(VerifyText(program, routine).Select(error => $"{program.Name}/{routine.Name} line {error.Line}: {error.Message}"));
                 for (int i = 0; i < routine.Rungs.Count; ++i)
                 {
                     string where = $"{program.Name}/{routine.Name} rung {i}";
+                    if (routine.Rungs[i].Problem is { } problem)
+                    {
+                        errors.Add($"{where}: {problem}");
+                    }
                     foreach (var element in routine.Rungs[i].Instructions)
                     {
                         string? error = Verifier.Check(element, program, this);
@@ -279,6 +346,19 @@ public sealed class Controller
         return errors;
     }
 
+    /// <summary>The errors of a structured text routine by line, or none. Without errors the routine is ready to
+    /// run.</summary>
+    public List<(int Line, string Message)> VerifyText(Program program, Routine routine)
+    {
+        var errors = new List<(int, string)>();
+        // In Run, unchanged text is not made ready again: its instructions would lose what they keep between scans.
+        if (RoutineLanguage.StructuredText == routine.Language && !(ControllerMode.Run == Mode && routine.Compiled?.Source == routine.Text))
+        {
+            routine.Compiled = StructuredText.CompiledText.Compile(routine.Text, program, this, errors);
+        }
+        return errors;
+    }
+
     /// <summary>The verification errors of one rung (empty when it verifies), as Studio 5000 marks rungs with errors.</summary>
     /// <param name="program">The program the rung is in.</param>
     /// <param name="rung">The rung.</param>
@@ -286,6 +366,10 @@ public sealed class Controller
     public List<string> VerifyRung(Program program, Rung rung, Routine? pending = null)
     {
         var errors = new List<string>();
+        if (null != rung.Problem)
+        {
+            errors.Add(rung.Problem);
+        }
         foreach (var element in rung.Instructions)
         {
             string? error = Verifier.Check(element, program, this);
@@ -440,6 +524,7 @@ public sealed class Controller
         string where = Context.Where;
         try
         {
+            routine.Compiled?.Prescan(Context);
             for (int i = 0; i < routine.Rungs.Count; ++i)
             {
                 Context.Where = $"{program.Name}/{routine.Name} rung {i}";
@@ -482,7 +567,7 @@ public sealed class Controller
             if (ControllerMode.Run == Mode)
             {
                 next = null == ContinuousTask ? next : Math.Min(next, nextScan);
-                foreach (var task in PeriodicTasks)
+                foreach (var task in Tasks.Where(IsTimed))
                 {
                     next = Math.Min(next, task.NextRun);
                 }
@@ -495,9 +580,13 @@ public sealed class Controller
                     module.Update(this, ControllerMode.Run == Mode);
                 }
             }
-            foreach (var task in PeriodicTasks.Where(task => task.NextRun <= Now).OrderBy(task => task.Priority).ToList())
+            foreach (var task in Tasks.Where(task => IsTimed(task) && task.NextRun <= Now).OrderBy(task => task.Priority).ToList())
             {
                 task.NextRun = Now + Math.Max(1, task.PeriodMicroseconds);
+                if (TaskKind.Event == task.Kind)
+                {
+                    task.Status |= 2;
+                }
                 Scan(task);
             }
             if (ControllerMode.Run == Mode && null != ContinuousTask && nextScan <= Now)
@@ -512,7 +601,9 @@ public sealed class Controller
         }
     }
 
-    private IEnumerable<ControllerTask> PeriodicTasks => Tasks.Where(task => TaskKind.Periodic == task.Kind);
+    /// <summary>True for a periodic task, and for an event task that also runs when nothing has triggered it for a
+    /// time.</summary>
+    private static bool IsTimed(ControllerTask task) => TaskKind.Periodic == task.Kind || (TaskKind.Event == task.Kind && task.HasTimeout);
 
     /// <summary>Runs one scan of the continuous task now: each program's main routine, in order.</summary>
     public void Scan()
@@ -523,39 +614,19 @@ public sealed class Controller
         }
     }
 
-    /// <summary>Runs a task's programs once now.</summary>
+    /// <summary>Runs a task's programs once now, and then any event tasks they triggered.</summary>
     public void Scan(ControllerTask task)
     {
         if (ControllerMode.Run != Mode || task.Inhibited)
         {
             return;
         }
-        rungsThisScan = 0;
-        Context.PendingJump = null;
-        Context.Returning = false;
-        Context.CallDepth = 0;
-        Context.CallInputs = null;
-        Context.ForDepth = 0;
-        Context.Breaking = false;
-        Context.Task = task;
-        task.ScanStart = Now;
-        // S:MINOR stays set until the end of the scan it was set in (1756-PM014, Minor Faults), so it can be read after it.
-        Status.MinorFault = false;
-        var running = Programs.Where(program => !program.Disabled && ReferenceEquals(task, TaskOf(program))).ToList();
         try
         {
-            foreach (var program in running)
+            RunTask(task);
+            while (Tasks.Where(t => t.IsTriggered).OrderBy(t => t.Priority).FirstOrDefault() is { } triggered)
             {
-                Context.Program = program;
-                Context.Returning = false;
-                if (program.MainRoutine is { } routine)
-                {
-                    Status.FirstScan = !program.HasRun;
-                    RunRoutine(program, routine);
-                    program.HasRun = true;
-                    program.LastScanMicroseconds = ScanMicroseconds / running.Count;
-                    program.MaxScanMicroseconds = Math.Max(program.MaxScanMicroseconds, program.LastScanMicroseconds);
-                }
+                RunTask(triggered);
             }
         }
         catch (MajorFaultException exception)
@@ -563,14 +634,120 @@ public sealed class Controller
             Fault(exception.Fault);
             return;
         }
+        finally
+        {
+            foreach (var t in Tasks)
+            {
+                t.IsRunning = false;
+            }
+        }
+        Changed?.Invoke();
+    }
+
+    private void RunTask(ControllerTask task)
+    {
+        task.IsTriggered = false;
+        if (task.Inhibited)
+        {
+            return;
+        }
+        task.IsRunning = true;
+        rungsThisScan = 0;
+        Context.PendingJump = null;
+        Context.Returning = false;
+        Context.CallDepth = 0;
+        Context.CallInputs = null;
+        Context.ForDepth = 0;
+        Context.AddOnDepth = 0;
+        Context.Instance = null;
+        Context.McrOverride = false;
+        Context.Breaking = false;
+        Context.Task = task;
+        task.ScanStart = Now;
+        // S:MINOR stays set until the end of the scan it was set in (1756-PM014, Minor Faults), so it can be read after it.
+        Status.MinorFault = false;
+        var running = Programs.Where(program => !program.Disabled && ReferenceEquals(task, TaskOf(program))).ToList();
+        foreach (var program in running)
+        {
+            Context.Program = program;
+            Context.Returning = false;
+            if (program.MainRoutine is { } routine)
+            {
+                Status.FirstScan = !program.HasRun;
+                RunRoutine(program, routine);
+                program.HasRun = true;
+                program.LastScanMicroseconds = ScanMicroseconds / running.Count;
+                program.MaxScanMicroseconds = Math.Max(program.MaxScanMicroseconds, program.LastScanMicroseconds);
+            }
+        }
         ++task.ScanCount;
         task.LastScanMicroseconds = ScanMicroseconds;
         task.MaxScanMicroseconds = Math.Max(task.MaxScanMicroseconds, task.LastScanMicroseconds);
         Status.FirstScan = false;
-        Changed?.Invoke();
+        task.IsRunning = false;
+    }
+
+    /// <summary>
+    /// Triggers an event task, as an EVENT instruction does. A task with a higher priority (a lower number) than the one
+    /// running runs at once, in the middle of it, and then the first goes on; another waits until the first ends. A task
+    /// already running or waiting counts an overlap (1756-RM018, EVENT).
+    /// </summary>
+    internal void Trigger(ControllerTask task, bool byTimeout = false)
+    {
+        if (TaskKind.Event != task.Kind)
+        {
+            return;
+        }
+        task.Status |= byTimeout ? 2 : 1;
+        task.NextRun = Now + Math.Max(1, task.PeriodMicroseconds);
+        if (task.IsRunning || task.IsTriggered)
+        {
+            ++task.OverlapCount;
+            task.Status |= 4;
+            return;
+        }
+        if (task.Inhibited)
+        {
+            return;
+        }
+        if (Context.Task is not { IsRunning: true } interrupted || (TaskKind.Continuous != interrupted.Kind && interrupted.Priority <= task.Priority)
+            || null != HandledFault || Context.Prescanning)
+        {
+            task.IsTriggered = true;
+            return;
+        }
+        var c = Context;
+        var state = (c.Program, c.Routine, c.Where, c.PendingJump, c.Returning, c.Breaking, c.McrOverride);
+        var calls = (c.CallDepth, c.CallInputs, c.ReturnValues, c.ForDepth, c.AddOnDepth, c.Instance, rungsThisScan);
+        var flags = (Status.N, Status.Z, Status.V, Status.C, Status.MinorFault, Status.FirstScan);
+        try
+        {
+            RunTask(task);
+        }
+        finally
+        {
+            c.Task = interrupted;
+            (c.Program, c.Routine, c.Where, c.PendingJump, c.Returning, c.Breaking, c.McrOverride) = state;
+            (c.CallDepth, c.CallInputs, c.ReturnValues, c.ForDepth, c.AddOnDepth, c.Instance, rungsThisScan) = calls;
+            (Status.N, Status.Z, Status.V, Status.C, Status.MinorFault, Status.FirstScan) = flags;
+        }
     }
 
     // Major faults ------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Offers a major fault to the fault routines, once. A fault in an Add-On Instruction's logic is not offered there: the
+    /// whole instruction ends, and the rung or statement that has it gets the fault (1756-PM014).
+    /// </summary>
+    internal bool Clears(MajorFaultException exception)
+    {
+        if (exception.Offered || Context.AddOnDepth > 0)
+        {
+            return false;
+        }
+        exception.Offered = true;
+        return TryClear(exception.Fault);
+    }
 
     /// <summary>
     /// Gives the program's fault routine, and then the controller's fault handler, the chance to clear a major fault
@@ -667,6 +844,12 @@ public sealed class Controller
 
     private void RunRungs(Program program, Routine routine)
     {
+        if (RoutineLanguage.StructuredText == routine.Language)
+        {
+            CountRung();
+            routine.Compiled!.Run(Context, $"{program.Name}/{routine.Name}");
+            return;
+        }
         for (int i = 0; i < routine.Rungs.Count; ++i)
         {
             CountRung();
@@ -684,7 +867,7 @@ public sealed class Controller
                 if (target < 0)
                 {
                     var missing = Context.Major(4, 42, $"JMP({label}): there is no LBL({label}) in {routine.Name}.");
-                    if (!TryClear(missing.Fault))
+                    if (!Clears(missing))
                     {
                         throw missing;
                     }
@@ -738,6 +921,7 @@ public sealed class Controller
     /// </summary>
     private bool RunSeries(IReadOnlyList<RungElement> elements, bool condition)
     {
+        int addOns = Context.AddOnDepth;
         foreach (var element in elements)
         {
             if (null != Context.PendingJump)
@@ -752,10 +936,12 @@ public sealed class Controller
                     {
                         condition = instruction.Definition!.Execute(Context, instruction, condition);
                     }
-                    catch (MajorFaultException exception) when (!exception.Offered)
+                    catch (MajorFaultException exception) when (0 == addOns && !exception.Offered)
                     {
-                        exception.Offered = true;
-                        if (!TryClear(exception.Fault))
+                        // The filter picks the one place a fault is offered, so that a fault under many nested calls is
+                        // caught once and not at every level. It uses this rung's own depth: a filter runs before the
+                        // finally blocks that put the context back.
+                        if (!Clears(exception))
                         {
                             throw;
                         }

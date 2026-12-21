@@ -39,6 +39,10 @@ public static class TagEdit
                     }
                 }
             }
+            foreach (var routine in target.Routines.Where(routine => RoutineLanguage.StructuredText == routine.Language))
+            {
+                routine.Text = StructuredText.Parser.Rename(routine.Text, use, to);
+            }
             target.Tags.ChangeAliasTargets(text => use.Replace(text, to));
         }
         if (null == program)
@@ -115,6 +119,70 @@ public static class TagEdit
             }
         }
         controller.UserTypes.Set(next.Distinct());
+        Follow(controller, rebuilt);
+    }
+
+    /// <summary>
+    /// Puts a new version of an Add-On Instruction in the project, or a new one. A new version keeps the routines of the old
+    /// one, and tags of the instruction keep the values of parameters that keep their names. An ArgumentException says why
+    /// it was refused.
+    /// </summary>
+    public static void SetAddOn(Controller controller, AddOnDefinition definition)
+    {
+        if (controller.UserTypes.FindAddOn(definition.Name) is not { } old)
+        {
+            controller.UserTypes.Add(definition);
+            return;
+        }
+        if (Uses(definition.Type, old.Type) || definition.Members.Any(m => m.Type is StructType part && Uses(part, old.Type)))
+        {
+            throw new ArgumentException($"{definition.Name} cannot use itself.");
+        }
+        definition.Body.Routines.AddRange(old.Body.Routines);
+        // The ones it uses must stand before it.
+        var others = controller.UserTypes.AddOns.Where(a => !ReferenceEquals(a, old)).ToList();
+        int last = definition.Uses.Select(used => others.IndexOf(used)).DefaultIfEmpty(-1).Max();
+        others.Insert(Math.Max(last + 1, controller.UserTypes.AddOns.ToList().IndexOf(old)), definition);
+        controller.UserTypes.Set(others);
+        Follow(controller, new Dictionary<StructType, StructType>(ReferenceEqualityComparer.Instance) { [old.Type] = definition.Type });
+    }
+
+    /// <summary>The programs, Add-On Instructions, and tags that use an Add-On Instruction; none when it can be
+    /// deleted.</summary>
+    public static List<string> UsersOf(Controller controller, AddOnDefinition definition) =>
+    [
+        .. UsersOf(controller, definition.Type),
+        .. controller.Programs.Concat(controller.UserTypes.AddOns.Select(a => a.Body)).SelectMany(p => p.Routines.Select(r => (Program: p, Routine: r)))
+            .Where(x => x.Routine.Rungs.SelectMany(rung => rung.Instructions).Any(e => string.Equals(e.Mnemonic, definition.Name, StringComparison.OrdinalIgnoreCase)))
+            .Select(x => $"routine {x.Program.Name}/{x.Routine.Name}"),
+    ];
+
+    /// <summary>Deletes an Add-On Instruction nothing uses.</summary>
+    public static void DeleteAddOn(Controller controller, AddOnDefinition definition) =>
+        controller.UserTypes.Set(controller.UserTypes.AddOns.Where(a => !ReferenceEquals(a, definition)));
+
+    /// <summary>Makes Add-On Instructions and tags use the new versions of types.</summary>
+    private static void Follow(Controller controller, Dictionary<StructType, StructType> rebuilt)
+    {
+        var definitions = new List<AddOnDefinition>();
+        foreach (var definition in controller.UserTypes.AddOns)
+        {
+            if (!definition.Members.Any(m => m.Type is StructType part && rebuilt.ContainsKey(part)))
+            {
+                definitions.Add(definition);
+                continue;
+            }
+            var next = new AddOnDefinition(definition.Name,
+                definition.Members.Select(m => m.Type is StructType part && rebuilt.TryGetValue(part, out var type) ? m with { Type = type } : m), definition.Description)
+            {
+                RunsPrescan = definition.RunsPrescan,
+                RunsEnableInFalse = definition.RunsEnableInFalse,
+            };
+            next.Body.Routines.AddRange(definition.Body.Routines);
+            rebuilt[definition.Type] = next.Type;
+            definitions.Add(next);
+        }
+        controller.UserTypes.Set(definitions);
         foreach (var scope in controller.Programs.Select(p => p.Tags).Prepend(controller.Tags))
         {
             foreach (var tag in scope.Tags.Where(tag => tag.Type is StructType used && rebuilt.ContainsKey(used)).ToList())
@@ -128,6 +196,7 @@ public static class TagEdit
     public static List<string> UsersOf(Controller controller, StructType type) =>
     [
         .. controller.UserTypes.All.Where(t => !ReferenceEquals(t, type) && Uses(t, type)).Select(t => $"data type {t.Name}"),
+        .. controller.UserTypes.AddOns.Where(a => a.Members.Any(m => m.Type is StructType used && Uses(used, type))).Select(a => $"Add-On Instruction {a.Name}"),
         .. controller.Programs.Select(p => p.Tags).Prepend(controller.Tags).SelectMany(scope => scope.Tags)
             .Where(tag => tag.Type is StructType used && Uses(used, type)).Select(tag => $"tag {tag.Name}"),
     ];

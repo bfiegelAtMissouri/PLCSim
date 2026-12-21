@@ -52,6 +52,13 @@ public sealed class ScanContext
     /// <summary>Set by a true BRK: every routine up to the innermost FOR ends after its rung.</summary>
     internal bool Breaking { get; set; }
 
+    /// <summary>How many Add-On Instructions are running, one inside another.</summary>
+    internal int AddOnDepth { get; set; }
+
+    /// <summary>The tag of the Add-On Instruction that is running. Its logic is shared by all its uses, so what an
+    /// instruction in it keeps between scans is kept for each tag.</summary>
+    internal (byte[] Buffer, int Offset)? Instance { get; set; }
+
     /// <summary>How many FOR instructions are running, one inside another.</summary>
     internal int ForDepth { get; set; }
 
@@ -116,11 +123,13 @@ public sealed class ScanContext
         }
     }
 
-    public DataRef Resolve(Operand operand)
+    public DataRef Resolve(Operand operand) => Resolve(operand, out _);
+
+    internal DataRef Resolve(Operand operand, out IReadOnlyList<int> dimensions)
     {
         try
         {
-            return operand.Resolve(Program?.Tags, Controller.Tags);
+            return operand.Resolve(Program?.Tags, Controller.Tags, out dimensions);
         }
         catch (OperandException exception) when (exception.FaultType != 0)
         {
@@ -322,8 +331,16 @@ public sealed class ScanContext
         new(new Fault(type, code, message, Where, Now));
 
     /// <summary>State an instruction keeps between scans that is not in its tag (a timer's time of its last scan).</summary>
-    public T State<T>(InstructionElement element) where T : class, new() =>
-        Controller.InstructionState(element) as T ?? (T)Controller.SetInstructionState(element, new T());
+    public T State<T>(InstructionElement element) where T : class, new()
+    {
+        if (Instance is not { } instance)
+        {
+            return Controller.InstructionState(element) as T ?? (T)Controller.SetInstructionState(element, new T());
+        }
+        var states = Controller.InstructionState(element) as Dictionary<(byte[], int), T>
+            ?? (Dictionary<(byte[], int), T>)Controller.SetInstructionState(element, new Dictionary<(byte[], int), T>());
+        return states.TryGetValue(instance, out var state) ? state : states[instance] = new T();
+    }
 }
 
 /// <summary>A value passed between a JSR and its subroutine: a number (a BOOL passes 0 or 1), or the bytes of a

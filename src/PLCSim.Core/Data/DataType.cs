@@ -100,6 +100,13 @@ public sealed class StructType : DataType
 
     public string Description { get; init; } = "";
 
+    /// <summary>For the type of an Add-On Instruction, its definition; null for another type.</summary>
+    public Instructions.AddOnDefinition? AddOn { get; init; }
+
+    /// <summary>True when an L5X file gives the type's values by member name, because PLCSim does not know how Studio 5000
+    /// lays them out.</summary>
+    public bool WritesMembers { get; init; }
+
     public Member? Find(string name) => byName.GetValueOrDefault(name);
 
     // The predefined structures. Each starts with a hidden DINT whose high bits are the status bits, as the Logix 5000
@@ -214,6 +221,9 @@ public sealed class StructType : DataType
         "CONTROL" => Control,
         "PID" => Pid,
         "STRING" => String,
+        "FBD_TIMER" => Instructions.FunctionTypes.Timer,
+        "FBD_COUNTER" => Instructions.FunctionTypes.Counter,
+        "FBD_ONESHOT" => Instructions.FunctionTypes.OneShot,
         _ => null,
     };
 }

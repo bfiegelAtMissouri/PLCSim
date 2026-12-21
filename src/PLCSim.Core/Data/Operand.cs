@@ -5,6 +5,10 @@ using System.Globalization;
 
 namespace PLCSim.Core.Data;
 
+/// <summary>A name in an Add-On Instruction's logic, bound to a place in the tag of one use of the instruction or to an
+/// InOut argument. Dimensions are those of an array, which starts at the place.</summary>
+internal readonly record struct TagBinding(byte[] Buffer, int Offset, DataType Type, int Bit, IReadOnlyList<int> Dimensions);
+
 /// <summary>A set of tags with case-insensitive names, as Logix compares tag names.</summary>
 public sealed class TagScope
 {
@@ -29,6 +33,12 @@ public sealed class TagScope
             throw new ArgumentException($"A tag named {name} already exists.");
         }
     }
+
+    private Dictionary<string, TagBinding>? bindings;
+
+    internal void Bind(string name, TagBinding binding) => (bindings ??= new(StringComparer.OrdinalIgnoreCase))[name] = binding;
+
+    internal TagBinding? FindBinding(string name) => null != bindings && bindings.TryGetValue(name, out var binding) ? binding : null;
 
     public string? FindAlias(string name) => aliases.GetValueOrDefault(name);
 
@@ -356,8 +366,9 @@ public sealed class Operand
             throw new OperandException($"{Text} is an immediate value, not a tag.");
         }
         var first = path[0];
-        var tag = program?.Find(first.Name) ?? controller.Find(first.Name);
-        if (null == tag)
+        var binding = program?.FindBinding(first.Name);
+        var tag = null != binding ? null : program?.Find(first.Name) ?? controller.Find(first.Name);
+        if (null == tag && null == binding)
         {
             // An alias tag: resolve what it stands for, with the rest of the reference after it.
             string alias = program?.FindAlias(first.Name) ?? controller.FindAlias(first.Name)
@@ -365,9 +376,20 @@ public sealed class Operand
             return Parse(alias + Text[first.Name.Length..]).Resolve(program, controller, out dimensions);
         }
         DataRef place;
-        if (null != first.Indexes)
+        if (binding is { } bound)
         {
-            if (!tag.IsArray)
+            if (null != first.Indexes != bound.Dimensions.Count > 0)
+            {
+                throw new OperandException($"{Text}: {first.Name} is {(null == first.Indexes ? "an array; give an element" : "not an array")}.");
+            }
+            place = null == first.Indexes
+                ? new DataRef(bound.Buffer, bound.Offset, bound.Type, bound.Bit)
+                : ElementAt(bound.Buffer, bound.Offset, bound.Type, bound.Dimensions, first.Name, first.Indexes, program, controller);
+            dimensions = bound.Dimensions;
+        }
+        else if (null != first.Indexes)
+        {
+            if (!tag!.IsArray)
             {
                 throw new OperandException($"{Text}: {tag.Name} is not an array.");
             }
@@ -376,7 +398,7 @@ public sealed class Operand
         }
         else
         {
-            place = tag.IsArray
+            place = tag!.IsArray
                 ? throw new OperandException($"{tag.Name} is an array; give an element: {tag.Name}[{string.Join(',', tag.Dimensions.Select(_ => "0"))}].")
                 : tag.Ref;
         }

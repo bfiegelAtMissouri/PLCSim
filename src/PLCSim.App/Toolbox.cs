@@ -79,7 +79,7 @@ public sealed class Toolbox : UserControl
         [
             ("AFI", "Always False"), ("JMP", "Jump to Label"), ("JSR", "Jump to Subroutine"), ("LBL", "Label"),
             ("MCR", "Master Control Reset"), ("NOP", "No Operation"), ("RET", "Return from Subroutine"),
-            ("SBR", "Subroutine Label"), ("TND", "Temporary End"), ("UID", "User Interrupt Disable"),
+            ("SBR", "Subroutine Label"), ("TND", "Temporary End"), ("EVENT", "Trigger Event Task"), ("UID", "User Interrupt Disable"),
             ("UIE", "User Interrupt Enable"),
         ]),
         ("Sequencer", [("SQI", "Sequencer Input"), ("SQL", "Sequencer Load"), ("SQO", "Sequencer Output")]),
@@ -106,43 +106,9 @@ public sealed class Toolbox : UserControl
 
     public Toolbox()
     {
-        var list = new StackPanel();
         foreach (var (category, items) in Categories)
         {
-            var arrow = new TextBlock { Text = "▾", Width = 14, Foreground = Brushes.DimGray };
-            var header = new Border
-            {
-                Background = CategoryFill,
-                Padding = new Thickness(6, 3),
-                Margin = new Thickness(0, 1, 0, 0),
-                Cursor = new Cursor(StandardCursorType.Hand),
-                Child = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Children = { arrow, new TextBlock { Text = category, FontWeight = FontWeight.SemiBold, FontSize = 13 } },
-                },
-            };
-            var rows = new StackPanel();
-            var entries = new List<(Control, string, string)>();
-            foreach (var (key, name) in items)
-            {
-                var row = Row(key, name);
-                rows.Children.Add(row);
-                entries.Add((row, key, name));
-            }
-            string captured = category;
-            header.PointerPressed += (_, _) =>
-            {
-                if (!collapsed.Remove(captured))
-                {
-                    collapsed.Add(captured);
-                }
-                Filter();
-            };
-            header.Tag = category;
-            list.Children.Add(header);
-            list.Children.Add(rows);
-            groups.Add((rows, arrow, header, entries));
+            AddCategory(category, items);
         }
         search.TextChanged += (_, _) => Filter();
         var note = new TextBlock
@@ -160,6 +126,66 @@ public sealed class Toolbox : UserControl
         DockPanel.SetDock(search, Dock.Top);
         panel.Children.AddRange([title, search, new ScrollViewer { Content = list }]);
         Content = panel;
+    }
+
+    private readonly StackPanel list = new();
+    private const string AddOns = "Add-On";
+
+    /// <summary>Lists the project's Add-On Instructions in a category of their own.</summary>
+    public void ShowAddOns(IEnumerable<Core.Instructions.AddOnDefinition> definitions)
+    {
+        if (groups.FindIndex(group => AddOns == (string)group.Header.Tag!) is var at and >= 0)
+        {
+            list.Children.Remove(groups[at].Header);
+            list.Children.Remove(groups[at].Items);
+            groups.RemoveAt(at);
+        }
+        var items = definitions.Select(definition => (definition.Name, definition.Name)).ToArray();
+        if (items.Length > 0)
+        {
+            AddCategory(AddOns, items, 2); // after Common
+        }
+        Filter();
+    }
+
+    /// <summary>Adds a category's header and rows, at the end or at a place in the list.</summary>
+    private void AddCategory(string category, (string Key, string Name)[] items, int at = -1)
+    {
+        var arrow = new TextBlock { Text = "▾", Width = 14, Foreground = Brushes.DimGray };
+        var header = new Border
+        {
+            Background = CategoryFill,
+            Padding = new Thickness(6, 3),
+            Margin = new Thickness(0, 1, 0, 0),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { arrow, new TextBlock { Text = category, FontWeight = FontWeight.SemiBold, FontSize = 13 } },
+            },
+        };
+        var rows = new StackPanel();
+        var entries = new List<(Control, string, string)>();
+        foreach (var (key, name) in items)
+        {
+            var row = Row(key, name);
+            rows.Children.Add(row);
+            entries.Add((row, key, name));
+        }
+        string captured = category;
+        header.PointerPressed += (_, _) =>
+        {
+            if (!collapsed.Remove(captured))
+            {
+                collapsed.Add(captured);
+            }
+            Filter();
+        };
+        header.Tag = category;
+        at = at < 0 ? list.Children.Count : at;
+        list.Children.Insert(at, header);
+        list.Children.Insert(at + 1, rows);
+        groups.Add((rows, arrow, header, entries));
     }
 
     /// <summary>Raised when an entry is clicked, with its key (a mnemonic, or Rung, Branch, or Leg).</summary>

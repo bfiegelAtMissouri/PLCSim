@@ -104,8 +104,7 @@ public class L5xTests
         Assert.Contains(warnings, w => w.Contains("data type Odd", StringComparison.Ordinal) && w.Contains("AXIS_SERVO", StringComparison.Ordinal));
         Assert.Contains(warnings, w => w.Contains("Tag Servo", StringComparison.Ordinal));
         Assert.Contains(warnings, w => w.Contains("MainProgram/Blocks", StringComparison.Ordinal) && w.Contains("Function Block Diagram", StringComparison.Ordinal));
-        Assert.Contains(warnings, w => w.Contains("Task OnEvent", StringComparison.Ordinal));
-        Assert.Equal(4, warnings.Count);
+        Assert.Equal(3, warnings.Count);
         Assert.Equal(3, controller.Programs[0].Routines[0].Rungs.Count);
         Assert.True(controller.Programs[0].Scheduled);
         Assert.Empty(controller.Verify());
@@ -119,7 +118,7 @@ public class L5xTests
         var first = L5xFile.Load(Project.Trim());
         At(first, "Flags[33]").SetBool(true);
         var again = L5xFile.Load(L5xFile.Save(first), out var warnings);
-        Assert.Equal(["Task OnEvent"], warnings.Select(w => w[..12]));
+        Assert.Equal(3, warnings.Count); // what PLCSim cannot use is still in the file
         foreach (var c in new[] { first, again })
         {
             Assert.False(At(c, "Main.Cells[0].Ready").GetBool());

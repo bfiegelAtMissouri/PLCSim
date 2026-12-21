@@ -79,9 +79,12 @@ stay placeholders until the wiring is traced at a station (which terminal each l
 - The wall clock starts from the computer's clock and time zone when a project opens, and stops while the station's
   power is off, where a real controller's clock goes on. The controller's clock is not saved.
 - Tasks: a periodic task runs between scans, never in the middle of one, and is taken to add no time to the continuous
-  task, so tasks never overlap (OverlapCount and the overlap minor fault are not simulated). A periodic task first runs
-  one period after the controller goes to Run; when a real one first runs has not been checked. The task watchdog is
-  kept but not used. Event tasks are kept in the project but do not run.
+  task, so periodic tasks never overlap. A periodic task first runs one period after the controller goes to Run; when a
+  real one first runs has not been checked. The task watchdog is kept but not used.
+- Event tasks: an EVENT instruction runs one, in the middle of a task of lower priority or after one of higher priority,
+  and so does its timeout. The other triggers (an I/O module's data, a consumed tag, motion) do not happen in PLCSim. A
+  trigger while the task waits to run counts as an overlap, as one while it runs does; 1756-RM018 describes only the
+  second.
 - Faults: the fault log does not have Studio 5000's format.
 - Fault routines follow 1756-PM014: a program's fault routine runs for a major fault in one of its instructions, then
   the Controller Fault Handler if it was not cleared; clearing it (type and code 0 in MajorFaultRecord) skips the
@@ -160,15 +163,29 @@ are not yet confirmed and need a measurement:
   charts and FSC's example show. Run FAL(C,5,0,ALL,...) on a controller and read C.POS. A FAL overflow stores the
   wrapped value and records minor fault type 4, code 4, as other instructions do; the reference says only that .ER is
   set.
+- Add-On Instructions follow 1756-PM010 (the 2009 edition). The values of local tags are not written to an L5X file,
+  since PLCSim does not know how Studio 5000 lays out an instruction's tag, so they start from their first values when a
+  project opens. An InOut parameter of several dimensions, protected source, the Postscan routine, and logic in Function
+  Block Diagram are not supported. How long the EnableIn and EnableOut parameters keep their values between uses, and
+  what prescan passes for a parameter whose argument is out of range, have not been checked.
+- Structured text follows 1756-RM018's chapter on it. Each operation is done with REAL values when either side is a
+  REAL, and otherwise with DINT values; whether the controller instead decides for the whole expression, as CPT does, is
+  not stated. Check RealTag := 7 / 2 * 1.0 on a controller (PLCSim gives 3.0). The order of operations (comparisons
+  before AND, NOT after negation) is Rockwell's published table for structured text. The math status flags do not
+  change. These instructions have a structured text form: COP, CPS, SIZE, SRT, JSR, SBR, RET, TND, EVENT, GSV, SSV, IOT,
+  UID, UIE, PID, SWPB, the ASCII string instructions, TONR, TOFR, RTOR, CTUD, OSRI, OSFI, and Add-On Instructions; the
+  others that Studio 5000 has (such as ALMD, MSG, BTDT, MVMT, and the process control instructions) are not simulated.
+- TOFR: PLCSim times only after TimerEnable has been set and cleared. 1756-RM018 says .ACC is not changed on the first
+  scan but not whether the timer then runs. The layout of FBD_TIMER, FBD_COUNTER, and FBD_ONESHOT is PLCSim's.
 - FOR and BRK: PLCSim finishes the rung that holds a true BRK before leaving the routine, as for RET and TND. A Step
   Size of 0 never ends, and gives the watchdog fault.
 - GSV and SSV reach these objects and attributes: CST (CurrentValue), FaultLog (MajorEvents, MajorFaultBits,
   MinorEvents, MinorFaultBits), Program (DisableFlag, LastScanTime, MajorFaultRecord, MaxScanTime, MinorFaultRecord,
-  Name), Task (InhibitTask, LastScanTime, MaxScanTime, Name, Priority, Rate, StartTime, Watchdog), and WallClockTime
-  (ApplyDST, CSTOffset, CurrentValue, DateTime, DSTAdjustment, LocalDateTime). The others (Module, Controller,
-  ControllerDevice, Routine, Message, and the rest of the Task and Program attributes) are not simulated, and an
-  instruction with one does not verify. A program's scan times are its equal share of the task's assumed scan time. The
-  15 second limit on setting the clock is not modeled.
+  Name), Task (EnableTimeOut, InhibitTask, LastScanTime, MaxScanTime, Name, OverlapCount, Priority, Rate, StartTime,
+  Status, Watchdog), and WallClockTime (ApplyDST, CSTOffset, CurrentValue, DateTime, DSTAdjustment, LocalDateTime). The
+  others (Module, Controller, ControllerDevice, Routine, Message, and the rest of the Task and Program attributes) are
+  not simulated, and an instruction with one does not verify. A program's scan times are its equal share of the task's
+  assumed scan time. The 15 second limit on setting the clock is not modeled.
 - ASCII string instructions: 1756-RM018 gives the fault codes, but only CONCAT's flow chart shows what Dest holds after
   one (the characters that fit). PLCSim does the same for INSERT and the others (code 52), leaves Dest unchanged for a
   Start or Quantity that is not valid (code 56), and stores 0 for a number STOD or STOR cannot fit (code 53). Storing a
@@ -219,13 +236,14 @@ are not yet confirmed and need a measurement:
 
 ## Data
 
-- Data types: Add-On Instructions, module-defined types, and produced and consumed tags are not supported; an L5X file
-  with them opens without those tags. An existing alias cannot be pointed somewhere else (delete it and add it again).
+- Data types: module-defined types and produced and consumed tags are not supported; those tags cannot be used, but stay
+  in the file. An existing alias cannot be pointed somewhere else (delete it and add it again).
 - User-defined types: the layout (alignment, BOOLs packed into hidden SINTs, sizes rounded up to 4 bytes) follows
   Rockwell's description of Logix structures. A type with a LINT is taken to align it to 8 bytes. COP between a type and
   an array of another type shows the layout; compare one on a controller. The names of the hidden SINTs are PLCSim's in
   a type made in PLCSim.
-- Values in an L5X file are read and written in the L5K form only. How Studio 5000 writes a BOOL array there (PLCSim
+- Values in an L5X file are read and written in the L5K form, and those of Add-On Instructions and of structured text's
+  timers, counters, and one-shots in the Decorated form. How Studio 5000 writes a BOOL array in the L5K form (PLCSim
   writes 2#0 and 2#1 for each element) needs an export of a project with one.
 - STRING tags are written to L5X in the L5K and String forms, from what is known of Studio 5000's exports; opening an
   export of a project with a STRING tag, and an array of them, would confirm the form.
@@ -233,11 +251,13 @@ are not yet confirmed and need a measurement:
 
 ## Files
 
-- L5X: PLCSim reads and writes the controller's tags (including aliases), user-defined data types, tasks, fault
-  handlers, and its programs' ladder routines and tags. It does not read the I/O configuration (Modules), Add-On
-  Instructions, or other routine languages; when a file has them, they are left out, and all but the modules are listed.
-  Saving writes only what PLCSim holds, so saving a project that opened with things left out loses them. Whether Studio
-  5000 imports an L5X file that PLCSim wrote has not been tried.
+- L5X: PLCSim holds a project's tags, data types, Add-On Instructions, tasks, fault handlers, and its programs' ladder
+  and structured text routines. Everything else in a file it opened (the I/O configuration, Function Block Diagram and
+  Sequential Function Chart routines, tags of types it does not have, how values are displayed, comments on members, and
+  the rest) is written back as it was when the project is saved. A tag or routine renamed in PLCSim loses the parts of
+  its own that PLCSim does not hold. The Decorated form of a value is left out where the L5K form is written. Whether
+  Studio 5000 imports a file PLCSim wrote has not been tried, for a project made in PLCSim or for one it opened.
+- The controller type and revisions of an opened file are kept, though PLCSim runs every project as a 1769-L16ER-BB1B.
 - Rungs are saved with the instruction names of Logix Designer version 36 and later (EQ, MOVE, SQRT, EXPT, and the
   others version 36 renamed). Studio 5000 version 35 or earlier would not recognize them; whether an earlier name in
   a CPT or CMP expression (SQR, ACS) is still accepted in version 38 has not been checked.
@@ -251,8 +271,11 @@ are not yet confirmed and need a measurement:
   condition, and a timer or counter from its status bits. Compare these marks with Studio 5000 online for each
   instruction.
 - Task properties: PLCSim shows a task's type, period, priority, and scan times in one panel. Studio 5000's dialog has
-  tabs with more; it has not been compared with the real one. Data types are edited as text, one member to a line, where
-  Studio 5000 has a grid.
+  tabs with more; it has not been compared with the real one. Data types and the parameters of Add-On Instructions are
+  edited as text, one to a line, where Studio 5000 has grids, and an event task's timeout and trigger cannot be edited.
+- The structured text editor has line numbers and verify errors. It does not color the text, complete names, show values
+  while the controller runs, or edit while it runs. In an Add-On Instruction's logic, the ladder shows the first values
+  of the parameters, not those of one use of the instruction.
 - The controller's clock (Studio 5000's Date/Time tab in Controller Properties) is not shown; a GSV of WallClockTime
   reads it.
 - A CPT or CMP expression too long for the instruction's box is cut off in the ladder view (the rung text editor shows
@@ -266,7 +289,7 @@ are not yet confirmed and need a measurement:
   dragging. Shift with a click selects several instructions, but only on one wire (a rung, or one leg of a branch). A
   selected branch's end handles move along the wire beside it and along its top leg; compare with Studio 5000's.
 - Routines are added and deleted in the Controller Organizer, but not renamed. A program is added only with a periodic
-  task or a fault handler, and programs cannot be moved between tasks, renamed, or deleted.
+  or event task or a fault handler, and programs cannot be moved between tasks, renamed, or deleted.
 - Undo covers rung edits only, not tags created, deleted, described, changed, or set, and renaming a tag clears it.
 - The tags tabs show a grid with Studio 5000's Name, Value, Alias For, Data Type, and Description columns, and open
   structures, arrays, and integers' bits. Values, names, and types are entered in the fields below the grid, not in it.
@@ -274,7 +297,7 @@ are not yet confirmed and need a measurement:
   there. Changing a tag's type keeps the values that fit, which has not been compared with Studio 5000.
 - PLCSim's Toolbox lists its instructions in the categories, order, and names of Studio 5000 version 38's Toolbox for
   the 1769-L16ER (lab photos). Version 38 also offers these, which PLCSim does not simulate yet: Alarms (ALMA, ALMD),
-  HMI (HMIBC), Input/Output (MSG), Program Control (EOT, SFP, SFR, EVENT), Special (DTR, DDT, FBC), and
+  HMI (HMIBC), Input/Output (MSG), Program Control (EOT, SFP, SFR), Special (DTR, DDT, FBC), and
   the Equipment Phase, Equipment Sequence, and Motion categories, which need equipment phases or motion axes the lab
   station does not have. In the photo of Move/Logical a tooltip hides most of XOR's name; PLCSim shows "Bitwise
   Exclusive OR". A tooltip hides part of FSC's name in the photo of File/Misc.; PLCSim shows "File Search and Compare".
@@ -296,5 +319,5 @@ are not yet confirmed and need a measurement:
 
 ## Programming languages
 
-- Only ladder logic (RLL) is supported. Function Block Diagram (FBD), Structured Text (ST), and Sequential Function
-  Chart (SFC) routines are not, and an L5X file with them does not open.
+- Ladder logic (RLL) and Structured Text (ST) are supported. Function Block Diagram (FBD) and Sequential Function Chart
+  (SFC) routines are kept in the file but do not run, and a JSR to one does not verify.

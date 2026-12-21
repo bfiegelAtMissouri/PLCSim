@@ -27,21 +27,24 @@ public sealed class ControllerOrganizer : UserControl
         var name = new TextBox { PlaceholderText = "New routine name", FontSize = 12, Width = 124 };
         var add = new Button { Content = "Add", FontSize = 12 };
         var delete = new Button { Content = "Delete", FontSize = 12 };
-        ToolTip.SetTip(add, "Add a ladder routine to the open program, for a JSR or FOR to call");
+        ToolTip.SetTip(add, "Add a routine to the open program, for a JSR or FOR to call");
         ToolTip.SetTip(delete, "Delete the open routine");
+        var language = new ComboBox { ItemsSource = new[] { "Ladder", "Text" }, SelectedIndex = 0, FontSize = 12, Width = 92 };
+        ToolTip.SetTip(language, "The language of a new routine: ladder or structured text");
         add.Click += (_, _) =>
         {
-            RoutineAdded?.Invoke((name.Text ?? "").Trim());
+            RoutineAdded?.Invoke((name.Text ?? "").Trim(), 1 == language.SelectedIndex ? RoutineLanguage.StructuredText : RoutineLanguage.Ladder);
             name.Text = "";
         };
         delete.Click += (_, _) => RoutineDeleted?.Invoke();
         var routines = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 4, Margin = new Thickness(4), Children = { name, add, delete } };
-        var fault = new Button { Content = "Fault routine on/off", FontSize = 12, Margin = new Thickness(4, 0, 4, 4) };
+        var fault = new Button { Content = "Fault routine on/off", FontSize = 12 };
+        var second = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 4, Margin = new Thickness(4, 0, 4, 4), Children = { language, fault } };
         ToolTip.SetTip(fault, "Make the open routine its program's fault routine, which runs when an instruction causes a major fault, or an ordinary routine again");
         fault.Click += (_, _) => FaultRoutineToggled?.Invoke();
-        DockPanel.SetDock(fault, Dock.Bottom);
+        DockPanel.SetDock(second, Dock.Bottom);
         DockPanel.SetDock(routines, Dock.Bottom);
-        panel.Children.AddRange([title, fault, routines, new ScrollViewer { Content = tree, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto }]);
+        panel.Children.AddRange([title, second, routines, new ScrollViewer { Content = tree, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto }]);
         Content = panel;
         tree.SelectionChanged += (_, e) =>
         {
@@ -55,8 +58,11 @@ public sealed class ControllerOrganizer : UserControl
     /// <summary>Raised when a routine is clicked.</summary>
     public event Action<Core.Program, Routine>? RoutineChosen;
 
-    /// <summary>Raised with a name to add a routine.</summary>
-    public event Action<string>? RoutineAdded;
+    /// <summary>Raised with a name and language to add a routine.</summary>
+    public event Action<string, RoutineLanguage>? RoutineAdded;
+
+    /// <summary>Raised when an Add-On Instruction's definition is clicked, or New Add-On Instruction (null).</summary>
+    public event Action<Core.Instructions.AddOnDefinition?>? AddOnChosen;
 
     /// <summary>Raised to delete the open routine.</summary>
     public event Action? RoutineDeleted;
@@ -121,6 +127,18 @@ public sealed class ControllerOrganizer : UserControl
             unscheduled.Items.Add(ProgramNode(program));
         }
         tasks.Items.Add(unscheduled);
+        var addOns = Node("Add-On Instructions");
+        foreach (var definition in controller.UserTypes.AddOns)
+        {
+            var node = Node(definition.Name);
+            node.Items.Add(Node("Definition", Panel(() => AddOnChosen?.Invoke(definition))));
+            foreach (var routine in definition.Body.Routines)
+            {
+                node.Items.Add(Node(routine.Name, () => RoutineChosen?.Invoke(definition.Body, routine)));
+            }
+            addOns.Items.Add(node);
+        }
+        addOns.Items.Add(Node("New Add-On Instruction...", Panel(() => AddOnChosen?.Invoke(null))));
         var types = Node("Data Types");
         foreach (var type in controller.UserTypes.All)
         {
@@ -146,6 +164,7 @@ public sealed class ControllerOrganizer : UserControl
         root.Items.Add(HandlerNode("Controller Fault Handler", faultHandler, true));
         root.Items.Add(HandlerNode("Power-Up Handler", powerUp, false));
         root.Items.Add(tasks);
+        root.Items.Add(addOns);
         root.Items.Add(types);
         root.Items.Add(io);
         tree.ItemsSource = null;

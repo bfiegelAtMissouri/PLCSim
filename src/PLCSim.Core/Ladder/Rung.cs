@@ -57,7 +57,16 @@ public sealed class Rung(IEnumerable<RungElement> elements, string comment = "")
     public string Comment { get; set; } = comment;
 
     /// <summary>The rung in Studio 5000's neutral text, as its ASCII rung editor and L5X files write it.</summary>
-    public string Text => RungText.Format(this);
+    public string Text => unreadable ?? RungText.Format(this);
+
+    private string? unreadable;
+
+    /// <summary>What kept a rung's text from being read, or null. Such a rung does not verify, and keeps its text as it
+    /// was.</summary>
+    public string? Problem { get; private init; }
+
+    /// <summary>A rung whose text PLCSim cannot read.</summary>
+    internal static Rung Unreadable(string text, string comment, string problem) => new([], comment) { unreadable = text, Problem = problem };
 
     public static Rung Parse(string text, string comment = "") => new(RungText.Parse(text), comment);
 

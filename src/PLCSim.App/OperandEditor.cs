@@ -37,9 +37,11 @@ public sealed class OperandEditor
     /// <summary>The data types a new tag can have.</summary>
     public static readonly string[] BuiltInTypeNames = ["BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER", "CONTROL", "PID", "STRING"];
 
-    /// <summary>The data types a new tag in a project can have, its user-defined ones last.</summary>
+    /// <summary>The data types a new tag in a project can have, then its user-defined ones and
+    /// Add-On Instructions, and last the structures of structured text's timers, counters, and one-shots.</summary>
     public static List<string> TypeNames(Controller? controller) =>
-        [.. BuiltInTypeNames, .. controller?.UserTypes.All.Select(type => type.Name) ?? []];
+        [.. BuiltInTypeNames, .. controller?.UserTypes.All.Select(type => type.Name) ?? [],
+            .. controller?.UserTypes.AddOns.Select(addOn => addOn.Name) ?? [], "FBD_TIMER", "FBD_COUNTER", "FBD_ONESHOT"];
 
     /// <summary>Reads array dimensions such as 10 or 4,5: an empty list for no text, or null when they are not
     /// valid.</summary>
@@ -118,10 +120,10 @@ public sealed class OperandEditor
     {
         element = instruction;
         index = operandIndex;
-        var definition = InstructionSet.Find(instruction.Mnemonic);
+        var definition = Controller?.FindInstruction(instruction.Mnemonic);
         var kind = definition?.OperandsFor(instruction.OperandTexts).ElementAtOrDefault(operandIndex) ?? OperandKind.Source;
         namesNotTags = kind is OperandKind.Routine or OperandKind.Label or OperandKind.Immediate or OperandKind.Expression
-            or OperandKind.Choice or OperandKind.Mode or OperandKind.SystemName or OperandKind.OutputTag;
+            or OperandKind.Choice or OperandKind.Mode or OperandKind.SystemName or OperandKind.OutputTag or OperandKind.TaskName;
         title.Text = $"{instruction.Mnemonic} operand {operandIndex + 1}: {Describe(kind, definition, operandIndex)}";
         createType.ItemsSource = TypeNames(Controller);
         createType.SelectedItem = DefaultType(kind, definition);
@@ -161,7 +163,7 @@ public sealed class OperandEditor
         {
             return false;
         }
-        return !namesNotTags && null != Controller && Tag.IsValidName(name) && !Operand.TryParseNumber(name, out _, out _)
+        return !namesNotTags && null != Controller && null == Program?.AddOn && Tag.IsValidName(name) && !Operand.TryParseNumber(name, out _, out _)
             && null == Controller.Tags.Find(name) && null == Program?.Tags.Find(name)
             && null == Controller.Tags.FindAlias(name) && null == Program?.Tags.FindAlias(name);
     }
@@ -215,13 +217,16 @@ public sealed class OperandEditor
         OperandKind.String => "a STRING tag",
         OperandKind.OutputTag => "a module's output tag, such as Local:1:O",
         OperandKind.SourceOrString => "a number, a numeric tag, or a STRING tag",
+        OperandKind.TaskName => "the name of an event task",
+        OperandKind.BitSource => "a BOOL tag, 0, or 1",
+        OperandKind.Reference => "a tag of the parameter's type (an array without an index)",
         OperandKind.Choice => "one of " + string.Join(", ", definition?.Choices(index) ?? []),
         _ => "a number",
     };
 
     private static string DefaultType(OperandKind kind, Instruction? definition) => kind switch
     {
-        OperandKind.Bit => "BOOL",
+        OperandKind.Bit or OperandKind.BitSource => "BOOL",
         OperandKind.String => "STRING",
         OperandKind.Structure => definition?.StructureType?.Name ?? "TIMER",
         OperandKind.Source when definition is Trunc => "REAL",
@@ -240,6 +245,28 @@ public sealed class OperandEditor
             foreach (string choice in definition?.Choices(index) ?? [])
             {
                 yield return choice;
+            }
+            yield break;
+        }
+        if (OperandKind.TaskName == kind)
+        {
+            foreach (var task in Controller.Tasks.Where(task => TaskKind.Event == task.Kind))
+            {
+                yield return task.Name;
+            }
+            yield break;
+        }
+        if (OperandKind.BitSource == kind)
+        {
+            kind = OperandKind.Bit;
+        }
+        // An Add-On Instruction's logic can use only its own tags and the status flags.
+        var shared = null == Program ? Controller.Tags : Controller.VisibleTo(Program);
+        if (OperandKind.Reference == kind)
+        {
+            foreach (string name in (Program?.Tags.Tags ?? []).Concat(shared.Tags).Select(tag => tag.Name).Concat(Program?.Tags.Aliases.Keys ?? []).Concat(shared.Aliases.Keys))
+            {
+                yield return name;
             }
             yield break;
         }
@@ -281,7 +308,7 @@ public sealed class OperandEditor
             yield break;
         }
         // Alias tags whose target fits the operand.
-        var aliasNames = (Program?.Tags.Aliases.Keys ?? []).Concat(Controller.Tags.Aliases.Keys).ToList();
+        var aliasNames = (Program?.Tags.Aliases.Keys ?? []).Concat(shared.Aliases.Keys).ToList();
         foreach (string alias in aliasNames)
         {
             DataRef target;
@@ -310,7 +337,7 @@ public sealed class OperandEditor
                 yield return alias;
             }
         }
-        var tags = (Program?.Tags.Tags ?? []).Concat(Controller.Tags.Tags);
+        var tags = (Program?.Tags.Tags ?? []).Concat(shared.Tags);
         foreach (var tag in tags)
         {
             if (tag.IsArray)

@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using PLCSim.Core;
 using PLCSim.Core.Data;
+using PLCSim.Core.Instructions;
 using PLCSim.Core.Ladder;
 
 namespace PLCSim.App;
@@ -86,7 +87,7 @@ public abstract class ProjectPanel : Border
 
 /// <summary>
 /// A task's properties, with what Studio 5000 shows on their Configuration and Monitor tabs: the type, a periodic task's
-/// period and priority, and the scan times. A periodic task can be added here, with a program for it.
+/// period and priority, and the scan times. A periodic or event task can be added here, with a program for it.
 /// </summary>
 public sealed class TaskPanel : ProjectPanel
 {
@@ -102,7 +103,7 @@ public sealed class TaskPanel : ProjectPanel
 
     public TaskPanel()
         : this(new TextBlock(), new TextBox { Width = 90 }, new TextBox { Width = 60 }, new TextBlock { Width = 90 }, new TextBlock { Width = 90 },
-            new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray }, new TextBox { PlaceholderText = "New periodic task name", Width = 220 },
+            new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray }, new TextBox { PlaceholderText = "New task name", Width = 220 },
             new StackPanel { Spacing = 8 })
     {
     }
@@ -117,7 +118,7 @@ public sealed class TaskPanel : ProjectPanel
         var content = (StackPanel)((Border)Child!).Child!;
         content.Children.Insert(content.Children.Count - 1, Line(Label("Maximum:"), maximum, Button("Reset", () => task.ResetMaxScanTime()), Label("Last:"), last));
         content.Children.Insert(content.Children.Count - 1, note);
-        content.Children.Insert(content.Children.Count - 1, Line(newName, Button("Add periodic task", Add)));
+        content.Children.Insert(content.Children.Count - 1, Line(newName, Button("Add periodic task", () => Add(TaskKind.Periodic)), Button("Add event task", () => Add(TaskKind.Event))));
         var close = Button("Close", () => IsVisible = false);
         close.HorizontalAlignment = HorizontalAlignment.Right;
         content.Children.Add(close);
@@ -130,10 +131,11 @@ public sealed class TaskPanel : ProjectPanel
         kind.Text = task.Kind switch
         {
             TaskKind.Periodic => "Type: Periodic. Its programs run once each period.",
-            TaskKind.Event => "Type: Event. PLCSim does not run event tasks yet.",
+            TaskKind.Event => $"Type: Event. EVENT({task.Name}) runs its programs"
+                + (task.HasTimeout ? ", and so does its period when nothing has triggered it." : "."),
             _ => "Type: Continuous. Its programs run again as soon as they end.",
         };
-        periodic.IsVisible = TaskKind.Periodic == task.Kind;
+        periodic.IsVisible = TaskKind.Continuous != task.Kind;
         period.Text = (task.PeriodMicroseconds / 1000.0).ToString("0.###", CultureInfo.InvariantCulture);
         priority.Text = task.Priority.ToString(CultureInfo.InvariantCulture);
         note.Text = $"PLCSim takes every run of a task to last {controller.ScanMicroseconds / 1000.0:0.###} ms; the time a real scan takes has not been measured yet.";
@@ -172,7 +174,7 @@ public sealed class TaskPanel : ProjectPanel
         task.Priority = number;
     }
 
-    private void Add()
+    private void Add(TaskKind kind)
     {
         string name = (newName.Text ?? "").Trim();
         if (!MayChange())
@@ -184,8 +186,8 @@ public sealed class TaskPanel : ProjectPanel
             Problem.Text = $"\"{name}\" is not a new, valid task name.";
             return;
         }
-        CrashLog.Note($"add periodic task {name}");
-        var added = new ControllerTask(name, TaskKind.Periodic);
+        CrashLog.Note($"add {kind} task {name}");
+        var added = new ControllerTask(name, kind);
         Controller.Tasks.Add(added);
         Projects.AddProgram(Controller, name + "Program").Task = added;
         newName.Text = "";
@@ -291,6 +293,123 @@ public sealed class DataTypePanel : ProjectPanel
         }
         CrashLog.Note($"delete data type {type.Name}");
         TagEdit.DeleteUserType(Controller, type);
+        IsVisible = false;
+        Changed();
+    }
+}
+
+/// <summary>An Add-On Instruction's definition as text, one parameter or local tag to a line, to make, change, or delete it.
+/// Its logic is edited as a routine.</summary>
+public sealed class AddOnPanel : ProjectPanel
+{
+    private readonly TextBox name;
+    private readonly TextBox description;
+    private readonly TextBox members;
+    private readonly CheckBox prescan;
+    private readonly CheckBox enableInFalse;
+    private readonly Button delete;
+    private readonly ComboBox language;
+    private AddOnDefinition? definition;
+
+    public AddOnPanel()
+        : this(new TextBox { PlaceholderText = "Add-On Instruction name", Width = 260 }, new TextBox { PlaceholderText = "What it does" },
+            new TextBox
+            {
+                AcceptsReturn = true, Height = 220, FontFamily = new FontFamily("Consolas, Menlo, monospace"),
+                PlaceholderText = "Input Speed : REAL\nOutput Fast : BOOL  // a description\nInOut Samples : DINT[10]\nLocal Delay : TIMER",
+            },
+            new CheckBox { Content = "Use a Prescan routine" }, new CheckBox { Content = "Use an EnableInFalse routine" },
+            new ComboBox { ItemsSource = new[] { "Ladder", "Structured text" }, SelectedIndex = 0, Width = 150 })
+    {
+    }
+
+    private AddOnPanel(TextBox name, TextBox description, TextBox members, CheckBox prescan, CheckBox enableInFalse, ComboBox language)
+        : base(Line(name, Label("New routines:"), language), description, new TextBlock
+        {
+            Text = "Parameters and local tags, one to a line, in the order a rung gives them. Input and Output parameters are copied, and are a BOOL, SINT, "
+                + "INT, DINT, or REAL; InOut works on the tag itself; Local tags are only for the logic. Write optional after the type of a parameter a rung "
+                + "does not give, and = 5 for a first value.",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Brushes.DimGray,
+        }, members, Line(prescan, enableInFalse))
+    {
+        (this.name, this.description, this.members, this.prescan, this.enableInFalse, this.language) = (name, description, members, prescan, enableInFalse, language);
+        delete = Button("Delete", Delete);
+        var buttons = Line(delete, Button("Cancel", () => IsVisible = false), Button("OK", Accept));
+        buttons.HorizontalAlignment = HorizontalAlignment.Right;
+        ((StackPanel)((Border)Child!).Child!).Children.Add(buttons);
+    }
+
+    /// <summary>Shows a definition to change, or with none an empty form for a new one.</summary>
+    public void Show(Controller controller, AddOnDefinition? shown)
+    {
+        definition = shown;
+        Open(controller, null == shown ? "New Add-On Instruction" : $"Add-On Instruction - {shown.Name}");
+        name.Text = shown?.Name ?? "";
+        name.IsEnabled = null == shown;
+        description.Text = shown?.Description ?? "";
+        members.Text = shown?.FormatMembers() ?? "";
+        prescan.IsChecked = shown?.RunsPrescan ?? false;
+        enableInFalse.IsChecked = shown?.RunsEnableInFalse ?? false;
+        delete.IsVisible = null != shown;
+    }
+
+    private void Accept()
+    {
+        if (!MayChange())
+        {
+            return;
+        }
+        string addOnName = (name.Text ?? "").Trim();
+        CrashLog.Note($"set Add-On Instruction {addOnName}");
+        try
+        {
+            if (null == definition && null != Controller.UserTypes.Find(addOnName))
+            {
+                throw new ArgumentException($"A data type or Add-On Instruction named {addOnName} already exists.");
+            }
+            var next = new AddOnDefinition(addOnName, AddOnDefinition.ParseMembers(members.Text ?? "", Controller.UserTypes, definition), (description.Text ?? "").Trim())
+            {
+                RunsPrescan = true == prescan.IsChecked,
+                RunsEnableInFalse = true == enableInFalse.IsChecked,
+            };
+            TagEdit.SetAddOn(Controller, next);
+            AddRoutine(next, AddOnDefinition.Logic, true);
+            AddRoutine(next, AddOnDefinition.Prescan, next.RunsPrescan);
+            AddRoutine(next, AddOnDefinition.EnableInFalse, next.RunsEnableInFalse);
+            IsVisible = false;
+            Changed();
+        }
+        catch (Exception exception) when (exception is FormatException or ArgumentException or OverflowException)
+        {
+            Problem.Text = exception.Message;
+        }
+    }
+
+    private void AddRoutine(AddOnDefinition to, string routine, bool wanted)
+    {
+        if (wanted && null == to.Find(routine))
+        {
+            to.Body.Routines.Add(1 == language.SelectedIndex
+                ? new Routine(routine, RoutineLanguage.StructuredText)
+                : new Routine(routine) { Rungs = { new Rung([]) } });
+        }
+    }
+
+    private void Delete()
+    {
+        if (null == definition || !MayChange())
+        {
+            return;
+        }
+        var users = TagEdit.UsersOf(Controller, definition);
+        if (users.Count > 0)
+        {
+            Problem.Text = $"{definition.Name} is in use by {string.Join(", ", users.Take(5))}{(users.Count > 5 ? ", and others" : "")}.";
+            return;
+        }
+        CrashLog.Note($"delete Add-On Instruction {definition.Name}");
+        TagEdit.DeleteAddOn(Controller, definition);
         IsVisible = false;
         Changed();
     }
