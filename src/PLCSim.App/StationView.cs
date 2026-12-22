@@ -60,6 +60,7 @@ public sealed class StationView : Control
     private sealed record FixtureSwitchHit(Rect Area, Fixture Fixture) : Hit(Area);
     private sealed record SupplyHit(Rect Area, Supply24 Supply) : Hit(Area);
     private sealed record PartHit(Rect Area, AddedPart Part) : Hit(Area);
+    private sealed record ActionHit(Rect Area, Action Run) : Hit(Area);
     private sealed record KnobHit(Rect Area, Fixture Fixture) : Hit(Area);
 
     private readonly List<Hit> hits = [];
@@ -208,6 +209,10 @@ public sealed class StationView : Control
                 break;
             case FixtureSwitchHit fixture:
                 fixture.Fixture.On = !fixture.Fixture.On;
+                Changed?.Invoke();
+                break;
+            case ActionHit action:
+                action.Run();
                 Changed?.Invoke();
                 break;
             case SupplyHit supply:
@@ -861,12 +866,92 @@ public sealed class StationView : Control
                 Label($"{knob.Knob * 100:0}%", area.Right - 14, area.Y + 18, Brushes.DimGray, 8);
                 Jacks(jacks, (knob.High, "+"), (knob.Wiper, "W"), (knob.Low, "-"));
                 break;
+            case Conveyor conveyor:
+                DrawConveyor(conveyor, area);
+                break;
             case Voltmeter meter:
                 var screen = new Rect(area.X + 10, area.Y + 28, area.Width - 20, 28);
                 dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xC8, 0xD4, 0xBC)), Outline, screen, 3, 3);
                 Label(meter.Reading is { } volts ? volts.ToString("0.00", CultureInfo.InvariantCulture) + " V" : "- - -", screen.Center.X, screen.Y + 6, Brushes.Black, 13, true);
                 Jacks(jacks, (meter.Plus, "+"), (meter.Minus, "-"));
                 break;
+        }
+    }
+
+    private void PushKey(string text, Rect area, Action run)
+    {
+        dc!.DrawRectangle(Palette.Tab, ThinGray, area, 3, 3);
+        Label(text, area.Center.X, area.Center.Y - 6, Brushes.Black, 9);
+        hits.Add(new ActionHit(area, run));
+    }
+
+    private void DrawConveyor(Conveyor conveyor, Rect area)
+    {
+        double left = area.X + 24;
+        double length = area.Width - 130;
+        double belt = area.Y + 84;
+        double At(double position) => left + length * position;
+        PushKey("Add metal part", new Rect(area.X + 10, area.Y + 6, 84, 18), () => Placed(conveyor, true));
+        PushKey("Add plastic part", new Rect(area.X + 100, area.Y + 6, 84, 18), () => Placed(conveyor, false));
+        PushKey("Clear", new Rect(area.Right - 52, area.Y + 6, 42, 18), conveyor.Clear);
+
+        // The belt, with marks that move, and the slide below the diverter.
+        beltOffset = 0 == conveyor.Direction ? beltOffset : (beltOffset + conveyor.Direction * 0.6 + 16) % 16;
+        var slide = new StreamGeometry();
+        using (var g = slide.Open())
+        {
+            g.BeginFigure(new Point(At(Conveyor.DiverterAt) - 16, belt + 12), true);
+            g.LineTo(new Point(At(Conveyor.DiverterAt) + 24, belt + 12));
+            g.LineTo(new Point(At(Conveyor.DiverterAt) + 40, belt + 52));
+            g.LineTo(new Point(At(Conveyor.DiverterAt), belt + 52));
+            g.EndFigure(true);
+        }
+        dc!.DrawGeometry(Brushes.LightGray, ThinGray, slide);
+        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x38, 0x3C, 0x40)), Outline, new Rect(left - 14, belt - 12, length + 28, 24), 12, 12);
+        for (double x = left - 8 + beltOffset; x < left + length + 8; x += 16)
+        {
+            dc.DrawLine(new Pen(Brushes.DimGray, 1), new Point(x, belt - 9), new Point(x, belt + 9));
+        }
+        foreach (var (position, name, on) in new[] { (Conveyor.OpticalAt, "Optical", conveyor.SeesPart), (Conveyor.InductiveAt, "Inductive", conveyor.SeesMetal) })
+        {
+            var sensor = new Rect(At(position) - 6, belt - 32, 12, 16);
+            dc.DrawRectangle(ControllerFill, Outline, sensor, 2, 2);
+            dc.DrawEllipse(on ? LedAmber : LedOff, null, new Point(sensor.Center.X, sensor.Y + 5), 3, 3);
+            Label(name, sensor.Center.X, sensor.Y - 12, Brushes.Black, 8);
+        }
+        var hinge = new Point(At(Conveyor.DiverterAt) - 12, belt - 14);
+        dc.DrawLine(new Pen(conveyor.Diverting ? Palette.Selection : Brushes.SteelBlue, 5, lineCap: PenLineCap.Round), hinge,
+            conveyor.Diverting ? new Point(hinge.X + 30, belt + 10) : new Point(hinge.X + 32, belt - 15));
+        Label("Diverter", hinge.X + 16, belt - 44, Brushes.Black, 8);
+        foreach (var item in conveyor.Items)
+        {
+            dc.DrawEllipse(item.IsMetal ? Brushes.Silver : new SolidColorBrush(Color.FromRgb(0xC8, 0x50, 0x30)), Outline, new Point(At(item.Position), belt), 10, 9);
+        }
+        string Count((int Metal, int Plastic) bin) => $"{bin.Metal} metal, {bin.Plastic} plastic";
+        Label("Slide: " + Count(conveyor.OnSlide), At(Conveyor.DiverterAt) - 78, belt + 34, Brushes.Black, 9);
+        Label("Off the end:", area.Right - 48, belt - 14, Brushes.Black, 9);
+        Label($"{conveyor.OffEnd.Metal} metal", area.Right - 48, belt - 1, Brushes.Black, 9);
+        Label($"{conveyor.OffEnd.Plastic} plastic", area.Right - 48, belt + 11, Brushes.Black, 9);
+        string[] names = ["24V", "0V", "FWD", "REV", "DIV", "OPT", "IND"];
+        for (int i = 0; i < names.Length; ++i)
+        {
+            double x = area.X + 30 + 48 * i;
+            Jack(conveyor.Terminal(names[i]), x, area.Bottom - 26);
+            Label(names[i], x, area.Bottom - 16, Brushes.Black, 8);
+        }
+        if (!conveyor.HasPower)
+        {
+            Label("No power", area.Right - 48, area.Bottom - 30, Brushes.Firebrick, 10);
+        }
+    }
+
+    private double beltOffset;
+
+    private void Placed(Conveyor conveyor, bool metal)
+    {
+        if (!conveyor.Place(metal))
+        {
+            Message?.Invoke("There is a part at the start of the belt already.");
         }
     }
 

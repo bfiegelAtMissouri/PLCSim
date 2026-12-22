@@ -81,6 +81,7 @@ public sealed record PartKind(string Key, string Name, string Prefix, Func<strin
         new("Relay", "Relay, 24 V coil", "CR", id => new Relay(id, id, 1, JackColor.Red, jackContacts: true)),
         new("Potentiometer", "Potentiometer (knob)", "POT", id => new Potentiometer(id, id) { Knob = 0.5 }),
         new("Voltmeter", "Voltmeter", "VM", id => new Voltmeter(id, id)),
+        new("Conveyor", "Sorting conveyor", "CV", id => new Conveyor(id, id), 440, 190),
         Micro820,
     ];
 }

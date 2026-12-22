@@ -106,7 +106,7 @@ public sealed class Toolbox : UserControl
             ("OTE", "Direct Coil"), ("REV_COIL", "Reverse Coil"), ("OTL", "Set Coil"), ("OTU", "Reset Coil"),
             ("P_COIL", "Pulse Rising Edge Coil"), ("N_COIL", "Pulse Falling Edge Coil"),
         ]),
-        ("Timers", [("TON", "On-Delay Timer"), ("TOF", "Off-Delay Timer"), ("TP", "Pulse Timer")]),
+        ("Timers", [("TON", "On-Delay Timer"), ("TOF", "Off-Delay Timer"), ("TP", "Pulse Timer"), ("TONOFF", "On-Delay and Off-Delay")]),
         ("Counters", [("CTU", "Count Up"), ("CTD", "Count Down"), ("CTUD", "Count Up and Down")]),
         ("Boolean", [("R_TRIG", "Rising Edge"), ("F_TRIG", "Falling Edge"), ("SR", "Set Dominant"), ("RS", "Reset Dominant")]),
         ("Compare",
@@ -116,9 +116,21 @@ public sealed class Toolbox : UserControl
         ("Arithmetic",
         [
             ("ADD", "Addition"), ("SUB", "Subtraction"), ("MUL", "Multiplication"), ("DIV", "Division"), ("MOD", "Remainder"), ("NEG", "Negate"),
-            ("ABS", "Absolute Value"), ("SQRT", "Square Root"), ("MOVE", "Move"),
+            ("ABS", "Absolute Value"), ("SQRT", "Square Root"), ("POW", "Power"), ("EXPT", "Integer Power"), ("LOG", "Logarithm, Base 10"), ("TRUNC", "Truncate"),
+            ("SIN", "Sine"), ("COS", "Cosine"), ("TAN", "Tangent"), ("ASIN", "Arc Sine"), ("ACOS", "Arc Cosine"), ("ATAN", "Arc Tangent"), ("RAND", "Random Number"),
+            ("MOVE", "Move"),
         ]),
-        ("Data", [("MIN", "Minimum"), ("MAX", "Maximum"), ("LIMIT", "Limit"), ("SCALER", "Scale a Value")]),
+        ("Binary",
+        [
+            ("AND_MASK", "AND Bits"), ("OR_MASK", "OR Bits"), ("XOR_MASK", "XOR Bits"), ("NOT_MASK", "NOT Bits"), ("SHL", "Shift Left"), ("SHR", "Shift Right"),
+            ("ROL", "Rotate Left"), ("ROR", "Rotate Right"),
+        ]),
+        ("Data Manipulation", [("AVERAGE", "Running Average"), ("MIN", "Minimum"), ("MAX", "Maximum")]),
+        ("Process Control",
+        [
+            ("DERIVATE", "Rate of Change"), ("HYSTER", "Hysteresis"), ("INTEGRAL", "Integral over Time"), ("IPIDCONTROLLER", "PID Controller"), ("LIMIT", "Limit"), ("SCALER", "Scale a Value"),
+        ]),
+        ("Alarm", [("LIM_ALRM", "Limit Alarm")]),
         ("Data Conversion",
         [
             ("ANY_TO_BOOL", "To BOOL"), ("ANY_TO_DINT", "To DINT"), ("ANY_TO_INT", "To INT"), ("ANY_TO_LINT", "To LINT"), ("ANY_TO_REAL", "To REAL"),
@@ -180,20 +192,25 @@ public sealed class Toolbox : UserControl
         Filter();
     }
     private const string AddOns = "Add-On";
+    private const string Blocks = "User-Defined";
+
+    /// <summary>Lists a Micro800 project's own functions and function blocks in a category of their own.</summary>
+    public void ShowBlocks(IEnumerable<Core.Micro800.MicroBlockDefinition> definitions) => ShowOwn(Blocks, [.. definitions.Select(d => (d.Name, d.Name))]);
 
     /// <summary>Lists the project's Add-On Instructions in a category of their own.</summary>
-    public void ShowAddOns(IEnumerable<Core.Instructions.AddOnDefinition> definitions)
+    public void ShowAddOns(IEnumerable<Core.Instructions.AddOnDefinition> definitions) => ShowOwn(AddOns, [.. definitions.Select(d => (d.Name, d.Name))]);
+
+    private void ShowOwn(string category, (string, string)[] items)
     {
-        if (groups.FindIndex(group => AddOns == (string)group.Header.Tag!) is var at and >= 0)
+        if (groups.FindIndex(group => category == (string)group.Header.Tag!) is var at and >= 0)
         {
             list.Children.Remove(groups[at].Header);
             list.Children.Remove(groups[at].Items);
             groups.RemoveAt(at);
         }
-        var items = definitions.Select(definition => (definition.Name, definition.Name)).ToArray();
         if (items.Length > 0)
         {
-            AddCategory(AddOns, items, 2); // after Common
+            AddCategory(category, items, 2); // after Common
         }
         Filter();
     }
@@ -262,8 +279,10 @@ public sealed class Toolbox : UserControl
         "OTU" => "(R)",
         "P_COIL" => "(P)",
         "N_COIL" => "(N)",
+        "IPIDCONTROLLER" => "PID",
+        "DERIVATE" or "INTEGRAL" or "LIM_ALRM" or "AVERAGE" => key[..5],
         _ when key.StartsWith("ANY_TO_", StringComparison.Ordinal) => "ANY_TO",
-        _ => Core.Micro800.MicroInstructionSet.Find(key)?.BoxTitle ?? key,
+        _ => Core.Micro800.MicroInstructionSet.Find(key)?.BoxTitle ?? "[ ]", // one of the project's own
     };
 
     private Control Row(string key, string name)

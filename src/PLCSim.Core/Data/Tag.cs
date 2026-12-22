@@ -83,6 +83,52 @@ public sealed class Tag
 
     public string Description { get; set; } = "";
 
+    /// <summary>For a Micro800 variable, the value it starts with, as typed (T#3s, TRUE, 2.5), or empty for 0.</summary>
+    public string Initial { get; private set; } = "";
+
+    /// <summary>For a Micro800 variable, whether it keeps its value without power.</summary>
+    public bool IsRetained { get; set; }
+
+    /// <summary>Sets the initial value, and the value with it. Returns why the text was refused, or null.</summary>
+    public string? SetInitial(string text)
+    {
+        string t = text.Trim();
+        if (Type is not AtomicType)
+        {
+            return 0 == t.Length ? null : $"A {Type.Name} has no initial value.";
+        }
+        string value = t.ToUpperInvariant() switch { "TRUE" => "1", "FALSE" => "0", _ => t };
+        var trial = new Tag(Type, Length, Name);
+        if (t.Length > 0 && trial.Element(0).SetFromText(value) is { } problem)
+        {
+            return problem;
+        }
+        Initial = t;
+        Initialize();
+        return null;
+    }
+
+    /// <summary>Puts the variable at its initial value: every element of an array, and 0 where there is none.</summary>
+    internal void Initialize()
+    {
+        Array.Clear(Data);
+        if (Type is StructType { Defaults: { } defaults })
+        {
+            for (int i = 0; i < Count; ++i)
+            {
+                defaults(Element(i));
+            }
+        }
+        if (Initial.Length > 0)
+        {
+            string value = Initial.ToUpperInvariant() switch { "TRUE" => "1", "FALSE" => "0", _ => Initial };
+            for (int i = 0; i < Count; ++i)
+            {
+                Element(i).SetFromText(value);
+            }
+        }
+    }
+
     /// <summary>For a tag whose values an L5X file held in a form PLCSim reads only in part: its bytes as they were read, and
     /// the file's own data, which is written back while the bytes have not changed.</summary>
     internal (byte[] Read, IReadOnlyList<System.Xml.Linq.XElement> Data)? FileData { get; set; }

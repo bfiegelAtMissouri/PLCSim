@@ -264,6 +264,10 @@ public static class LadderEdit
     /// <summary>Replaces one operand of an instruction.</summary>
     public static void SetOperand(InstructionElement element, int index, string text)
     {
+        while (element.OperandTexts.Count <= index)
+        {
+            element.OperandTexts.Add("?"); // an output of a Micro800 block that had no variable
+        }
         element.OperandTexts[index] = string.IsNullOrWhiteSpace(text) ? "?" : text.Trim();
         // GSV and SSV: a class with one object, such as WallClockTime, has an empty Instance Name.
         if (element.Mnemonic is "GSV" or "SSV" && index < 2)

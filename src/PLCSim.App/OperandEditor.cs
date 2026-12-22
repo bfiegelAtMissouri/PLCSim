@@ -122,16 +122,18 @@ public sealed class OperandEditor
         element = instruction;
         index = operandIndex;
         var definition = Controller?.FindInstruction(instruction.Mnemonic);
-        var kind = definition?.OperandsFor(instruction.OperandTexts).ElementAtOrDefault(operandIndex) ?? OperandKind.Source;
+        string current = instruction.OperandTexts.ElementAtOrDefault(operandIndex) ?? "?";
+        var texts = instruction.OperandTexts.Concat(Enumerable.Repeat("?", Math.Max(0, operandIndex + 1 - instruction.OperandTexts.Count))).ToList();
+        var kind = definition?.OperandsFor(texts).ElementAtOrDefault(operandIndex) ?? OperandKind.Source;
         namesNotTags = kind is OperandKind.Routine or OperandKind.Label or OperandKind.Immediate or OperandKind.Expression
             or OperandKind.Choice or OperandKind.Mode or OperandKind.SystemName or OperandKind.OutputTag or OperandKind.TaskName;
         title.Text = $"{instruction.Mnemonic} operand {operandIndex + 1}: {(definition is Core.Micro800.MicroInstruction micro ? DescribeMicro(micro, operandIndex) : Describe(kind, definition, operandIndex))}";
         createType.ItemsSource = TypeNames(Controller);
-        createType.SelectedItem = definition is Core.Micro800.MicroInstruction block ? block.VariableType(operandIndex).Name : DefaultType(kind, definition);
+        createType.SelectedItem = definition is Core.Micro800.MicroInstruction block ? block.TypeFor(operandIndex).Name : DefaultType(kind, definition);
         candidates = () => null == Controller?.Micro820 ? Candidates(kind, definition)
             : Candidates(kind, definition).Where(name => !name.Contains(':', StringComparison.Ordinal));
         entry.ItemsSource = candidates().ToList();
-        entry.Text = "?" == instruction.OperandTexts[operandIndex] ? "" : instruction.OperandTexts[operandIndex];
+        entry.Text = "?" == current ? "" : current;
         UpdateCreateRow();
         popup.PlacementRect = area;
         popup.IsOpen = true;
@@ -169,7 +171,7 @@ public sealed class OperandEditor
         {
             return false;
         }
-        return !namesNotTags && null != Controller && null == Program?.AddOn && Tag.IsValidName(name) && !Operand.TryParseNumber(name, out _, out _)
+        return !namesNotTags && null != Controller && null == Program?.AddOn && null == Program?.Block && Tag.IsValidName(name) && !Operand.TryParseNumber(name, out _, out _)
             && null == Controller.Tags.Find(name) && null == Program?.Tags.Find(name)
             && null == Controller.Tags.FindAlias(name) && null == Program?.Tags.FindAlias(name);
     }
@@ -203,8 +205,12 @@ public sealed class OperandEditor
 
     private static string DescribeMicro(Core.Micro800.MicroInstruction block, int index)
     {
-        string label = 0 == block.OperandLabels[index].Length ? "" : block.OperandLabels[index] + ", ";
-        string type = block.VariableType(index).Name;
+        string label = 0 == block.LabelFor(index).Length ? "" : block.LabelFor(index) + ", ";
+        string type = block.TypeFor(index).Name;
+        if (block.IsOptional(index))
+        {
+            return $"{label}an output: a {type} variable for it, or empty for none";
+        }
         return label + (block.Operands[index] switch
         {
             OperandKind.Structure => $"a {type} instance: a variable that holds this block's state",

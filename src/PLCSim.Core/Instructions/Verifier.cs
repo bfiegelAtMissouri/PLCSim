@@ -46,6 +46,11 @@ internal static class Verifier
                 // A Micro800 program writes BOOL values as TRUE and FALSE.
                 text = text.Trim().ToUpperInvariant() switch { "TRUE" => "1", "FALSE" => "0", _ => text };
             }
+            if ("?" == text.Trim() && definition.IsOptional(i))
+            {
+                operands[i] = Operand.Parse("0");
+                continue;
+            }
             // A pseudo-operand not yet entered (a new timer's preset) counts as 0, as the structure's member is.
             if (OperandKind.Immediate == kinds[i] && "?" == text.Trim() && definition.PseudoOperands.Members.Any(m => m.Operand == i))
             {
@@ -231,6 +236,16 @@ internal static class Verifier
                 yield return "MCR must be the last instruction of its rung.";
             }
         }
+    }
+
+    /// <summary>On a Micro800, a coil ends its wire: nothing may follow it, or a branch that holds one (2080-RM001, Coil).</summary>
+    public static IEnumerable<string> CheckCoils(Rung rung)
+    {
+        static bool HasCoil(RungElement element) => element is BranchElement branch ? branch.Legs.Any(leg => leg.Any(HasCoil))
+            : element is InstructionElement { Mnemonic: "OTE" or "OTL" or "OTU" or "REV_COIL" or "P_COIL" or "N_COIL" };
+        static bool Followed(List<RungElement> series) => series.SkipLast(1).Any(HasCoil)
+            || series.OfType<BranchElement>().SelectMany(branch => branch.Legs).Any(Followed);
+        return Followed(rung.Elements) ? ["A coil must be the last thing on its wire. For two coils, put them on the levels of a branch."] : [];
     }
 
     /// <summary>Label names used more than once in a routine (each must be unique), for the whole routine or only

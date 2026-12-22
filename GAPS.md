@@ -247,8 +247,9 @@ are not yet confirmed and need a measurement:
 
 ## Micro820
 
-PLCSim follows 2080-RM001B (2014) for the instructions and 2080-UM005G (2023) for the controller. "Measure" here means
-on a Micro820 with Connected Components Workbench (CCW).
+PLCSim follows 2080-RM001B (2014) for the instructions, 2080-UM005G (2023) for the controller, and 9328-QR001B (2018)
+for rung text. tools/LabChecks/MICRO820.md has the steps that would settle most of these with Connected Components
+Workbench (CCW) and a controller.
 
 - A current edition of 2080-RM001 has not been compared; the instructions may have changed since 2014.
 - CTU stops counting at PV, and CTD at 0. The manual says that they count to a given value, not what a further count does.
@@ -258,26 +259,38 @@ on a Micro820 with Connected Components Workbench (CCW).
 - Division by zero, and a SCALER with equal input limits, stop PLCSim's controller with a message. What a real one
   does is not documented.
 - Edge contacts and R_TRIG see a contact that is already on at the first scan as an edge.
-- A number for a REAL input must be written with a decimal point, and tags are never converted. Compare CCW's error
-  messages.
+- TONOFF starts its ET again from 0 when the rung goes back before a delay is over.
+- LIM_ALRM turns an alarm on at its limit and off half of EPS inside it. The manual says only that half of EPS is used.
+- A number for a REAL input must be written with a decimal point, and values are never converted. Compare CCW's messages.
 - The analog variables are taken to be UINT, with 0 to 4095 for 0 to 10 V in both directions; the manual gives 4095
-  for the inputs. A project in CCW shows the type. The digital side of inputs 0 to 3 turns on only at 24 V, and the
-  voltage at which a real one does is not modeled. Input filters, latches, and calibration are not modeled.
+  for the inputs. The digital side of inputs 0 to 3 turns on only at 24 V. Input filters, latches, and calibration are
+  not modeled.
 - Every cycle takes 1 ms. The real cycle time depends on the program, and is not measured.
-- Without power every variable goes to 0. A real one keeps up to 400 bytes of variables chosen as retained, and gives
-  the others their initial values; PLCSim has no such settings. It goes back to the mode it was in; the setting for
-  that is not modeled.
-- The names of contacts, coils, and operators in PLCSim's rung text (XIC, REV_COIL, ADD) have not been compared with
-  the text CCW accepts. If they agree, rungs can be copied from one to the other.
-- Not simulated: structured text and Function Block Diagram, user-defined functions and function blocks, several
-  programs in a project, arrays of the user's in the variable list, initial values, forces, changes while running,
-  interrupts, TONOFF, the string, date, LREAL, BYTE, WORD, and ULINT types, IPIDCONTROLLER, the remaining instructions
-  of 2080-RM001, plug-in modules, the microSD card, and communication. Variable names follow Logix's limit of 40
-  characters, not CCW's 128.
+- After a power cut the controller goes back to the mode it was in; the setting for that is not modeled. Setting an
+  initial value in PLCSim also gives the variable that value at once.
+- IPIDCONTROLLER follows the manual's block diagram, with its times taken as seconds, and its output is not limited.
+  How often a real one samples, and its automatic tuning, are not described well enough to simulate.
+- Rung text: Rockwell's published examples show BST, NXB, BND, XIC, XIO, OTE, TON, and ATN. The other names PLCSim
+  writes (OTL, OTU, EQU, GRT, MOV, and the rest under the names Logix had before version 36, and P_CONTACT, N_CONTACT,
+  REV_COIL, P_COIL, and N_COIL, which are PLCSim's own) have not been pasted into CCW. Rung comments, aliases, and
+  variables are not in the text.
+- Variables cannot be moved between PLCSim and CCW: the file CCW exports is not documented. An exported file would
+  show it.
+- Structured text: the order of operations is not in the manual; PLCSim's has the comparisons before AND, XOR, and OR.
+  Inputs of a block are given in order only, since a user of CCW reports that it refuses them by name.
+- User-defined blocks: whether a body can use global variables is not stated; PLCSim lets it. Their parameters are single
+  values.
+- Arrays start at element 0; in CCW they start where the project says.
+- Not simulated: Function Block Diagram, forces, changes while running, interrupts, the STRING, DATE, LREAL, BYTE,
+  WORD, DWORD, ULINT, and LWORD types, the remaining instructions of 2080-RM001 (COP, STACKINT, MUX, the string,
+  serial port, communication, high-speed counter, recipe, and data log ones), plug-in modules, the microSD card, and
+  communication. Names follow Logix's limit of 40 characters, not CCW's 128.
 - The other Micro820 models (with transistor outputs or AC inputs) and the 2080-L20E that replaces this one are not
   offered.
-- Part voltages are ideal: a potentiometer's middle keeps its voltage whatever is connected to it, and a second supply
+- Voltages are ideal: a potentiometer's middle keeps its voltage whatever is connected to it, and a second supply
   cannot be added.
+- The sorting conveyor's layout, speed, and connections are PLCSim's, not those of a product. A real trainer's wiring
+  list and dimensions would let it be copied.
 
 ## Data
 

@@ -14,10 +14,17 @@ public static class MicroProjects
     public static Controller Create(string name)
     {
         var controller = new Controller(ControllerModel.Micro820) { Name = name };
-        var program = new Program("Prog1") { MainRoutineName = "Ladder" };
-        program.Routines.Add(new Routine("Ladder") { Rungs = { new Rung([]) } });
-        controller.Programs.Add(program);
+        AddProgram(controller, "Prog1", RoutineLanguage.Ladder);
         return controller;
+    }
+
+    /// <summary>Adds a program, which runs after the others in each cycle.</summary>
+    public static Program AddProgram(Controller controller, string name, RoutineLanguage language)
+    {
+        var routine = RoutineLanguage.StructuredText == language ? new Routine("Text", language) : new Routine("Ladder") { Rungs = { new Rung([]) } };
+        var program = new Program(name) { MainRoutineName = routine.Name, Routines = { routine } };
+        controller.Programs.Add(program);
+        return program;
     }
 
     /// <summary>A start/stop circuit with a timer. The stop button is a normally closed one, so its contact in the program is
@@ -46,6 +53,54 @@ public static class MicroProjects
         return controller;
     }
 
+    /// <summary>Sorts parts on the conveyor: the belt runs while the switch is on, metal parts go to the slide, and every part
+    /// is counted.</summary>
+    public static Controller CreateSorting(string name)
+    {
+        var controller = Create(name);
+        foreach (var (alias, target) in new[] { ("RunSwitch", "_IO_EM_DI_04"), ("PartSeen", "_IO_EM_DI_05"), ("MetalSeen", "_IO_EM_DI_06"),
+            ("BeltForward", "_IO_EM_DO_00"), ("Diverter", "_IO_EM_DO_01") })
+        {
+            controller.Tags.AddAlias(alias, target);
+        }
+        controller.Tags.Add(new Tag("DivertTime", MicroTypes.Tof) { Description = "Holds the diverter until the metal part has reached it" });
+        controller.Tags.Add(new Tag("Parts", MicroTypes.Ctu) { Description = "Parts counted since the belt was started" });
+        controller.Tags.Add(new Tag("BatchDone", AtomicType.Bool) { Description = "100 parts have gone by" });
+        var rungs = controller.Programs[0].Routines[0].Rungs;
+        rungs.Clear();
+        rungs.AddRange([
+            Rung.Parse("XIC(RunSwitch)OTE(BeltForward);", "The belt runs while the selector switch is on."),
+            Rung.Parse("XIC(MetalSeen)TOF(DivertTime,T#1500ms)OTE(Diverter);", "A metal part turns the diverter on, and the timer holds it on until the part gets there."),
+            Rung.Parse("XIC(PartSeen)CTU(Parts,_SYSVA_FIRST_SCAN,100)OTE(BatchDone);", "Count every part that passes the optical sensor."),
+        ]);
+        return controller;
+    }
+
+    /// <summary>A bench with a Micro820, a selector switch, and the sorting conveyor, wired and programmed.</summary>
+    public static Station.Station CreateSortingBench()
+    {
+        var station = Bench.Create();
+        var micro = (Micro820Terminals)station.AddPart(PartKind.Micro820, 130, 10).Part;
+        micro.Load(CreateSorting(micro.Id));
+        station.AddPart(PartKind.All.First(k => "Selector" == k.Key), 20, 212);
+        station.AddPart(PartKind.All.First(k => "Conveyor" == k.Key), 650, 10);
+        Wire(station, ("PS.+V", "PLC1.+DC24"), ("PS.-V", "PLC1.-DC24(2)"), ("PLC1.-DC24(3)", "PLC1.COM0"), ("PLC1.+DC24", "PLC1.CM0"), ("PLC1.CM0", "PLC1.CM1"),
+            ("PS.+V", "SS1.A"), ("SS1.B", "PLC1.I-04"), ("PLC1.CM1", "CV1.24V"), ("PLC1.-DC24(3)", "CV1.0V"), ("PLC1.O-00", "CV1.FWD"), ("PLC1.O-01", "CV1.DIV"),
+            ("CV1.OPT", "PLC1.I-05"), ("CV1.IND", "PLC1.I-06"));
+        return station;
+    }
+
+    private static void Wire(Station.Station station, params (string From, string To)[] leads)
+    {
+        foreach (var (from, to) in leads)
+        {
+            if (!station.TryPatch(from, to))
+            {
+                throw new InvalidOperationException($"The example bench has no place for a lead from {from} to {to}.");
+            }
+        }
+    }
+
     /// <summary>A bench with a Micro820 that has the start/stop program, two buttons, and two lights, all wired.</summary>
     public static Station.Station CreateExampleBench()
     {
@@ -58,18 +113,9 @@ public static class MicroProjects
             station.AddPart(PartKind.All.First(k => k.Key == kind), x, 212);
             x += 130;
         }
-        foreach (var (from, to) in new[]
-        {
-            ("PS.+V", "PLC1.+DC24"), ("PS.-V", "PLC1.-DC24(2)"), ("PLC1.-DC24(3)", "PLC1.COM0"), ("PS.+V", "PB1.A"), ("PB1.B", "PLC1.I-04"),
+        Wire(station, ("PS.+V", "PLC1.+DC24"), ("PS.-V", "PLC1.-DC24(2)"), ("PLC1.-DC24(3)", "PLC1.COM0"), ("PS.+V", "PB1.A"), ("PB1.B", "PLC1.I-04"),
             ("PB1.A", "PB2.A"), ("PB2.B", "PLC1.I-05"), ("PLC1.+DC24", "PLC1.CM0"), ("PLC1.CM0", "PLC1.CM1"), ("PLC1.O-00", "LT1.+"),
-            ("PLC1.O-01", "LT2.+"), ("PS.-V", "LT1.-"), ("LT1.-", "LT2.-"),
-        })
-        {
-            if (!station.TryPatch(from, to))
-            {
-                throw new InvalidOperationException($"The example bench has no place for a lead from {from} to {to}.");
-            }
-        }
+            ("PLC1.O-01", "LT2.+"), ("PS.-V", "LT1.-"), ("LT1.-", "LT2.-"));
         return station;
     }
 }

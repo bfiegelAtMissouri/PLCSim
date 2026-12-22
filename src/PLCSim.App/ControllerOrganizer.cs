@@ -18,7 +18,7 @@ public sealed class ControllerOrganizer : UserControl
 {
     private readonly TreeView tree = new() { FontSize = 13 };
     private readonly StackPanel logixButtons = new();
-    private readonly StackPanel microButtons = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 4, Margin = new Thickness(4), IsVisible = false };
+    private readonly StackPanel microButtons = new() { Spacing = 4, Margin = new Thickness(4), IsVisible = false };
     private bool building;
 
     public ControllerOrganizer()
@@ -51,7 +51,32 @@ public sealed class ControllerOrganizer : UserControl
         ToolTip.SetTip(save, "Save this Micro820's program in a file of its own, to load into another one");
         load.Click += (_, _) => LoadWanted?.Invoke();
         save.Click += (_, _) => SaveWanted?.Invoke();
-        microButtons.Children.AddRange([load, save]);
+        var copy = new Button { Content = "Copy program for CCW", FontSize = 12 };
+        ToolTip.SetTip(copy, "Copy the open ladder as text, to paste into Connected Components Workbench's LD Text Input. Rungs copied there paste into the ladder here.");
+        copy.Click += (_, _) => CopyWanted?.Invoke();
+        var programName = new TextBox { PlaceholderText = "New program name", FontSize = 12, Width = 124 };
+        var programLanguage = new ComboBox { ItemsSource = new[] { "Ladder", "Text" }, SelectedIndex = 0, FontSize = 12, Width = 92 };
+        var addProgram = new Button { Content = "Add program", FontSize = 12 };
+        var deleteProgram = new Button { Content = "Delete", FontSize = 12 };
+        var moveProgram = new Button { Content = "Move up", FontSize = 12 };
+        ToolTip.SetTip(programLanguage, "The language of a new program: ladder or structured text");
+        ToolTip.SetTip(addProgram, "Add a program. The programs run in order, once each cycle");
+        ToolTip.SetTip(deleteProgram, "Delete the open program and its local variables");
+        ToolTip.SetTip(moveProgram, "Run the open program before the one above it");
+        addProgram.Click += (_, _) =>
+        {
+            ProgramAdded?.Invoke((programName.Text ?? "").Trim(), 1 == programLanguage.SelectedIndex ? RoutineLanguage.StructuredText : RoutineLanguage.Ladder);
+            programName.Text = "";
+        };
+        deleteProgram.Click += (_, _) => ProgramDeleted?.Invoke();
+        moveProgram.Click += (_, _) => ProgramMovedUp?.Invoke();
+        static StackPanel Row(params Control[] controls)
+        {
+            var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 4 };
+            row.Children.AddRange(controls);
+            return row;
+        }
+        microButtons.Children.AddRange([Row(programName, programLanguage), Row(addProgram, deleteProgram, moveProgram), new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 4, Children = { load, save } }, copy]);
         DockPanel.SetDock(logixButtons, Dock.Bottom);
         DockPanel.SetDock(microButtons, Dock.Bottom);
         panel.Children.AddRange([title, logixButtons, microButtons, new ScrollViewer { Content = tree, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto }]);
@@ -100,6 +125,19 @@ public sealed class ControllerOrganizer : UserControl
     public event Action? LoadWanted;
 
     public event Action? SaveWanted;
+
+    /// <summary>Raised when a user-defined block's variables are clicked, or New (null); true for a function.</summary>
+    public event Action<Core.Micro800.MicroBlockDefinition?, bool>? BlockChosen;
+
+    /// <summary>Raised to add a Micro820 program, to delete the open one, or to move it to run earlier.</summary>
+    public event Action<string, RoutineLanguage>? ProgramAdded;
+
+    public event Action? ProgramDeleted;
+
+    public event Action? ProgramMovedUp;
+
+    /// <summary>Raised to copy the open Micro820 program as text for Connected Components Workbench.</summary>
+    public event Action? CopyWanted;
 
     /// <summary>Builds the tree for the project's controllers.</summary>
     public void Show(IReadOnlyList<Controller> controllers)
@@ -155,11 +193,24 @@ public sealed class ControllerOrganizer : UserControl
             node.Items.Add(Node("Local Variables", () => TagsChosen?.Invoke(program)));
             foreach (var routine in program.Routines)
             {
-                node.Items.Add(Node(routine.Name, () => RoutineChosen?.Invoke(program, routine)));
+                node.Items.Add(Node(RoutineLanguage.StructuredText == routine.Language ? "Structured text" : "Ladder", () => RoutineChosen?.Invoke(program, routine)));
             }
             programs.Items.Add(node);
         }
         root.Items.Add(programs);
+        foreach (bool functions in new[] { false, true })
+        {
+            var blocks = Node(functions ? "User-Defined Functions" : "User-Defined Function Blocks");
+            foreach (var block in controller.UserTypes.Blocks.Where(b => functions == b.IsFunction))
+            {
+                var node = Node(block.Name);
+                node.Items.Add(Node("Variables", Panel(() => BlockChosen?.Invoke(block, block.IsFunction))));
+                node.Items.Add(Node(RoutineLanguage.StructuredText == block.Routine.Language ? "Structured text" : "Ladder", () => RoutineChosen?.Invoke(block.Body, block.Routine)));
+                blocks.Items.Add(node);
+            }
+            blocks.Items.Add(Node(functions ? "New function..." : "New function block...", Panel(() => BlockChosen?.Invoke(null, functions))));
+            root.Items.Add(blocks);
+        }
         return root;
     }
 

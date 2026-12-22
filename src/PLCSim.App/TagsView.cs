@@ -101,6 +101,9 @@ public sealed class TagsView : UserControl
     private readonly TextBox description = new() { PlaceholderText = "Description", MinWidth = 300 };
     private readonly TextBox member = new() { PlaceholderText = "Member or element, such as .SP or [2]", MinWidth = 240 };
     private readonly TextBox value = new() { PlaceholderText = "Value", MinWidth = 160 };
+    private readonly TextBox initial = new() { PlaceholderText = "Initial value, such as 5 or T#3s", MinWidth = 220 };
+    private readonly CheckBox retained = new() { Content = "Keep without power" };
+    private readonly StackPanel microLine;
     private readonly Button change = new() { Content = "Change name or type" };
     private readonly Button delete = new() { Content = "Delete tag" };
     private readonly Button setDescription = new() { Content = "Set description" };
@@ -148,12 +151,18 @@ public sealed class TagsView : UserControl
             line.Children.AddRange(controls);
             return line;
         }
+        var setInitial = new Button { Content = "Set initial value" };
+        setInitial.Click += (_, _) => SetInitial();
+        OnEnter(initial, SetInitial);
+        retained.IsCheckedChanged += (_, _) => SetRetained();
+        ToolTip.SetTip(retained, "Retain the variable's value while the controller has no power (400 bytes in all)");
+        microLine = Line(initial, setInitial, retained);
         editor = new StackPanel
         {
             Spacing = 4,
             Margin = new Thickness(0, 6, 0, 0),
             IsVisible = false,
-            Children = { Line(name, type, length, change, delete), Line(description, setDescription), Line(member, value, setValue) },
+            Children = { Line(name, type, length, change, delete), Line(description, setDescription), Line(member, value, setValue), microLine },
         };
         var adder = Line(newName, newType, newLength, newAliasFor, add);
         adder.Margin = new Thickness(0, 6, 0, 0);
@@ -194,8 +203,7 @@ public sealed class TagsView : UserControl
         string chosen = newType.SelectedItem as string ?? "BOOL";
         newType.ItemsSource = types;
         newType.SelectedItem = types.Contains(chosen) ? chosen : "BOOL";
-        newLength.IsVisible = null == controller.Micro820;
-        length.IsVisible = null == controller.Micro820;
+        microLine.IsVisible = null != controller.Micro820;
         type.ItemsSource = types;
         shown = null;
         Refresh();
@@ -446,6 +454,9 @@ public sealed class TagsView : UserControl
         description.IsEnabled = own && null != tag;
         setDescription.IsEnabled = own && null != tag;
         member.Text = row.Path;
+        initial.Text = tag?.Initial ?? "";
+        retained.IsChecked = tag?.IsRetained ?? false;
+        microLine.IsEnabled = own && null != tag && !Core.Micro800.MicroTypes.IsInstance(tag.Type);
         if (value.IsFocused)
         {
             list.Focus();
@@ -519,6 +530,26 @@ public sealed class TagsView : UserControl
         problem ??= target?.SetFromText(value.Text ?? "");
         Message?.Invoke(problem ?? $"{place} is {target?.Format()}.", null == problem ? Green : Red);
         Refresh();
+    }
+
+    private void SetInitial()
+    {
+        if (Selected is { } row && Scope.Find(row.TagName) is { } tag && false != CheckProgramMode?.Invoke())
+        {
+            CrashLog.Note($"set the initial value of {tag.Name} to {initial.Text}");
+            string? problem = tag.SetInitial(initial.Text ?? "");
+            Message?.Invoke(problem ?? (0 == tag.Initial.Length ? $"{tag.Name} starts at 0." : $"{tag.Name} starts at {tag.Initial}, and has that value now."), null == problem ? Green : Red);
+            Refresh();
+        }
+    }
+
+    private void SetRetained()
+    {
+        if (!refreshing && Selected is { } row && Scope.Find(row.TagName) is { } tag && retained.IsChecked is { } keep && keep != tag.IsRetained)
+        {
+            tag.IsRetained = keep;
+            Message?.Invoke($"{tag.Name} {(keep ? "keeps its value" : "goes back to its initial value")} when the power goes. {controller!.RetainedBytes} of {Controller.RetainedLimit} bytes are kept.", Green);
+        }
     }
 
     private void SetDescription()

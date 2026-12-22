@@ -414,6 +414,39 @@ public sealed class Micro820Tests
     }
 
     [Fact]
+    public void TheSortingBenchSendsMetalPartsToTheSlide()
+    {
+        var station = MicroProjects.CreateSortingBench();
+        station.Solve();
+        var c = station.Micro820s.Single().Controller;
+        Assert.Empty(c.GoToRun());
+        var conveyor = (Conveyor)station.Part("CV1");
+        void Go(double seconds)
+        {
+            for (double t = 0; t < seconds; t += 0.016)
+            {
+                station.Solve();
+                c.Advance(16_000);
+                station.Advance(0.016);
+                station.Solve();
+            }
+        }
+        Assert.True(conveyor.Place(isMetal: true));
+        Assert.False(conveyor.Place(isMetal: false));
+        Go(1);
+        Assert.Equal(0, conveyor.Items[0].Position); // the switch is off
+        ((Switch)station.Part("SS1")).Actuated = true;
+        foreach (bool metal in new[] { false, true, false })
+        {
+            Go(2.5);
+            Assert.True(conveyor.Place(metal));
+        }
+        Go(8);
+        Assert.Equal(((2, 0), (0, 2)), (conveyor.OnSlide, conveyor.OffEnd));
+        Assert.Equal(4, Value(c, "Parts.CV"));
+    }
+
+    [Fact]
     public void AMicro820CanStandAtTheLabStationToo()
     {
         var lab = new Controller(ControllerModel.L16ER);

@@ -93,7 +93,25 @@ public sealed class UserTypes
     public IReadOnlyList<StructType> All => types;
 
     /// <summary>A type by name: one that comes with the controller, or one of the project's.</summary>
-    public DataType? Find(string name) => IsMicro800 ? Micro800.MicroTypes.Find(name) : FindLogix(name);
+    public DataType? Find(string name) => IsMicro800 ? Micro800.MicroTypes.Find(name) ?? blocks.FirstOrDefault(b => !b.IsFunction && string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase))?.Type
+        : FindLogix(name);
+
+    private readonly List<Micro800.MicroBlockDefinition> blocks = [];
+
+    /// <summary>A Micro800 project's user-defined functions and function blocks, each after the ones it uses.</summary>
+    public IReadOnlyList<Micro800.MicroBlockDefinition> Blocks => blocks;
+
+    public Micro800.MicroBlockDefinition? FindBlock(string name) => blocks.FirstOrDefault(b => string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    internal void SetBlocks(IEnumerable<Micro800.MicroBlockDefinition> now)
+    {
+        var list = now.ToList();
+        blocks.Clear();
+        blocks.AddRange(list);
+    }
+
+    /// <summary>What is wrong with how the user-defined functions and blocks use each other.</summary>
+    internal IEnumerable<string> CheckBlocks() => Micro800.MicroBlockDefinition.CheckUses(blocks);
 
     /// <summary>True in a Micro800 project, which has that family's data types and no Add-On Instructions.</summary>
     internal bool IsMicro800 { get; init; }

@@ -7,12 +7,24 @@ using PLCSim.Core.Ladder;
 
 namespace PLCSim.Core.StructuredText;
 
+/// <summary>Structured text that has been checked and can run, in the language of either controller family.</summary>
+internal interface ICompiledText
+{
+    /// <summary>The text this was made from.</summary>
+    string Source { get; }
+
+    void Prescan(ScanContext context);
+
+    /// <summary>Runs the text once.</summary>
+    void Run(ScanContext context, string where);
+}
+
 /// <summary>
 /// A structured text routine ready to run. Statements run in order; the ones inside a construct run only when its
 /// condition chooses them, and an instruction runs as if its rung were true (1756-RM018, Structured Text Programming).
 /// The math status flags are not changed. A loop that does not end is the watchdog fault.
 /// </summary>
-internal sealed class CompiledText
+internal sealed class CompiledText : ICompiledText
 {
     /// <summary>The instructions structured text may use, besides Add-On Instructions. The others are only for ladder, or
     /// PLCSim does not have their structured text form (GAPS.md).</summary>

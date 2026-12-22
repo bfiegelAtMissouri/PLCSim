@@ -60,9 +60,45 @@ public static class MicroTypes
 {
     private static StructType Block(string name, params (string Name, DataType Type, bool Hidden)[] members)
     {
-        // Each member starts at a multiple of 8 bytes: the layout cannot be seen from a program.
-        return new StructType(name, 8 * members.Length, members.Select((m, i) => new Member(m.Name, m.Type, 8 * i, Hidden: m.Hidden)).ToList());
+        return Layout(name, members.Select(m => (m.Name, m.Type, 0, m.Hidden)));
     }
+
+    /// <summary>Lays out a block's instance. Each member starts at a multiple of 8 bytes: the layout cannot be seen from a
+    /// program.</summary>
+    internal static StructType Layout(string name, IEnumerable<(string Name, DataType Type, int Length, bool Hidden)> members, Action<DataRef>? defaults = null)
+    {
+        var placed = new List<Member>();
+        int offset = 0;
+        foreach (var (member, type, length, hidden) in members)
+        {
+            placed.Add(new Member(member, type, offset, Hidden: hidden, Length: length));
+            offset = checked(offset + (DataType.ArraySize(type, length) + 7) / 8 * 8);
+        }
+        return new StructType(name, Math.Max(8, offset), placed, defaults);
+    }
+
+    public static readonly StructType Tonoff = Block("TONOFF", ("IN", AtomicType.Bool, false), ("PT", AtomicType.Time, false),
+        ("PTOF", AtomicType.Time, false), ("Q", AtomicType.Bool, false), ("ET", AtomicType.Time, false), ("Start", AtomicType.Lint, true), ("Timing", AtomicType.Bool, true));
+
+    public static readonly StructType Hyster = Block("HYSTER", ("XIN1", AtomicType.Real, false), ("XIN2", AtomicType.Real, false),
+        ("EPS", AtomicType.Real, false), ("Q", AtomicType.Bool, false));
+
+    public static readonly StructType LimitAlarm = Block("LIM_ALRM", ("H", AtomicType.Real, false), ("X", AtomicType.Real, false),
+        ("L", AtomicType.Real, false), ("EPS", AtomicType.Real, false), ("QH", AtomicType.Bool, false), ("Q", AtomicType.Bool, false), ("QL", AtomicType.Bool, false));
+
+    /// <summary>The most values AVERAGE stores.</summary>
+    public const int AverageSamples = 128;
+
+    public static readonly StructType Average = Layout("AVERAGE", [("RUN", AtomicType.Bool, 0, false), ("XIN", AtomicType.Real, 0, false),
+        ("N", AtomicType.Dint, 0, false), ("XOUT", AtomicType.Real, 0, false), ("Samples", AtomicType.Real, AverageSamples, true),
+        ("Next", AtomicType.Dint, 0, true), ("Stored", AtomicType.Dint, 0, true)]);
+
+    public static readonly StructType Derivate = Block("DERIVATE", ("RUN", AtomicType.Bool, false), ("XIN", AtomicType.Real, false),
+        ("CYCLE", AtomicType.Time, false), ("XOUT", AtomicType.Real, false), ("Last", AtomicType.Real, true), ("Sampled", AtomicType.Lint, true), ("Started", AtomicType.Bool, true));
+
+    public static readonly StructType Integral = Block("INTEGRAL", ("RUN", AtomicType.Bool, false), ("R1", AtomicType.Bool, false),
+        ("XIN", AtomicType.Real, false), ("X0", AtomicType.Real, false), ("CYCLE", AtomicType.Time, false), ("Q", AtomicType.Bool, false),
+        ("XOUT", AtomicType.Real, false), ("Sampled", AtomicType.Lint, true), ("Started", AtomicType.Bool, true));
 
     private static StructType Timer(string name) => Block(name, ("IN", AtomicType.Bool, false), ("PT", AtomicType.Time, false),
         ("Q", AtomicType.Bool, false), ("ET", AtomicType.Time, false), ("Start", AtomicType.Lint, true), ("Timing", AtomicType.Bool, true));
@@ -90,11 +126,30 @@ public static class MicroTypes
     public static readonly StructType Scaler = Block("SCALER", ("Input", AtomicType.Real, false), ("InputMin", AtomicType.Real, false),
         ("InputMax", AtomicType.Real, false), ("OutputMin", AtomicType.Real, false), ("OutputMax", AtomicType.Real, false), ("Output", AtomicType.Real, false));
 
+    /// <summary>The gains of IPIDCONTROLLER.</summary>
+    public static readonly StructType GainPid = Block("GAIN_PID", ("DirectActing", AtomicType.Bool, false), ("ProportionalGain", AtomicType.Real, false),
+        ("TimeIntegral", AtomicType.Real, false), ("TimeDerivative", AtomicType.Real, false), ("DerivativeGain", AtomicType.Real, false));
+
+    /// <summary>The settings of IPIDCONTROLLER's automatic tuning, which PLCSim does not do.</summary>
+    public static readonly StructType AtParam = Block("AT_PARAM", ("Load", AtomicType.Real, false), ("Deviation", AtomicType.Real, false),
+        ("Step", AtomicType.Real, false), ("ATDynamSet", AtomicType.Real, false), ("ATReset", AtomicType.Bool, false));
+
+    public static readonly StructType Pid = Block("IPIDCONTROLLER", ("Process", AtomicType.Real, false), ("SetPoint", AtomicType.Real, false),
+        ("FeedBack", AtomicType.Real, false), ("Auto", AtomicType.Bool, false), ("Initialize", AtomicType.Bool, false), ("Gains", GainPid, false),
+        ("AutoTune", AtomicType.Bool, false), ("ATParameters", AtParam, false), ("Output", AtomicType.Real, false), ("AbsoluteError", AtomicType.Real, false),
+        ("ATWarnings", AtomicType.Dint, false), ("OutGains", GainPid, false), ("Lagged", AtomicType.Real, true), ("Reset", AtomicType.Real, true),
+        ("WasInitialize", AtomicType.Bool, true), ("Sampled", AtomicType.Lint, true), ("Started", AtomicType.Bool, true));
+
+    /// <summary>True for the type of a function block's instances, which are cleared at power-up and by a download; false for
+    /// a type that holds a program's own data.</summary>
+    public static bool IsInstance(DataType type) => type is StructType && !ReferenceEquals(type, GainPid) && !ReferenceEquals(type, AtParam);
+
     /// <summary>Every type, in the order a list of them shows.</summary>
     public static IReadOnlyList<DataType> All { get; } =
     [
         AtomicType.Bool, AtomicType.Dint, AtomicType.Int, AtomicType.Uint, AtomicType.Udint, AtomicType.Sint, AtomicType.Usint, AtomicType.Lint,
-        AtomicType.Real, AtomicType.Time, Ton, Tof, Tp, Ctu, Ctd, Ctud, RTrig, FTrig, Sr, Rs, Scaler,
+        AtomicType.Real, AtomicType.Time, Ton, Tof, Tp, Tonoff, Ctu, Ctd, Ctud, RTrig, FTrig, Sr, Rs, Scaler, Hyster, LimitAlarm, Average, Derivate, Integral,
+        Pid, GainPid, AtParam,
     ];
 
     public static DataType? Find(string name) => All.FirstOrDefault(type => string.Equals(type.Name, name, StringComparison.OrdinalIgnoreCase));

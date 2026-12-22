@@ -94,11 +94,16 @@ is not yet simulated or not yet checked.
 - Micro820 (2080-LC20-20QWB): a second kind of controller, with its own programming language. Adding one asks for its
   program: an empty one, an example, or one from a file. Its screw terminals are wired by hand, and wrong wiring has
   its real effect: without +DC24 and -DC24 it has no power, a relay output needs its common, and inputs 0 to 3 work
-  only as sinking inputs. Click a controller to open its program in the editor; several controllers can run at once.
-  The language has contacts and coils with edge and reverse forms, TON, TOF, TP, CTU, CTD, CTUD, R_TRIG, F_TRIG, SR,
-  RS, comparisons, arithmetic, MOV, MIN, MAX, LIMIT, SCALER, and conversions, with TIME values such as T#3s. New
-  starts an empty bench or a wired example. A bench is saved with its parts, wires, and programs in a .plcsim file,
-  which only PLCSim reads.
+  only as sinking inputs. Click a controller to open its programs in the editor; several controllers can run at once.
+- Micro820 programs: ladder and structured text, several to a controller, run in order each cycle; user-defined
+  functions and function blocks; and variables with initial values, some retained without power. The instructions
+  include contacts and coils with edge and reverse forms, the timers and counters, comparisons, arithmetic,
+  trigonometry, bit operations, conversions, SCALER, alarms, AVERAGE, DERIVATE, INTEGRAL, and IPIDCONTROLLER, with
+  TIME values such as T#3s.
+- Micro820 rungs are shown in the text of Connected Components Workbench's LD Text Input, so a program can be copied
+  from one and pasted into the other. Variables that pasted rungs name are made with the types their use needs.
+- New starts the lab station, an empty bench, a wired start/stop example, or a conveyor that sorts metal parts from
+  plastic ones. A bench is saved with its parts, wires, and programs in a .plcsim file, which only PLCSim reads.
 - The browser version keeps the open project in the browser's storage as it changes, and opens it again on the next
   visit, so a reload or a closed tab does not lose work. Save L5X still makes a file to take to Studio 5000.
 - An unexpected error does not close PLCSim: the controller goes to Program mode and a panel shows a report with the

@@ -37,7 +37,8 @@ public static class L5xFile
             model = ControllerModel.L16ER;
         }
         var file = new SourceFile(content);
-        var controller = new Controller(model) { Source = file, Name = (string?)controllerElement.Attribute("Name") ?? "Controller" };
+        var controller = new Controller(model) { Source = ControllerFamily.Logix == model.Family ? file : null, Name = (string?)controllerElement.Attribute("Name") ?? "Controller" };
+        ReadBlocks(controllerElement.Element(BlocksElement), controller, file, notes);
         ReadDataTypes(controllerElement.Element("DataTypes"), controller.UserTypes, file, notes);
         ReadAddOns(controllerElement.Element("AddOnInstructionDefinitions"), controller.UserTypes, file, notes);
         var modules = controllerElement.Element("Modules")?.Elements("Module").Select(module => (string?)module.Attribute("Name") ?? "")
@@ -341,6 +342,8 @@ public static class L5xFile
                     .Select(d => int.Parse(d, CultureInfo.InvariantCulture)).ToArray();
                 var tag = scope.Add(new Tag(name, type, dimensions));
                 tag.Description = ((string?)element.Element("Description") ?? "").Trim();
+                tag.SetInitial((string?)element.Attribute("Initial") ?? "");
+                tag.IsRetained = "true" == (string?)element.Attribute("Retained");
                 var data = element.Elements("Data").ToList();
                 if (tag is { IsArray: false, Ref.IsString: true } && data.FirstOrDefault(d => "String" == (string?)d.Attribute("Format")) is { } text)
                 {
@@ -531,6 +534,44 @@ public static class L5xFile
 
     private const string BenchRoot = "PLCSimProject";
 
+    private const string BlocksElement = "UserDefinedBlocks";
+
+    /// <summary>A Micro800 project's user-defined functions and function blocks.</summary>
+    private static XElement WriteBlocks(IEnumerable<Micro800.MicroBlockDefinition> blocks) => new(BlocksElement, blocks.Select(block => new XElement("Block",
+        new XAttribute("Name", block.Name),
+        new XAttribute("Kind", block.IsFunction ? "Function" : "FunctionBlock"),
+        0 == block.Description.Length ? null : new XElement("Description", new XCData(block.Description)),
+        block.Members.Select(member => new XElement("Variable",
+            new XAttribute("Name", member.Name),
+            new XAttribute("Usage", member.Usage),
+            new XAttribute("DataType", member.Type.Name),
+            0 == member.Length ? null : new XAttribute("Dimensions", member.Length),
+            0 == member.Initial.Length ? null : new XAttribute("Initial", member.Initial),
+            0 == member.Description.Length ? null : new XElement("Description", new XCData(member.Description)))),
+        WriteRoutine(block.Routine))));
+
+    private static void ReadBlocks(XElement? blocks, Controller controller, SourceFile file, List<string> notes)
+    {
+        foreach (var element in null == controller.Micro820 ? [] : blocks?.Elements("Block") ?? [])
+        {
+            string name = (string?)element.Attribute("Name") ?? "";
+            try
+            {
+                var members = element.Elements("Variable").Select(v => new Micro800.MicroMember((string?)v.Attribute("Name") ?? "",
+                    Enum.Parse<Micro800.MicroUsage>((string?)v.Attribute("Usage") ?? "Local"),
+                    controller.UserTypes.Find((string?)v.Attribute("DataType") ?? "") ?? throw new FormatException($"{(string?)v.Attribute("DataType")} is not a data type"),
+                    (int?)v.Attribute("Dimensions") ?? 0, (string?)v.Attribute("Initial") ?? "", ((string?)v.Element("Description") ?? "").Trim())).ToList();
+                var body = ReadRoutine(element.Element("Routine") ?? throw new FormatException("it has no body"), name, file, notes)!;
+                Micro800.MicroBlockDefinition.Set(controller, new Micro800.MicroBlockDefinition(name, "Function" == (string?)element.Attribute("Kind"), members, body,
+                    ((string?)element.Element("Description") ?? "").Trim()));
+            }
+            catch (Exception exception) when (exception is FormatException or ArgumentException or OverflowException)
+            {
+                notes.Add($"The user-defined block {name} cannot be used ({exception.Message}).");
+            }
+        }
+    }
+
     /// <summary>The station's parts, programs, and patch leads.</summary>
     private static IEnumerable<XProcessingInstruction> WriteStation(Station.Station station) =>
         station.Added.Select(added => new XProcessingInstruction(PartInstruction,
@@ -566,6 +607,10 @@ public static class L5xFile
         {
             controllerElement.SetAttributeValue("MajorRev", null);
             controllerElement.SetAttributeValue("MinorRev", null);
+            if (controller.UserTypes.Blocks.Count > 0)
+            {
+                controllerElement.AddFirst(WriteBlocks(controller.UserTypes.Blocks));
+            }
         }
         var root = new XElement(logix ? "RSLogix5000Content" : BenchRoot,
             logix ? new XAttribute("SchemaRevision", "1.0") : null,
@@ -616,6 +661,8 @@ public static class L5xFile
             new XAttribute("Name", tag.Name),
             new XAttribute("TagType", "Base"),
             new XAttribute("DataType", tag.Type.Name),
+            0 == tag.Initial.Length ? null : new XAttribute("Initial", tag.Initial),
+            tag.IsRetained ? new XAttribute("Retained", "true") : null,
             tag.IsArray ? new XAttribute("Dimensions", string.Join(' ', tag.Dimensions)) : null,
             string.IsNullOrEmpty(tag.Description) ? null : new XElement("Description", new XCData(tag.Description)),
             DecoratedData.IsNeededFor(tag.Type)

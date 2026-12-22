@@ -506,7 +506,7 @@ public sealed class LadderView : Control
             return (CellWidth, CellHeight);
         }
         double boxWidth = BoxLead + BoxWidth + (StatusBits(instruction.Mnemonic).Length > 0 ? StatusStub : BoxLead);
-        double boxBottom = BoxTop(0) + BoxHeader + BoxRow * (instruction.OperandTexts.Count + DisplayRowCount(instruction.Mnemonic)) + 10;
+        double boxBottom = BoxTop(0) + BoxHeader + BoxRow * (instruction.OperandTexts.Count + DisplayRowCount(instruction)) + 10;
         return (boxWidth, Math.Max(CellHeight, boxBottom));
     }
 
@@ -724,6 +724,10 @@ public sealed class LadderView : Control
             double rowY = top + BoxHeader + BoxRow * (element.OperandTexts.Count + i);
             var name = Text(display[i].Label, 11, Faint, Font);
             context.DrawText(name, new Point(left + 6, rowY + (BoxRow - name.Height) / 2));
+            if (IsMicro)
+            {
+                hits.Add(new OperandHit(new Rect(left + 70, rowY, BoxWidth - 72, BoxRow), drawingRung, element, element.OperandTexts.Count + i));
+            }
             var text = Text(display[i].Value, 12, Ink, Font, BoxWidth - 78);
             context.DrawText(text, new Point(left + BoxWidth - 8 - text.Width, rowY + (BoxRow - text.Height) / 2));
         }
@@ -867,7 +871,7 @@ public sealed class LadderView : Control
         int count = element.OperandTexts.Count;
         if (Find(element.Mnemonic)?.OperandLabels is { } own)
         {
-            return [.. Enumerable.Range(0, count).Select(i => i < own.Length ? own[i] : $"Operand {i + 1}")];
+            return [.. Enumerable.Range(0, count).Select(i => i < own.Length ? own[i] : (Find(element.Mnemonic) as Core.Micro800.MicroInstruction)?.LabelFor(i) ?? $"Operand {i + 1}")];
         }
         if ("JSR" == element.Mnemonic)
         {
@@ -935,16 +939,20 @@ public sealed class LadderView : Control
     /// The rows a box shows below its operands that are not operands: PID's Setpoint, Process Variable, and Output %,
     /// which Studio 5000 shows from the PID tag (1756-RM018: display only). Each shows "0.0" offline.
     /// </summary>
-    private int DisplayRowCount(string mnemonic) => "PID" == mnemonic ? 3 : Find(mnemonic)?.ShownMembers.Length ?? 0;
+    private int DisplayRowCount(InstructionElement element) => "PID" == element.Mnemonic ? 3 : Shown(element).Length;
+
+    /// <summary>The outputs of a Micro800 block that do not go to a variable, with their labels.</summary>
+    private (string Label, string Member)[] Shown(InstructionElement element) =>
+        Find(element.Mnemonic) is { ShownMembers.Length: > 0 } block ? block.ShownMembers[Math.Clamp(element.OperandTexts.Count - block.Operands.Length, 0, block.ShownMembers.Length)..] : [];
 
     private (string Label, string Value)[] DisplayRows(InstructionElement element)
     {
-        if (Find(element.Mnemonic)?.ShownMembers is { Length: > 0 } members)
+        if (Shown(element) is { Length: > 0 } members)
         {
             var instance = Resolve(element.OperandTexts.ElementAtOrDefault(0) ?? "");
             return [.. members.Select(m => (m.Label, instance?.Member(m.Member)?.Format() ?? ""))];
         }
-        if (0 == DisplayRowCount(element.Mnemonic))
+        if (0 == DisplayRowCount(element))
         {
             return [];
         }

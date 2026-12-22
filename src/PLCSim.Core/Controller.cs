@@ -27,7 +27,7 @@ public sealed class Routine(string name, RoutineLanguage language = RoutineLangu
     public string Text { get; set; } = "";
 
     /// <summary>The structured text ready to run, once it verifies.</summary>
-    internal StructuredText.CompiledText? Compiled { get; set; }
+    internal StructuredText.ICompiledText? Compiled { get; set; }
 
     public List<Rung> Rungs { get; } = [];
 }
@@ -57,7 +57,11 @@ public sealed class Program
     public AddOnDefinition? AddOn { get; internal init; }
 
     /// <summary>The same routines with other tags, for one use of an Add-On Instruction.</summary>
-    internal Program WithTags(TagScope tags) => new(Name, tags, Routines) { MainRoutineName = MainRoutineName, AddOn = AddOn };
+    internal Program WithTags(TagScope tags) => new(Name, tags, Routines) { MainRoutineName = MainRoutineName, AddOn = AddOn, Block = Block };
+
+    /// <summary>The user-defined function or function block of a Micro800 project whose body this is, or null for a
+    /// program.</summary>
+    public Micro800.MicroBlockDefinition? Block { get; internal init; }
 
     public string MainRoutineName { get; set; } = "MainRoutine";
 
@@ -287,7 +291,7 @@ public sealed class Controller
 
     /// <summary>An instruction by mnemonic: one that comes with the controller, or an Add-On Instruction of the
     /// project.</summary>
-    public Instruction? FindInstruction(string mnemonic) => null != Micro820 ? Micro800.MicroInstructionSet.Find(mnemonic)
+    public Instruction? FindInstruction(string mnemonic) => null != Micro820 ? Micro800.MicroInstructionSet.Find(mnemonic) ?? UserTypes.FindBlock(mnemonic)?.Instruction
         : InstructionSet.Find(mnemonic) ?? UserTypes.FindAddOn(mnemonic)?.Instruction;
 
     private TagScope? statusTags;
@@ -328,7 +332,7 @@ public sealed class Controller
     public List<string> Verify()
     {
         var errors = new List<string>();
-        foreach (var program in UserTypes.AddOns.Select(addOn => addOn.Body).Concat(Programs))
+        foreach (var program in UserTypes.AddOns.Select(addOn => addOn.Body).Concat(UserTypes.Blocks.Select(block => block.Body)).Concat(Programs))
         {
             foreach (var routine in program.Routines)
             {
@@ -349,8 +353,21 @@ public sealed class Controller
                         }
                     }
                     errors.AddRange(Verifier.CheckPlacement(routine, i).Select(error => $"{where}: {error}"));
+                    if (null != Micro820)
+                    {
+                        errors.AddRange(Verifier.CheckCoils(routine.Rungs[i]).Select(error => $"{where}: {error}"));
+                    }
                 }
                 errors.AddRange(Verifier.CheckLabels(routine).Select(error => $"{program.Name}/{routine.Name}: {error}"));
+            }
+        }
+        if (null != Micro820)
+        {
+            errors.AddRange(UserTypes.CheckBlocks());
+            int retained = RetainedBytes;
+            if (retained > RetainedLimit)
+            {
+                errors.Add($"The retained variables take {retained} bytes, and a Micro820 keeps at most {RetainedLimit}.");
             }
         }
         return errors;
@@ -364,7 +381,8 @@ public sealed class Controller
         // In Run, unchanged text is not made ready again: its instructions would lose what they keep between scans.
         if (RoutineLanguage.StructuredText == routine.Language && !(ControllerMode.Run == Mode && routine.Compiled?.Source == routine.Text))
         {
-            routine.Compiled = StructuredText.CompiledText.Compile(routine.Text, program, this, errors);
+            routine.Compiled = null != Micro820 ? Micro800.MicroText.Compile(routine.Text, program, this, errors)
+                : StructuredText.CompiledText.Compile(routine.Text, program, this, errors);
         }
         return errors;
     }
@@ -387,6 +405,10 @@ public sealed class Controller
             {
                 errors.Add(error);
             }
+        }
+        if (null != Micro820)
+        {
+            errors.AddRange(Verifier.CheckCoils(rung));
         }
         var routine = pending ?? program.Routines.FirstOrDefault(r => r.Rungs.Contains(rung));
         if (null != routine)
@@ -986,24 +1008,32 @@ public sealed class Controller
     /// <summary>Sets whether the controller has power as a bench is set up, before it has run.</summary>
     internal void StartWithPower(bool power) => IsPowered = power;
 
-    /// <summary>
-    /// Clears what a Micro820 does not keep without power: every function block instance and every variable. A real one keeps
-    /// the variables chosen as retained, up to 400 bytes, and gives the others their initial values (2080-UM005, Variable
-    /// Retention); PLCSim has neither setting (GAPS.md).
-    /// </summary>
-    private void LoseVariables(bool instancesOnly = false)
+    /// <summary>The bytes of variables a Micro820 keeps without power (2080-UM005, Variable Retention).</summary>
+    public const int RetainedLimit = 400;
+
+    public int RetainedBytes => Programs.Select(program => program.Tags).Prepend(Tags).SelectMany(scope => scope.Tags).Where(tag => tag.IsRetained).Sum(tag => tag.Data.Length);
+
+    /// <summary>What a Micro820 does as the power comes back: function block instances are cleared, retained variables keep
+    /// their values, and the others get their initial values, or 0 (2080-UM005, Variable Retention).</summary>
+    private void LoseVariables()
     {
         foreach (var scope in Programs.Select(program => program.Tags).Prepend(Tags))
         {
-            foreach (var tag in scope.Tags.Where(tag => !scope.IsSystem(tag) && (!instancesOnly || tag.Type is StructType)))
+            foreach (var tag in scope.Tags.Where(tag => !scope.IsSystem(tag) && (!tag.IsRetained || Micro800.MicroTypes.IsInstance(tag.Type))))
             {
-                Array.Clear(tag.Data);
+                tag.Initialize();
             }
         }
     }
 
     /// <summary>Starts a downloaded project's function blocks from nothing: their times belong to an earlier clock.</summary>
-    internal void ResetInstances() => LoseVariables(instancesOnly: true);
+    internal void ResetInstances()
+    {
+        foreach (var tag in Programs.Select(program => program.Tags).Prepend(Tags).SelectMany(scope => scope.Tags).Where(tag => Micro800.MicroTypes.IsInstance(tag.Type)))
+        {
+            tag.Initialize();
+        }
+    }
 
     /// <summary>Removes the power: scanning stops, the outputs turn off, and tag values are kept.</summary>
     public void PowerOff()

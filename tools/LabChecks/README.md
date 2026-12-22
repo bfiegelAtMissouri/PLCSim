@@ -6,6 +6,7 @@ tests/PLCSim.Tests/LabCheckTests.cs checks that PLCSim gives the values listed h
 | File | What it is |
 | --- | --- |
 | `VISIT.md` | The next visit, step by step, for someone new to Studio 5000. Start there. |
+| `MICRO820.md` | What to try with a real Micro820 and Connected Components Workbench |
 | `PLCSim-layout-1.L5X`, `PLCSim-layout-2.L5X` | Add-On Instructions and other tags with known values, to show how Studio 5000 lays them out in a file |
 | `PLCSim-visit-checks.L5X`, `PLCSim-T22-routine.L5X` | The checks still to measure (T21 to T28), and the routine T22 calls |
 | `PLCSim-lab-checks.L5X` | The checks already measured (T01 to T18) |

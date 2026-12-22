@@ -58,7 +58,11 @@ public static class TagEdit
     public static Tag ChangeType(TagScope scope, string name, DataType type, params IReadOnlyList<int> dimensions)
     {
         var old = scope.Find(name) ?? throw new ArgumentException($"There is no tag named {name}.");
-        var tag = new Tag(old.Name, type, dimensions) { Description = old.Description };
+        var tag = new Tag(old.Name, type, dimensions) { Description = old.Description, IsRetained = old.IsRetained };
+        if (null != tag.SetInitial(old.Initial))
+        {
+            tag.SetInitial(""); // the new type cannot hold it
+        }
         for (int i = 0; i < Math.Min(old.Count, tag.Count); ++i)
         {
             CopyValue(old.Element(i), tag.Element(i));

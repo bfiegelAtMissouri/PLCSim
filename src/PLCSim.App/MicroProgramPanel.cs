@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 using PLCSim.Core;
+using PLCSim.Core.Ladder;
 using PLCSim.Core.Micro800;
 
 namespace PLCSim.App;
@@ -95,5 +97,106 @@ public sealed class QuestionPanel : ProjectPanel
         go.Content = button;
         chosen = then;
         Open(null!, heading);
+    }
+}
+
+/// <summary>Makes or changes a Micro800 project's user-defined function block or function: its name, its variables as text, and
+/// the language of its body.</summary>
+public sealed class MicroBlockPanel : ProjectPanel
+{
+    private readonly TextBox name;
+    private readonly TextBox description;
+    private readonly TextBox members;
+    private readonly ComboBox language;
+    private readonly TextBlock explain;
+    private readonly Button delete;
+    private MicroBlockDefinition? definition;
+    private bool function;
+
+    public MicroBlockPanel()
+        : this(new TextBox { PlaceholderText = "Name", Width = 220 }, new TextBox { PlaceholderText = "What it does" },
+            new TextBox { AcceptsReturn = true, Height = 200, FontFamily = new FontFamily("Consolas, Menlo, monospace") },
+            new ComboBox { ItemsSource = new[] { "Ladder", "Structured text" }, SelectedIndex = 0, Width = 150 },
+            new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray })
+    {
+    }
+
+    private MicroBlockPanel(TextBox name, TextBox description, TextBox members, ComboBox language, TextBlock explain)
+        : base(Line(name, new TextBlock { Text = "Written in:" }, language), description, explain, members)
+    {
+        (this.name, this.description, this.members, this.language, this.explain) = (name, description, members, language, explain);
+        delete = new Button { Content = "Delete" };
+        delete.Click += (_, _) => Delete();
+        var cancel = new Button { Content = "Cancel" };
+        cancel.Click += (_, _) => IsVisible = false;
+        var ok = new Button { Content = "OK" };
+        ok.Click += (_, _) => Accept();
+        var buttons = Line(delete, cancel, ok);
+        buttons.HorizontalAlignment = HorizontalAlignment.Right;
+        ((StackPanel)((Border)Child!).Child!).Children.Add(buttons);
+    }
+
+    public void Show(Controller controller, MicroBlockDefinition? shown, bool isFunction)
+    {
+        definition = shown;
+        function = isFunction;
+        string kind = isFunction ? "function" : "function block";
+        Open(controller, null == shown ? $"New {kind}" : $"{shown.Name}, {kind}");
+        name.Text = shown?.Name ?? "";
+        name.IsEnabled = null == shown;
+        description.Text = shown?.Description ?? "";
+        members.Text = shown?.FormatMembers() ?? "";
+        members.PlaceholderText = isFunction ? "Input Celsius : REAL\nOutput Fahrenheit : REAL" : "Input Count : BOOL\nInput Limit : DINT\nOutput Full : BOOL\nLocal Edge : R_TRIG\nLocal Total : DINT = 0";
+        language.IsEnabled = null == shown;
+        language.SelectedIndex = RoutineLanguage.StructuredText == shown?.Routine.Language ? 1 : 0;
+        explain.Text = "Variables, one to a line. " + (isFunction
+            ? "A function has one Output, with the function's own name, and keeps nothing between calls."
+            : "Each use of a function block has an instance, a variable of its type, that keeps all of these from one cycle to the next.")
+            + " Write = 5 after a type for an initial value, and // before a description. On a rung, the rung is the first Input when that is a BOOL.";
+        delete.IsVisible = null != shown;
+    }
+
+    private void Accept()
+    {
+        if (!MayChange())
+        {
+            return;
+        }
+        string blockName = (name.Text ?? "").Trim();
+        CrashLog.Note($"set user-defined block {blockName}");
+        try
+        {
+            if (null == definition && null != Controller.FindInstruction(blockName))
+            {
+                throw new FormatException($"There is an instruction named {blockName} already.");
+            }
+            var body = definition?.Routine ?? (1 == language.SelectedIndex ? new Routine("Text", RoutineLanguage.StructuredText) : new Routine("Ladder") { Rungs = { new Rung([]) } });
+            MicroBlockDefinition.Set(Controller, new MicroBlockDefinition(blockName, function, MicroBlockDefinition.ParseMembers(members.Text ?? "", Controller.UserTypes), body,
+                (description.Text ?? "").Trim()));
+            IsVisible = false;
+            Changed();
+        }
+        catch (Exception exception) when (exception is FormatException or ArgumentException or OverflowException)
+        {
+            Problem.Text = exception.Message;
+        }
+    }
+
+    private void Delete()
+    {
+        if (null == definition || !MayChange())
+        {
+            return;
+        }
+        var users = MicroBlockDefinition.UsersOf(Controller, definition);
+        if (users.Count > 0)
+        {
+            Problem.Text = $"{definition.Name} is in use by {string.Join(", ", users.Take(5))}{(users.Count > 5 ? ", and others" : "")}.";
+            return;
+        }
+        CrashLog.Note($"delete user-defined block {definition.Name}");
+        MicroBlockDefinition.Remove(Controller, definition);
+        IsVisible = false;
+        Changed();
     }
 }

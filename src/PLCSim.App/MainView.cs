@@ -77,6 +77,7 @@ public sealed class MainView : UserControl
     private readonly AddOnPanel addOnPanel = new();
     private readonly MicroProgramPanel microPanel = new();
     private readonly QuestionPanel questionPanel = new();
+    private readonly MicroBlockPanel blockPanel = new();
     private readonly TextBlock stationNote = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0) };
     private readonly Button saveButton = new();
     private readonly StructuredTextView textView = new();
@@ -143,6 +144,7 @@ public sealed class MainView : UserControl
                 Choice("CompactLogix lab station", () => Show(NewProject(), "Untitled.L5X")),
                 Choice("Empty bench", () => ShowBench("Untitled.plcsim")),
                 Choice("Micro820 bench, wired example", () => ShowBench("Micro820-example.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateExampleBench()))),
+                Choice("Micro820 sorting conveyor", () => ShowBench("Micro820-sorting.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateSortingBench()))),
             },
         };
         ToolTip.SetTip(newProject, "Start over with the lab station, an empty bench, or a wired example");
@@ -200,6 +202,12 @@ public sealed class MainView : UserControl
         organizer.TagsChosen += program => OpenDocument(new Document(program, null, controller));
         organizer.ControllerWanted += Activate;
         organizer.LoadWanted += () => LoadMicroProgram(controller);
+        organizer.BlockChosen += (block, function) => blockPanel.Show(controller, block, function);
+        blockPanel.ProjectChanged += ProjectChanged;
+        organizer.ProgramAdded += AddMicroProgram;
+        organizer.ProgramDeleted += DeleteMicroProgram;
+        organizer.ProgramMovedUp += MoveMicroProgram;
+        organizer.CopyWanted += async () => await CopyProgramAsync();
         organizer.SaveWanted += async () => await SaveFileAsync($"{controller.Name}-program.plcsim", BenchType, L5xFile.Save(controller));
         microPanel.ChooseFile = async () => await PickAsync(BenchType) is { } picked ? L5xFile.LoadMicroProgram(picked.Text, out _) : null;
         organizer.TaskChosen += task => taskPanel.Show(controller, task);
@@ -383,7 +391,7 @@ public sealed class MainView : UserControl
                 },
             },
         };
-        Content = new Panel { Children = { root, overlay, taskPanel, dataTypePanel, addOnPanel, microPanel, questionPanel } };
+        Content = new Panel { Children = { root, overlay, taskPanel, dataTypePanel, addOnPanel, microPanel, questionPanel, blockPanel } };
 
         CrashLog.ProjectL5x = () => ProjectText();
         // A crash report shows in a panel that offers to send it; a crash that ended the last run shows once the
@@ -634,13 +642,81 @@ public sealed class MainView : UserControl
         ladder.Controller = controller;
         operandEditor.Controller = controller;
         stationView.Active = controller;
-        rungTextTitle.Text = null == controller.Micro820 ? "Selected rung as text (Studio 5000's ASCII rung text)" : "Selected rung as text";
+        rungTextTitle.Text = null == controller.Micro820 ? "Selected rung as text (Studio 5000's ASCII rung text)" : "Selected rung as text (Connected Components Workbench's LD Text Input)";
+        rungTextBox.PlaceholderText = null == controller.Micro820 ? "Rung text, for example XIC(Start)OTE(Motor);" : "Rung text, for example XIC Start OTE Motor";
         toolbox.ShowFamily(micro: null != controller.Micro820);
-        toolbox.ShowAddOns(controller.UserTypes.AddOns);
+        ShowOwnBlocks();
         organizer.ShowButtons(HasController ? controller : null);
         foreach (var light in logixLights)
         {
             light.IsVisible = null == controller.Micro820;
+        }
+    }
+
+    private void ShowOwnBlocks()
+    {
+        toolbox.ShowAddOns(controller.UserTypes.AddOns);
+        toolbox.ShowBlocks(controller.UserTypes.Blocks);
+    }
+
+    private void AddMicroProgram(string name, RoutineLanguage language)
+    {
+        string? problem = !Core.Data.Tag.IsValidName(name) ? $"\"{name}\" is not a valid program name: use letters, numbers, and underscores, up to 40."
+            : controller.Programs.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) || null != controller.FindInstruction(name) ? $"{name} is in use already."
+            : ControllerMode.Run == controller.Mode ? "Go to Program mode to add a program." : null;
+        if (null != problem)
+        {
+            Tell(problem, Brushes.Firebrick);
+            return;
+        }
+        CrashLog.Note($"add Micro820 program {name}");
+        var added = Core.Micro800.MicroProjects.AddProgram(controller, name, language);
+        organizer.Show(Devices);
+        OpenDocument(new Document(added, added.Routines[0], controller));
+        Tell($"Added {name}, which runs after the programs above it in the list.");
+    }
+
+    /// <summary>The Micro820 program of the open tab, when it may be changed; otherwise says why not.</summary>
+    private Core.Program? ProgramToChange()
+    {
+        if (activeDocument?.Program is not { Block: null } open || !ReferenceEquals(activeDocument.Device, controller))
+        {
+            Tell("Open the program first.", Brushes.Firebrick);
+            return null;
+        }
+        return CheckProgramMode() ? open : null;
+    }
+
+    private void DeleteMicroProgram()
+    {
+        if (ProgramToChange() is not { } open)
+        {
+            return;
+        }
+        if (1 == controller.Programs.Count)
+        {
+            Tell("A controller needs one program.", Brushes.Firebrick);
+            return;
+        }
+        questionPanel.Ask($"Delete {open.Name}?", "Its rungs or text and its local variables go with it.", "Delete", () =>
+        {
+            CrashLog.Note($"delete Micro820 program {open.Name}");
+            controller.Programs.Remove(open);
+            documents.RemoveAll(document => ReferenceEquals(document.Program, open));
+            organizer.Show(Devices);
+            activeDocument = null;
+            OpenMain(controller);
+        });
+    }
+
+    private void MoveMicroProgram()
+    {
+        if (ProgramToChange() is { } open && controller.Programs.IndexOf(open) is var at and > 0)
+        {
+            controller.Programs.RemoveAt(at);
+            controller.Programs.Insert(at - 1, open);
+            organizer.Show(Devices);
+            Tell($"{open.Name} now runs before {controller.Programs[at].Name}.");
         }
     }
 
@@ -863,13 +939,13 @@ public sealed class MainView : UserControl
     private void ProjectChanged()
     {
         organizer.Show(Devices);
-        toolbox.ShowAddOns(controller.UserTypes.AddOns);
-        // A changed Add-On Instruction is a new definition with the same routines.
+        ShowOwnBlocks();
+        // A changed Add-On Instruction or user-defined block is a new definition with the same routines.
         for (int i = documents.Count - 1; i >= 0; --i)
         {
-            if (documents[i] is { Program.AddOn: not null, Routine: { } open } old)
+            if (documents[i] is { Routine: { } open } old && (null != old.Program!.AddOn || null != old.Program.Block) && ReferenceEquals(controller, old.Device))
             {
-                var body = controller.UserTypes.AddOns.Select(addOn => addOn.Body).FirstOrDefault(b => b.Routines.Contains(open));
+                var body = controller.UserTypes.AddOns.Select(addOn => addOn.Body).Concat(controller.UserTypes.Blocks.Select(block => block.Body)).FirstOrDefault(b => b.Routines.Contains(open));
                 if (null == body)
                 {
                     CloseDocument(old);
@@ -1016,6 +1092,7 @@ public sealed class MainView : UserControl
             {
                 device.Advance(Math.Min(micro, 100_000));
             }
+            station.Advance(Math.Min(micro, 100_000) / 1_000_000.0);
             station.Solve();
             stationView.Animate(micro / 1_000_000.0);
             RefreshAll();
@@ -1240,7 +1317,7 @@ public sealed class MainView : UserControl
         if (index >= 0 && index < Routine.Rungs.Count)
         {
             var rung = Routine.Rungs[index];
-            rungTextBox.Text = rung.Text;
+            rungTextBox.Text = RungTextOf([rung]);
             commentBox.Text = rung.Comment;
             if (ladder.RungErrors.TryGetValue(rung, out var errors))
             {
@@ -1452,7 +1529,9 @@ public sealed class MainView : UserControl
         Rung rung;
         try
         {
-            rung = Rung.Parse(rungTextBox.Text ?? "", commentBox.Text ?? "");
+            rung = ParseRungs(rungTextBox.Text ?? "") is [var only] ? only : throw new FormatException("Enter one rung here. Several rungs can be pasted into the ladder.");
+            rung.Comment = commentBox.Text ?? "";
+            AddMissingVariables([rung]);
         }
         catch (FormatException exception)
         {
@@ -1491,6 +1570,53 @@ public sealed class MainView : UserControl
     /// selected the selected rungs (XIC(Start)OTE(Motor);, one rung to a line), to PLCSim's clipboard and the system
     /// clipboard. Cut also deletes them.
     /// </summary>
+    /// <summary>Rungs as text: Studio 5000's, or for a Micro820 that of Connected Components Workbench.</summary>
+    private string RungTextOf(IReadOnlyList<Rung> rungs) => null != controller.Micro820 ? Core.Micro800.MicroRungText.Format(rungs, controller)
+        : string.Join(Environment.NewLine, rungs.Select(rung => rung.Text));
+
+    /// <summary>Reads rungs in either text; the one with parentheses is also what a .plcsim file holds.</summary>
+    private List<Rung> ParseRungs(string text) => null != controller.Micro820 && Core.Micro800.MicroRungText.IsThis(text)
+        ? Core.Micro800.MicroRungText.Parse(text, controller) is { Count: > 0 } rungs ? rungs : [new Rung([])]
+        : [.. RungText.SplitRungs(text).DefaultIfEmpty("").Select(rungText => Rung.Parse(rungText))];
+
+    /// <summary>Makes the variables that entered or pasted Micro820 rungs name and the program does not have.</summary>
+    private List<Core.Data.Tag> AddMissingVariables(IReadOnlyList<Rung> rungs) =>
+        null == controller.Micro820 || null != Program.Block ? [] : Core.Micro800.MicroRungText.AddMissing(controller, Program, rungs);
+
+    /// <summary>Puts the whole open program on the clipboard, a rung on each line, to paste into Connected Components
+    /// Workbench.</summary>
+    private async Task CopyProgramAsync()
+    {
+        if (activeDocument?.Routine is not { } open)
+        {
+            Tell("Open a program first.", Brushes.Firebrick);
+            return;
+        }
+        bool isText = RoutineLanguage.StructuredText == open.Language;
+        copiedRungs = isText ? null : [.. open.Rungs.Select(rung => (rung.Text, rung.Comment))];
+        copiedText = isText ? open.Text : RungTextOf(open.Rungs);
+        CrashLog.Note("copy the program for CCW");
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(copiedText);
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Tell("The clipboard is not available. Select the rungs and copy the text below instead.", Brushes.Firebrick);
+            return;
+        }
+        if (isText)
+        {
+            Tell("Copied the text. In Connected Components Workbench, open a structured text program and paste. Make its variables there.");
+            return;
+        }
+        Tell($"Copied {Routine.Rungs.Count} rung{(1 == Routine.Rungs.Count ? "" : "s")}. In Connected Components Workbench, open a ladder program, open LD Text Input above the ladder, and paste. "
+            + "Its variables, aliases, and rung comments are not part of the text, so make them there.");
+    }
+
     private async Task CopyAsync(bool cut)
     {
         if (cut && !CheckMayEdit())
@@ -1499,13 +1625,13 @@ public sealed class MainView : UserControl
         }
         if (ladder.EditCursor is { Element: not null } cursor)
         {
-            copiedText = RungText.FormatElements(cursor.Selected);
+            copiedText = null != controller.Micro820 ? Core.Micro800.MicroRungText.Format(cursor.Selected, controller) : RungText.FormatElements(cursor.Selected);
             copiedRungs = null;
         }
         else if (ladder.SelectedRungs is var (first, last))
         {
             var rungs = Routine.Rungs.GetRange(first, last - first + 1);
-            copiedText = string.Join(Environment.NewLine, rungs.Select(rung => rung.Text));
+            copiedText = RungTextOf(rungs);
             copiedRungs = rungs.Select(rung => (rung.Text, rung.Comment)).ToList();
         }
         else
@@ -1572,11 +1698,13 @@ public sealed class MainView : UserControl
         CrashLog.Note($"paste {text}");
         try
         {
-            if (text.EndsWith(';'))
+            bool own = text == copiedText;
+            if (null != controller.Micro820 ? !own || null != copiedRungs : text.EndsWith(';'))
             {
                 var rungs = text == copiedText && null != copiedRungs
                     ? copiedRungs.Select(entry => Rung.Parse(entry.Text, entry.Comment)).ToList()
-                    : RungText.SplitRungs(text).Select(rungText => Rung.Parse(rungText)).ToList();
+                    : ParseRungs(text);
+                var made = AddMissingVariables(rungs);
                 BeginEdit();
                 int index = ladder.SelectedRung >= 0 ? Math.Min(ladder.SelectedRung, Routine.Rungs.Count) : Routine.Rungs.Count;
                 Routine.Rungs.InsertRange(index, rungs);
@@ -1590,10 +1718,14 @@ public sealed class MainView : UserControl
                     }
                 }
                 AfterEdit();
+                if (made.Count > 0)
+                {
+                    Tell("Made the variables " + string.Join(", ", made.Select(tag => $"{tag.Name} ({tag.Type.Name})")) + ".");
+                }
             }
             else
             {
-                var elements = RungText.Parse(text);
+                var elements = null != controller.Micro820 ? Core.Micro800.MicroRungText.ParseRung(text, controller) : RungText.Parse(text);
                 var at = InsertionPoint();
                 if (null == at)
                 {

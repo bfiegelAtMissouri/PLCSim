@@ -111,6 +111,9 @@ public abstract class Instruction
     /// <summary>Members of the instruction's structure that the box shows below its operands (a Micro800 timer's ET).</summary>
     public virtual (string Label, string Member)[] ShownMembers => [];
 
+    /// <summary>True for an operand that may be left as "?" (an output of a Micro800 block with no variable).</summary>
+    public virtual bool IsOptional(int operand) => false;
+
     /// <summary>The operands a new instruction has (each written "?" until entered).</summary>
     public abstract OperandKind[] Operands { get; }
 

@@ -523,9 +523,52 @@ Click("Program");
 Enter("XIC(Start)CTU(Presses,FALSE,5)OTE(TimeLight);");
 Enter("GT(_IO_EM_AI_00,2048)[P_CONTACT(Start)OTL(Motor),XIO(Stop)OTU(Motor)];");
 Save("35-micro820-editing.png");
+
+// A function block in structured text, a second program that calls it, and an initial value.
+void Tree(string header)
+{
+    window.GetVisualDescendants().OfType<TreeViewItem>().Last(item => header == item.Header as string).IsSelected = true;
+    Pump(300);
+}
+
+Tree("New function block...");
+var form = window.GetVisualDescendants().OfType<PLCSim.App.MicroBlockPanel>().First();
+form.GetVisualDescendants().OfType<TextBox>().First(box => "Name" == box.PlaceholderText).Text = "PartCounter";
+form.GetVisualDescendants().OfType<TextBox>().First(box => box.AcceptsReturn).Text =
+    "Input Part : BOOL\nInput Batch : DINT\nOutput Full : BOOL  // a batch is done\nOutput Total : DINT\nLocal Edge : R_TRIG";
+form.GetVisualDescendants().OfType<ComboBox>().First().SelectedIndex = 1;
+Save("40-function-block.png");
+form.GetVisualDescendants().OfType<Button>().First(b => "OK" == b.Content as string).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+Pump(300);
+Tree("Structured text");
+var code = window.GetVisualDescendants().OfType<TextBox>().First(box => box.AcceptsReturn && box.IsEffectivelyVisible);
+code.Text = "Edge(Part);\nIF Edge.Q THEN\n    Total := Total + 1;\nEND_IF;\nFull := Total >= Batch;";
+Click("Accept text");
+Save("41-function-block-text.png");
+window.GetVisualDescendants().OfType<TextBox>().First(box => "New program name" == box.PlaceholderText && box.IsEffectivelyVisible).Text = "Counting";
+Click("Add program");
+var micro = ladder.Controller!;
+micro.Tags.Add(new PLCSim.Core.Data.Tag("Parts", micro.UserTypes.Find("PartCounter")!));
+rungText.Text = "XIC Start PartCounter Parts 5 Count OTE Done";
+Click("Accept rung text");
+Save("42-second-program.png");
 window.GetVisualDescendants().OfType<TreeViewItem>().First(item => "Global Variables" == item.Header as string).IsSelected = true;
 Pump(300);
+window.GetVisualDescendants().OfType<PLCSim.App.TagsView>().First().Select("Count");
+Pump(300);
 Save("36-micro820-variables.png");
+// The sorting conveyor, with a metal and a plastic part.
+Pick("New", "Micro820 sorting conveyor");
+Click("Run");
+var belt = (PLCSim.Core.Station.Conveyor)station.Station!.Part("CV1");
+((PLCSim.Core.Station.Switch)station.Station.Part("SS1")).Actuated = true;
+belt.Place(isMetal: true);
+Pump(1500);
+belt.Place(isMetal: false);
+Pump(2050);
+Save("43-sorting-conveyor.png");
+Pump(6000);
+Console.WriteLine($"slide {belt.OnSlide}, end {belt.OffEnd}");
 Pick("New", "CompactLogix lab station");
 
 // A crash report: the panel that offers to send it.

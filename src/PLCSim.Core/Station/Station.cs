@@ -94,6 +94,11 @@ public abstract class Part
     /// <summary>The voltages the part sets between the supply's rails now (an analog output, a potentiometer's middle).</summary>
     public virtual IEnumerable<(Terminal, double)> Voltages() => [];
 
+    /// <summary>Moves the part on by a time (a conveyor's belt).</summary>
+    public virtual void Advance(double seconds)
+    {
+    }
+
     /// <summary>Updates the part from the potentials just solved. Returns true when the change alters the part's
     /// connections or sources, so the circuit must be solved again (a relay that picks up).</summary>
     public virtual bool Update(Station station) => false;
@@ -206,6 +211,9 @@ public sealed class Station
         Potential.Short => null,
         _ => voltages.TryGetValue(terminal, out double volts) ? volts : null,
     };
+
+    /// <summary>Moves the parts that work over time on by a time.</summary>
+    public void Advance(double seconds) => Parts.ForEach(part => part.Advance(seconds));
 
     /// <summary>Solves the circuit and updates the parts.</summary>
     public void Solve()
