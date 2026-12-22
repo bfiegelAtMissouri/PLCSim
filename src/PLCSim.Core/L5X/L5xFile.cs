@@ -69,6 +69,10 @@ public static class L5xFile
             controller.Programs.Add(program);
         }
         ReadTasks(controllerElement.Element("Tasks"), controller, notes);
+        if (null != controller.Micro820)
+        {
+            controller.ResetInstances();
+        }
         warnings = notes;
         return controller;
     }
@@ -464,7 +468,83 @@ public static class L5xFile
         .Where(jacks => 2 == jacks.Length)
         .Select(jacks => (jacks[0], jacks[1])).ToList();
 
-    /// <summary>Writes the project as L5X, with the station's patch leads when a station is given.</summary>
+    /// <summary>The XML processing instruction that holds a part a student added: its kind, name, and place.</summary>
+    private const string PartInstruction = "PLCSim-part";
+
+    /// <summary>The XML processing instruction that holds the program of a Micro820 a student added: its name, and its project
+    /// in base 64, since the text of an instruction cannot hold every character.</summary>
+    private const string ProgramInstruction = "PLCSim-program";
+
+    private static IEnumerable<string[]> Saved(XDocument document, string instruction) => document.Root!.Nodes().OfType<XProcessingInstruction>()
+        .Where(i => instruction == i.Target).Select(i => i.Data.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    private static string Decoded(string text) => System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(text));
+
+    /// <summary>Puts the parts, their programs, and the patch leads saved in a project on a station. Returns notes about any
+    /// that cannot be put back.</summary>
+    public static List<string> RestoreStation(string xml, Station.Station station)
+    {
+        var notes = new List<string>();
+        var document = XDocument.Parse(xml);
+        foreach (string[] words in Saved(document, PartInstruction))
+        {
+            if (4 == words.Length && Station.PartKind.All.FirstOrDefault(k => k.Key == words[0]) is { } kind && !station.Parts.Any(p => p.Id == words[1])
+                && double.TryParse(words[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double x)
+                && double.TryParse(words[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double y))
+            {
+                station.AddPart(kind, x, y, words[1]);
+            }
+            else
+            {
+                notes.Add($"A part ({string.Join(' ', words)}) cannot be added.");
+            }
+        }
+        foreach (string[] words in Saved(document, ProgramInstruction).Where(words => 2 == words.Length))
+        {
+            if (station.Micro820s.FirstOrDefault(p => p.Id == words[0]) is { } micro)
+            {
+                micro.Load(Load(Decoded(words[1]), out var warnings));
+                notes.AddRange(warnings.Select(warning => $"{words[0]}: {warning}"));
+            }
+        }
+        int lost = LoadPatchLeads(xml).Count(lead => !station.TryPatch(lead.From, lead.To));
+        if (lost > 0)
+        {
+            notes.Add($"{lost} patch lead{(1 == lost ? " goes" : "s go")} to jacks this station does not have.");
+        }
+        return notes;
+    }
+
+    /// <summary>True for a saved bench, which has no controller but those among its parts.</summary>
+    public static bool IsBench(string xml) => XDocument.Parse(xml).Root is { Name.LocalName: BenchRoot } root && null == root.Element("Controller");
+
+    /// <summary>Reads a program for a Micro820: a saved program, or the first one on a saved bench.</summary>
+    public static Controller LoadMicroProgram(string xml, out List<string> warnings)
+    {
+        string program = IsBench(xml)
+            ? Saved(XDocument.Parse(xml), ProgramInstruction).FirstOrDefault(words => 2 == words.Length) is { } first ? Decoded(first[1])
+                : throw new FormatException("the bench in it has no controller")
+            : xml;
+        var controller = Load(program, out warnings);
+        return null != controller.Micro820 ? controller : throw new FormatException("it is a project for a Logix controller, which a Micro820 cannot run");
+    }
+
+    private const string BenchRoot = "PLCSimProject";
+
+    /// <summary>The station's parts, programs, and patch leads.</summary>
+    private static IEnumerable<XProcessingInstruction> WriteStation(Station.Station station) =>
+        station.Added.Select(added => new XProcessingInstruction(PartInstruction,
+                string.Create(CultureInfo.InvariantCulture, $"{added.Kind.Key} {added.Part.Id} {added.X:0} {added.Y:0}")))
+            .Concat(station.Micro820s.Select(micro => new XProcessingInstruction(ProgramInstruction,
+                $"{micro.Id} {Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Save(micro.Controller)))}")))
+            .Concat(station.PatchLeads.Select(lead => new XProcessingInstruction(LeadInstruction, $"{lead.From} {lead.To}")));
+
+    /// <summary>Writes a bench that has no Logix controller: its parts, their programs, and its leads.</summary>
+    public static string SaveBench(Station.Station station) =>
+        new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(BenchRoot, WriteStation(station))).ToString();
+
+    /// <summary>Writes the project as L5X, with the station's patch leads when a station is given. A Micro800 project has the
+    /// same form inside, but is not an L5X file: its root says so.</summary>
     public static string Save(Controller controller, Station.Station? station = null)
     {
         var controllerElement = new XElement("Controller",
@@ -481,13 +561,19 @@ public static class L5xFile
             new XElement("Tags", WriteTags(controller.Tags)),
             new XElement("Programs", controller.Programs.Select(WriteProgram)),
             new XElement("Tasks", controller.Tasks.Select(task => WriteTask(controller, task))));
-        var root = new XElement("RSLogix5000Content",
-            new XAttribute("SchemaRevision", "1.0"),
-            new XAttribute("SoftwareRevision", "38.03"),
+        bool logix = null == controller.Micro820;
+        if (!logix)
+        {
+            controllerElement.SetAttributeValue("MajorRev", null);
+            controllerElement.SetAttributeValue("MinorRev", null);
+        }
+        var root = new XElement(logix ? "RSLogix5000Content" : BenchRoot,
+            logix ? new XAttribute("SchemaRevision", "1.0") : null,
+            logix ? new XAttribute("SoftwareRevision", "38.03") : null,
             new XAttribute("TargetName", controller.Name),
             new XAttribute("TargetType", "Controller"),
             new XAttribute("ContainsContext", "false"),
-            station?.PatchLeads.Select(lead => new XProcessingInstruction(LeadInstruction, $"{lead.From} {lead.To}")),
+            null == station ? null : WriteStation(station),
             WriteValues("", controller.Tags),
             controller.Programs.Select(program => WriteValues(program.Name, program.Tags)),
             controllerElement);
@@ -525,7 +611,7 @@ public static class L5xFile
         .Concat(WriteBaseTags(scope));
 
     private static IEnumerable<XElement> WriteBaseTags(TagScope scope) => scope.Tags
-        .Where(tag => Tag.IsValidName(tag.Name))
+        .Where(tag => !scope.IsSystem(tag))
         .Select(tag => new XElement("Tag",
             new XAttribute("Name", tag.Name),
             new XAttribute("TagType", "Base"),

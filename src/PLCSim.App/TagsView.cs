@@ -194,6 +194,8 @@ public sealed class TagsView : UserControl
         string chosen = newType.SelectedItem as string ?? "BOOL";
         newType.ItemsSource = types;
         newType.SelectedItem = types.Contains(chosen) ? chosen : "BOOL";
+        newLength.IsVisible = null == controller.Micro820;
+        length.IsVisible = null == controller.Micro820;
         type.ItemsSource = types;
         shown = null;
         Refresh();
@@ -213,7 +215,7 @@ public sealed class TagsView : UserControl
             return;
         }
         var now = new List<TagRow>();
-        foreach (var tag in Scope.Tags.Where(tag => Core.Data.Tag.IsValidName(tag.Name) || tag.Name.StartsWith("Local:", StringComparison.Ordinal)))
+        foreach (var tag in Scope.Tags.Where(tag => !Scope.IsSystem(tag) || tag.Name.StartsWith("Local:", StringComparison.Ordinal) || tag.Name.StartsWith('_')))
         {
             AddRows(now, tag);
         }
@@ -431,7 +433,7 @@ public sealed class TagsView : UserControl
             return;
         }
         var tag = Scope.Find(row.TagName);
-        bool own = Core.Data.Tag.IsValidName(row.TagName);
+        bool own = null == tag || !Scope.IsSystem(tag);
         name.Text = row.TagName;
         name.IsEnabled = own;
         change.IsEnabled = own;

@@ -96,6 +96,37 @@ public sealed class Toolbox : UserControl
         ]),
     ];
 
+    /// <summary>The Micro820's instructions, in the groups 2080-RM001 puts them in.</summary>
+    private static readonly (string Category, (string Key, string Name)[] Items)[] MicroCategories =
+    [
+        ("Ladder", [("Rung", "Rung"), ("Branch", "Branch"), ("Leg", "Branch Level")]),
+        ("Contacts", [("XIC", "Direct Contact"), ("XIO", "Reverse Contact"), ("P_CONTACT", "Pulse Rising Edge Contact"), ("N_CONTACT", "Pulse Falling Edge Contact")]),
+        ("Coils",
+        [
+            ("OTE", "Direct Coil"), ("REV_COIL", "Reverse Coil"), ("OTL", "Set Coil"), ("OTU", "Reset Coil"),
+            ("P_COIL", "Pulse Rising Edge Coil"), ("N_COIL", "Pulse Falling Edge Coil"),
+        ]),
+        ("Timers", [("TON", "On-Delay Timer"), ("TOF", "Off-Delay Timer"), ("TP", "Pulse Timer")]),
+        ("Counters", [("CTU", "Count Up"), ("CTD", "Count Down"), ("CTUD", "Count Up and Down")]),
+        ("Boolean", [("R_TRIG", "Rising Edge"), ("F_TRIG", "Falling Edge"), ("SR", "Set Dominant"), ("RS", "Reset Dominant")]),
+        ("Compare",
+        [
+            ("EQ", "Equal"), ("NE", "Not Equal"), ("LT", "Less Than"), ("LE", "Less or Equal"), ("GT", "Greater Than"), ("GE", "Greater or Equal"),
+        ]),
+        ("Arithmetic",
+        [
+            ("ADD", "Addition"), ("SUB", "Subtraction"), ("MUL", "Multiplication"), ("DIV", "Division"), ("MOD", "Remainder"), ("NEG", "Negate"),
+            ("ABS", "Absolute Value"), ("SQRT", "Square Root"), ("MOVE", "Move"),
+        ]),
+        ("Data", [("MIN", "Minimum"), ("MAX", "Maximum"), ("LIMIT", "Limit"), ("SCALER", "Scale a Value")]),
+        ("Data Conversion",
+        [
+            ("ANY_TO_BOOL", "To BOOL"), ("ANY_TO_DINT", "To DINT"), ("ANY_TO_INT", "To INT"), ("ANY_TO_LINT", "To LINT"), ("ANY_TO_REAL", "To REAL"),
+            ("ANY_TO_SINT", "To SINT"), ("ANY_TO_TIME", "To TIME"), ("ANY_TO_UDINT", "To UDINT"), ("ANY_TO_UINT", "To UINT"), ("ANY_TO_USINT", "To USINT"),
+        ]),
+        ("Program Control", [("JMP", "Jump"), ("LBL", "Label")]),
+    ];
+
     private static readonly IBrush CategoryFill = Palette.Category;
     private static readonly IBrush HoverFill = Palette.Hover;
     private static readonly IBrush IconBrush = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x88));
@@ -106,10 +137,6 @@ public sealed class Toolbox : UserControl
 
     public Toolbox()
     {
-        foreach (var (category, items) in Categories)
-        {
-            AddCategory(category, items);
-        }
         search.TextChanged += (_, _) => Filter();
         var note = new TextBlock
         {
@@ -120,6 +147,7 @@ public sealed class Toolbox : UserControl
             Margin = new Thickness(6, 8),
         };
         list.Children.Add(note);
+        ShowFamily(micro: false);
         var panel = new DockPanel();
         var title = PaneHeader("Toolbox");
         DockPanel.SetDock(title, Dock.Top);
@@ -129,6 +157,28 @@ public sealed class Toolbox : UserControl
     }
 
     private readonly StackPanel list = new();
+    private bool? shownMicro;
+
+    /// <summary>Lists the instructions of a Logix controller or of a Micro820.</summary>
+    public void ShowFamily(bool micro)
+    {
+        if (micro == shownMicro)
+        {
+            return;
+        }
+        shownMicro = micro;
+        foreach (var group in groups)
+        {
+            list.Children.Remove(group.Header);
+            list.Children.Remove(group.Items);
+        }
+        groups.Clear();
+        foreach (var (category, items) in micro ? MicroCategories : Categories)
+        {
+            AddCategory(category, items, list.Children.Count - 1); // before the note
+        }
+        Filter();
+    }
     private const string AddOns = "Add-On";
 
     /// <summary>Lists the project's Add-On Instructions in a category of their own.</summary>
@@ -199,15 +249,32 @@ public sealed class Toolbox : UserControl
         Child = new TextBlock { Text = text, Foreground = Brushes.White, FontSize = 13 },
     };
 
+    /// <summary>Contacts, coils, and operators by their symbols, and the others by name.</summary>
+    private static string MicroIcon(string key) => key switch
+    {
+        "XIC" => "┤ ├",
+        "XIO" => "┤/├",
+        "P_CONTACT" => "┤P├",
+        "N_CONTACT" => "┤N├",
+        "OTE" => "( )",
+        "REV_COIL" => "(/)",
+        "OTL" => "(S)",
+        "OTU" => "(R)",
+        "P_COIL" => "(P)",
+        "N_COIL" => "(N)",
+        _ when key.StartsWith("ANY_TO_", StringComparison.Ordinal) => "ANY_TO",
+        _ => Core.Micro800.MicroInstructionSet.Find(key)?.BoxTitle ?? key,
+    };
+
     private Control Row(string key, string name)
     {
-        string icon = key switch { "Rung" => "├─┤", "Branch" => "└┬┘", "Leg" => "└─┘", _ => key };
+        string icon = key switch { "Rung" => "├─┤", "Branch" => "└┬┘", "Leg" => "└─┘", _ => true == shownMicro ? MicroIcon(key) : key };
         string tip = key switch
         {
             "Rung" => "Add a rung below the selected one (Ctrl+R)",
             "Branch" => "Add a branch around the selected instruction, or at the selected place",
             "Leg" => "Add a level (leg) to the selected branch",
-            _ => $"{key}: {InstructionSet.Find(key)?.Title}",
+            _ => $"{key}: {(true == shownMicro ? Core.Micro800.MicroInstructionSet.Find(key) : InstructionSet.Find(key))?.Title ?? name}",
         };
         var row = new Border
         {

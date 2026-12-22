@@ -39,8 +39,9 @@ public sealed class OperandEditor
 
     /// <summary>The data types a new tag in a project can have, then its user-defined ones and
     /// Add-On Instructions, and last the structures of structured text's timers, counters, and one-shots.</summary>
-    public static List<string> TypeNames(Controller? controller) =>
-        [.. BuiltInTypeNames, .. controller?.UserTypes.All.Select(type => type.Name) ?? [],
+    public static List<string> TypeNames(Controller? controller) => null != controller?.Micro820
+        ? [.. Core.Micro800.MicroTypes.All.Select(type => type.Name)]
+        : [.. BuiltInTypeNames, .. controller?.UserTypes.All.Select(type => type.Name) ?? [],
             .. controller?.UserTypes.AddOns.Select(addOn => addOn.Name) ?? [], "FBD_TIMER", "FBD_COUNTER", "FBD_ONESHOT"];
 
     /// <summary>Reads array dimensions such as 10 or 4,5: an empty list for no text, or null when they are not
@@ -124,10 +125,11 @@ public sealed class OperandEditor
         var kind = definition?.OperandsFor(instruction.OperandTexts).ElementAtOrDefault(operandIndex) ?? OperandKind.Source;
         namesNotTags = kind is OperandKind.Routine or OperandKind.Label or OperandKind.Immediate or OperandKind.Expression
             or OperandKind.Choice or OperandKind.Mode or OperandKind.SystemName or OperandKind.OutputTag or OperandKind.TaskName;
-        title.Text = $"{instruction.Mnemonic} operand {operandIndex + 1}: {Describe(kind, definition, operandIndex)}";
+        title.Text = $"{instruction.Mnemonic} operand {operandIndex + 1}: {(definition is Core.Micro800.MicroInstruction micro ? DescribeMicro(micro, operandIndex) : Describe(kind, definition, operandIndex))}";
         createType.ItemsSource = TypeNames(Controller);
-        createType.SelectedItem = DefaultType(kind, definition);
-        candidates = () => Candidates(kind, definition);
+        createType.SelectedItem = definition is Core.Micro800.MicroInstruction block ? block.VariableType(operandIndex).Name : DefaultType(kind, definition);
+        candidates = () => null == Controller?.Micro820 ? Candidates(kind, definition)
+            : Candidates(kind, definition).Where(name => !name.Contains(':', StringComparison.Ordinal));
         entry.ItemsSource = candidates().ToList();
         entry.Text = "?" == instruction.OperandTexts[operandIndex] ? "" : instruction.OperandTexts[operandIndex];
         UpdateCreateRow();
@@ -163,6 +165,10 @@ public sealed class OperandEditor
         {
             return false;
         }
+        if (null != Controller?.Micro820 && text.ToUpperInvariant() is "TRUE" or "FALSE")
+        {
+            return false;
+        }
         return !namesNotTags && null != Controller && null == Program?.AddOn && Tag.IsValidName(name) && !Operand.TryParseNumber(name, out _, out _)
             && null == Controller.Tags.Find(name) && null == Program?.Tags.Find(name)
             && null == Controller.Tags.FindAlias(name) && null == Program?.Tags.FindAlias(name);
@@ -193,6 +199,22 @@ public sealed class OperandEditor
         }
         popup.IsOpen = false;
         Entered?.Invoke(element, index, text, create);
+    }
+
+    private static string DescribeMicro(Core.Micro800.MicroInstruction block, int index)
+    {
+        string label = 0 == block.OperandLabels[index].Length ? "" : block.OperandLabels[index] + ", ";
+        string type = block.VariableType(index).Name;
+        return label + (block.Operands[index] switch
+        {
+            OperandKind.Structure => $"a {type} instance: a variable that holds this block's state",
+            OperandKind.Bit => "a BOOL variable",
+            OperandKind.BitSource => "a BOOL variable, TRUE, or FALSE",
+            _ when "TIME" == type => "a time such as T#3s or T#500ms, or a TIME variable",
+            OperandKind.Destination => $"a variable for the result (a {type}, or the type of the inputs)",
+            _ when "REAL" == type => "a number such as 2.5, or a REAL variable",
+            _ => "a number or a variable",
+        });
     }
 
     private static string Describe(OperandKind kind, Instruction? definition, int index) => kind switch

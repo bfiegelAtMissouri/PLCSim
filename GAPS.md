@@ -25,7 +25,7 @@ stay placeholders until the wiring is traced at a station (which terminal each l
   confirm.
 - The three relays in the controller bay are drawn but not connected.
 - Controller inputs are taken to be on at +24 V with their common at 0 V; outputs put +24 V on their terminal when
-  on. The input and output commons and the supply terminals of the controller are not modeled.
+  on. The input and output commons and the supply terminals of the CompactLogix are not modeled.
 - The circuit is modeled as 24 V DC logic: each net is at +24 V, at 0 V, floating, or shorted. Currents, voltage
   drops, relay pickup and dropout times, and contact bounce are not modeled.
 - The operator panel (PanelView 800 2711R-T4T) is drawn but not simulated; its screens are designed in Connected
@@ -244,6 +244,40 @@ are not yet confirmed and need a measurement:
     PID box.
 - Instructions not yet simulated: all others; the User interface section lists those Studio 5000 offers for this
   controller.
+
+## Micro820
+
+PLCSim follows 2080-RM001B (2014) for the instructions and 2080-UM005G (2023) for the controller. "Measure" here means
+on a Micro820 with Connected Components Workbench (CCW).
+
+- A current edition of 2080-RM001 has not been compared; the instructions may have changed since 2014.
+- CTU stops counting at PV, and CTD at 0. The manual says that they count to a given value, not what a further count does.
+- With EN off, a comparison passes no power. The manual says only that there is no comparison.
+- An integer result too large for its type keeps the bits that fit. An ANY_TO block drops a REAL's fraction, which the
+  manual states for ANY_TO_TIME only.
+- Division by zero, and a SCALER with equal input limits, stop PLCSim's controller with a message. What a real one
+  does is not documented.
+- Edge contacts and R_TRIG see a contact that is already on at the first scan as an edge.
+- A number for a REAL input must be written with a decimal point, and tags are never converted. Compare CCW's error
+  messages.
+- The analog variables are taken to be UINT, with 0 to 4095 for 0 to 10 V in both directions; the manual gives 4095
+  for the inputs. A project in CCW shows the type. The digital side of inputs 0 to 3 turns on only at 24 V, and the
+  voltage at which a real one does is not modeled. Input filters, latches, and calibration are not modeled.
+- Every cycle takes 1 ms. The real cycle time depends on the program, and is not measured.
+- Without power every variable goes to 0. A real one keeps up to 400 bytes of variables chosen as retained, and gives
+  the others their initial values; PLCSim has no such settings. It goes back to the mode it was in; the setting for
+  that is not modeled.
+- The names of contacts, coils, and operators in PLCSim's rung text (XIC, REV_COIL, ADD) have not been compared with
+  the text CCW accepts. If they agree, rungs can be copied from one to the other.
+- Not simulated: structured text and Function Block Diagram, user-defined functions and function blocks, several
+  programs in a project, arrays of the user's in the variable list, initial values, forces, changes while running,
+  interrupts, TONOFF, the string, date, LREAL, BYTE, WORD, and ULINT types, IPIDCONTROLLER, the remaining instructions
+  of 2080-RM001, plug-in modules, the microSD card, and communication. Variable names follow Logix's limit of 40
+  characters, not CCW's 128.
+- The other Micro820 models (with transistor outputs or AC inputs) and the 2080-L20E that replaces this one are not
+  offered.
+- Part voltages are ideal: a potentiometer's middle keeps its voltage whatever is connected to it, and a second supply
+  cannot be added.
 
 ## Data
 

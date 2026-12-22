@@ -137,6 +137,11 @@ public sealed class Controller
         Model = model;
         Status = new StatusFlags(Tags);
         Context = new ScanContext(this);
+        UserTypes = new UserTypes { IsMicro800 = ControllerFamily.Micro800 == model.Family };
+        if (ControllerFamily.Micro800 == model.Family)
+        {
+            Micro820 = new Micro800.Micro820Io(Tags);
+        }
         foreach (var module in model.CreateModules())
         {
             AddModule(module);
@@ -144,6 +149,9 @@ public sealed class Controller
     }
 
     public ControllerModel Model { get; }
+
+    /// <summary>The embedded I/O and system variables of a Micro820, or null for a Logix controller.</summary>
+    public Micro800.Micro820Io? Micro820 { get; }
 
     public string Name { get; set; } = "Controller";
 
@@ -161,6 +169,7 @@ public sealed class Controller
     public bool IsPowered { get; private set; } = true;
 
     private bool runAtPowerUp;
+    private bool powerUpScan = true;
 
     /// <summary>The major fault that stopped the controller, if any.</summary>
     public Fault? MajorFault { get; private set; }
@@ -175,7 +184,7 @@ public sealed class Controller
     internal L5X.SourceFile? Source { get; set; }
 
     /// <summary>The project's user-defined data types and Add-On Instructions.</summary>
-    public UserTypes UserTypes { get; } = new();
+    public UserTypes UserTypes { get; }
 
     /// <summary>The project's tasks. A new project has a continuous one, MainTask.</summary>
     public List<ControllerTask> Tasks { get; } = [new ControllerTask("MainTask", TaskKind.Continuous)];
@@ -278,7 +287,8 @@ public sealed class Controller
 
     /// <summary>An instruction by mnemonic: one that comes with the controller, or an Add-On Instruction of the
     /// project.</summary>
-    public Instruction? FindInstruction(string mnemonic) => InstructionSet.Find(mnemonic) ?? UserTypes.FindAddOn(mnemonic)?.Instruction;
+    public Instruction? FindInstruction(string mnemonic) => null != Micro820 ? Micro800.MicroInstructionSet.Find(mnemonic)
+        : InstructionSet.Find(mnemonic) ?? UserTypes.FindAddOn(mnemonic)?.Instruction;
 
     private TagScope? statusTags;
 
@@ -408,7 +418,8 @@ public sealed class Controller
         }
         if (!IsPowered)
         {
-            return ["The controller has no power: turn on the station's On/Off rocker switch."];
+            return [null == Micro820 ? "The controller has no power: turn on the station's On/Off rocker switch."
+                : "The controller has no power: wire the supply's +V to +DC24 and its -V to -DC24, and turn the supply on."];
         }
         var errors = Verify();
         if (errors.Count > 0)
@@ -421,13 +432,17 @@ public sealed class Controller
         }
         try
         {
-            Prescan();
+            if (null == Micro820)
+            {
+                Prescan();
+            }
         }
         catch (MajorFaultException exception)
         {
             Fault(exception.Fault);
             return [];
         }
+        Micro820?.Start();
         Mode = ControllerMode.Run;
         Status.FirstScan = true;
         foreach (var task in Tasks)
@@ -481,6 +496,7 @@ public sealed class Controller
 
     private void SetOutputsForMode()
     {
+        Micro820?.OutputsOff();
         foreach (var module in Modules)
         {
             module.UpdateOutputs(this, ControllerMode.Run == Mode);
@@ -666,6 +682,9 @@ public sealed class Controller
         task.ScanStart = Now;
         // S:MINOR stays set until the end of the scan it was set in (1756-PM014, Minor Faults), so it can be read after it.
         Status.MinorFault = false;
+        Micro820?.ReadInputs();
+        Micro820?.BeginCycle(0 == task.ScanCount, powerUpScan);
+        powerUpScan = false;
         var running = Programs.Where(program => !program.Disabled && ReferenceEquals(task, TaskOf(program))).ToList();
         foreach (var program in running)
         {
@@ -681,6 +700,8 @@ public sealed class Controller
             }
         }
         ++task.ScanCount;
+        Micro820?.WriteOutputs();
+        Micro820?.EndCycle(ScanMicroseconds);
         task.LastScanMicroseconds = ScanMicroseconds;
         task.MaxScanMicroseconds = Math.Max(task.MaxScanMicroseconds, task.LastScanMicroseconds);
         Status.FirstScan = false;
@@ -962,6 +983,28 @@ public sealed class Controller
         return condition;
     }
 
+    /// <summary>Sets whether the controller has power as a bench is set up, before it has run.</summary>
+    internal void StartWithPower(bool power) => IsPowered = power;
+
+    /// <summary>
+    /// Clears what a Micro820 does not keep without power: every function block instance and every variable. A real one keeps
+    /// the variables chosen as retained, up to 400 bytes, and gives the others their initial values (2080-UM005, Variable
+    /// Retention); PLCSim has neither setting (GAPS.md).
+    /// </summary>
+    private void LoseVariables(bool instancesOnly = false)
+    {
+        foreach (var scope in Programs.Select(program => program.Tags).Prepend(Tags))
+        {
+            foreach (var tag in scope.Tags.Where(tag => !scope.IsSystem(tag) && (!instancesOnly || tag.Type is StructType)))
+            {
+                Array.Clear(tag.Data);
+            }
+        }
+    }
+
+    /// <summary>Starts a downloaded project's function blocks from nothing: their times belong to an earlier clock.</summary>
+    internal void ResetInstances() => LoseVariables(instancesOnly: true);
+
     /// <summary>Removes the power: scanning stops, the outputs turn off, and tag values are kept.</summary>
     public void PowerOff()
     {
@@ -973,6 +1016,11 @@ public sealed class Controller
         IsPowered = false;
         Mode = ControllerMode.Program;
         SetOutputsForMode();
+        if (null != Micro820)
+        {
+            Micro820.LosePower();
+            LoseVariables();
+        }
         Changed?.Invoke();
     }
 
@@ -989,6 +1037,7 @@ public sealed class Controller
             return;
         }
         IsPowered = true;
+        powerUpScan = true;
         MajorFault = null;
         minorFaults.Clear();
         Status.MinorFault = false;

@@ -39,8 +39,13 @@ public static class LadderEdit
     /// <summary>A new instruction with "?" for each operand, as Studio 5000 adds one from its toolbar.</summary>
     public static InstructionElement NewInstruction(string mnemonic)
     {
-        var definition = Instructions.InstructionSet.Find(mnemonic)
-            ?? throw new ArgumentException($"{mnemonic} is not an instruction PLCSim knows.");
+        return NewInstruction(Instructions.InstructionSet.Find(mnemonic)
+            ?? throw new ArgumentException($"{mnemonic} is not an instruction PLCSim knows."));
+    }
+
+    /// <summary>The same for an instruction already found, of any controller family.</summary>
+    public static InstructionElement NewInstruction(Instructions.Instruction definition)
+    {
         // A new JSR passes no parameters: JSR(?,0), as Studio 5000 writes it.
         return definition is Instructions.Jsr
             ? new InstructionElement(definition.Mnemonic, ["?", "0"])

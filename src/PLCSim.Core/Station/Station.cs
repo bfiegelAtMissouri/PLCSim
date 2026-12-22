@@ -29,6 +29,9 @@ public enum JackColor
     Blue,
     White,
     Green,
+
+    /// <summary>A screw terminal on a controller, which students wire.</summary>
+    Screw,
 }
 
 /// <summary>A connection point on a part: a banana jack students patch, or a terminal wired at the station.</summary>
@@ -88,6 +91,9 @@ public abstract class Part
     /// <summary>The potentials the part sets now.</summary>
     public virtual IEnumerable<(Terminal, Potential)> Sources() => [];
 
+    /// <summary>The voltages the part sets between the supply's rails now (an analog output, a potentiometer's middle).</summary>
+    public virtual IEnumerable<(Terminal, double)> Voltages() => [];
+
     /// <summary>Updates the part from the potentials just solved. Returns true when the change alters the part's
     /// connections or sources, so the circuit must be solved again (a relay that picks up).</summary>
     public virtual bool Update(Station station) => false;
@@ -102,10 +108,41 @@ public abstract class Part
 public sealed class Station
 {
     private readonly Dictionary<Terminal, Potential> potentials = [];
+    private readonly Dictionary<Terminal, double> voltages = [];
+    private readonly List<AddedPart> added = [];
 
     public List<Part> Parts { get; } = [];
 
     public List<Wire> Wires { get; } = [];
+
+    /// <summary>The parts a student added.</summary>
+    public IReadOnlyList<AddedPart> Added => added;
+
+    /// <summary>The Micro820 controllers a student added.</summary>
+    public IEnumerable<Micro820Terminals> Micro820s => Parts.OfType<Micro820Terminals>();
+
+    /// <summary>Adds a part a student chose, with the first free name for its kind unless one is given.</summary>
+    public AddedPart AddPart(PartKind kind, double x, double y, string? id = null)
+    {
+        for (int i = 1; null == id; ++i)
+        {
+            string free = $"{kind.Prefix}{i}";
+            id = Parts.Any(p => p.Id == free) ? null : free;
+        }
+        var part = new AddedPart(kind, Add(kind.Create(id)), x, y);
+        added.Add(part);
+        return part;
+    }
+
+    /// <summary>Removes a part a student added, with the leads to it.</summary>
+    public void RemovePart(AddedPart part)
+    {
+        if (added.Remove(part))
+        {
+            Parts.Remove(part.Part);
+            Wires.RemoveAll(wire => ReferenceEquals(part.Part, wire.From.Part) || ReferenceEquals(part.Part, wire.To.Part));
+        }
+    }
 
     /// <summary>True when the last solve found a net shorted between +24 V and 0 V.</summary>
     public bool HasShort { get; private set; }
@@ -160,6 +197,15 @@ public sealed class Station
     }
 
     public Potential PotentialOf(Terminal terminal) => potentials.GetValueOrDefault(terminal);
+
+    /// <summary>The voltage at a terminal against the supply's 0 V, or null when nothing sets one.</summary>
+    public double? VoltsAt(Terminal terminal) => PotentialOf(terminal) switch
+    {
+        Potential.Plus24 => 24,
+        Potential.Zero => 0,
+        Potential.Short => null,
+        _ => voltages.TryGetValue(terminal, out double volts) ? volts : null,
+    };
 
     /// <summary>Solves the circuit and updates the parts.</summary>
     public void Solve()
@@ -225,6 +271,20 @@ public sealed class Station
         foreach (var terminal in parent.Keys)
         {
             potentials[terminal] = netPotential.GetValueOrDefault(Find(terminal));
+        }
+        // A net on one of the supply's rails stays there; of two voltages on another net, the first one stands.
+        var netVolts = new Dictionary<Terminal, double>();
+        foreach (var (terminal, volts) in Parts.SelectMany(p => p.Voltages()))
+        {
+            netVolts.TryAdd(Find(terminal), volts);
+        }
+        voltages.Clear();
+        foreach (var terminal in 0 == netVolts.Count ? [] : parent.Keys.ToList())
+        {
+            if (netVolts.TryGetValue(Find(terminal), out double volts))
+            {
+                voltages[terminal] = volts;
+            }
         }
     }
 }

@@ -182,6 +182,9 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
             AtomicKind.Int => BinaryPrimitives.ReadInt16LittleEndian(span),
             AtomicKind.Dint => BinaryPrimitives.ReadInt32LittleEndian(span),
             AtomicKind.Lint => BinaryPrimitives.ReadInt64LittleEndian(span),
+            AtomicKind.Usint => span[0],
+            AtomicKind.Uint => BinaryPrimitives.ReadUInt16LittleEndian(span),
+            AtomicKind.Udint or AtomicKind.Time => BinaryPrimitives.ReadUInt32LittleEndian(span),
             _ => throw new InvalidOperationException($"A {Type} is not an integer."),
         };
     }
@@ -199,12 +202,16 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
         switch (((AtomicType)Type).Kind)
         {
             case AtomicKind.Sint:
+            case AtomicKind.Usint:
                 span[0] = (byte)value;
                 break;
             case AtomicKind.Int:
+            case AtomicKind.Uint:
                 BinaryPrimitives.WriteInt16LittleEndian(span, (short)value);
                 break;
             case AtomicKind.Dint:
+            case AtomicKind.Udint:
+            case AtomicKind.Time:
                 BinaryPrimitives.WriteInt32LittleEndian(span, (int)value);
                 break;
             case AtomicKind.Lint:
@@ -220,6 +227,8 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
     public void SetReal(float value) => BinaryPrimitives.WriteSingleLittleEndian(Buffer.AsSpan(Offset), value);
 
     public bool IsReal => !IsBit && Type is AtomicType { Kind: AtomicKind.Real };
+
+    public bool IsTime => !IsBit && ReferenceEquals(Type, AtomicType.Time);
 
     public bool IsString => StringSize > 0;
 
@@ -262,6 +271,7 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
     public string Format() =>
         IsString ? StringText.Quote(GetText() ?? "")
         : IsBoolean ? (GetBool() ? "1" : "0")
+        : IsTime ? Micro800.TimeText.Format(GetInteger())
         : IsReal ? GetReal().ToString("G7", System.Globalization.CultureInfo.InvariantCulture)
         : Type is AtomicType ? GetInteger().ToString(System.Globalization.CultureInfo.InvariantCulture)
         : "";
@@ -292,6 +302,15 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
             return $"A {Type.Name} has no single value: choose one of its members or elements.";
         }
         string trimmed = text.Trim();
+        if (IsTime)
+        {
+            if (!Micro800.TimeText.TryParse(trimmed, out long milliseconds))
+            {
+                return $"\"{trimmed}\" is not a time: write it as T#3s, T#1m30s, or T#250ms.";
+            }
+            SetInteger(milliseconds);
+            return null;
+        }
         bool radix = trimmed.Contains('#', StringComparison.Ordinal);
         if (!Operand.TryParseNumber(trimmed, out double value, out bool isReal))
         {
@@ -317,9 +336,9 @@ public readonly record struct DataRef(byte[] Buffer, int Offset, DataType Type, 
         }
         long integer = (long)value;
         int bits = atomic.Bits;
-        long min = bits >= 64 ? long.MinValue : -(1L << (bits - 1));
-        long max = bits >= 64 ? long.MaxValue : (1L << (bits - 1)) - 1;
         long largestPattern = bits >= 64 ? long.MaxValue : (1L << bits) - 1;
+        long min = atomic.IsUnsigned ? 0 : bits >= 64 ? long.MinValue : -(1L << (bits - 1));
+        long max = atomic.IsUnsigned ? largestPattern : bits >= 64 ? long.MaxValue : (1L << (bits - 1)) - 1;
         if (radix ? integer < 0 || integer > largestPattern : integer < min || integer > max)
         {
             return $"{atomic.Name} values are {min} to {max}.";

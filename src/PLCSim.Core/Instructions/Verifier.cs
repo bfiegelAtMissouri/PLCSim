@@ -41,6 +41,11 @@ internal static class Verifier
         for (int i = 0; i < kinds.Length; ++i)
         {
             string text = element.OperandTexts[i];
+            if (null != device.Micro820)
+            {
+                // A Micro800 program writes BOOL values as TRUE and FALSE.
+                text = text.Trim().ToUpperInvariant() switch { "TRUE" => "1", "FALSE" => "0", _ => text };
+            }
             // A pseudo-operand not yet entered (a new timer's preset) counts as 0, as the structure's member is.
             if (OperandKind.Immediate == kinds[i] && "?" == text.Trim() && definition.PseudoOperands.Members.Any(m => m.Operand == i))
             {
@@ -136,10 +141,10 @@ internal static class Verifier
             {
                 return $"{element.Mnemonic} operand {i + 1}: {exception.Message}";
             }
-            string? error = CheckKind(definition, kinds[i], operand, program, controller);
+            string? error = CheckFamily(definition, kinds[i], operand, program, device) ?? CheckKind(definition, kinds[i], operand, program, controller);
             if (null != error)
             {
-                return $"{element.Mnemonic} operand {i + 1} ({text}): {error}";
+                return $"{element.Mnemonic} operand {i + 1} ({element.OperandTexts[i]}): {error}";
             }
             operands[i] = operand;
         }
@@ -163,6 +168,33 @@ internal static class Verifier
         element.Operands = operands;
         element.Definition = definition;
         return null;
+    }
+
+    /// <summary>What only one controller family has: TIME values on a Micro800, module and status tags on a Logix controller.
+    /// A Micro800 coil's or output's variable must be an output or one the user made (2080-RM001).</summary>
+    private static string? CheckFamily(Instruction definition, OperandKind kind, Operand operand, TagScope program, Controller device)
+    {
+        if (null == device.Micro820)
+        {
+            return operand.IsTimeConstant ? "is a TIME value, which a Logix controller does not have; write milliseconds" : null;
+        }
+        if (true == operand.BaseName?.Contains(':', StringComparison.Ordinal))
+        {
+            return $"The variable {operand.BaseName} does not exist.";
+        }
+        bool writes = OperandKind.Destination == kind || (OperandKind.Bit == kind && (definition.IsOutput || definition is Micro800.MicroConvert));
+        if (!writes || operand.IsConstant)
+        {
+            return null;
+        }
+        try
+        {
+            return device.Micro820.IsReadOnly(operand.Resolve(program, device.Tags).Buffer) ? "is an input or a system variable, which a program cannot write" : null;
+        }
+        catch (OperandException)
+        {
+            return null; // CheckKind reports it
+        }
     }
 
     private static string? CheckRoutine(Program owner, string name)

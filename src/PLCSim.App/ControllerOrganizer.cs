@@ -17,6 +17,8 @@ namespace PLCSim.App;
 public sealed class ControllerOrganizer : UserControl
 {
     private readonly TreeView tree = new() { FontSize = 13 };
+    private readonly StackPanel logixButtons = new();
+    private readonly StackPanel microButtons = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 4, Margin = new Thickness(4), IsVisible = false };
     private bool building;
 
     public ControllerOrganizer()
@@ -42,9 +44,17 @@ public sealed class ControllerOrganizer : UserControl
         var second = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 4, Margin = new Thickness(4, 0, 4, 4), Children = { language, fault } };
         ToolTip.SetTip(fault, "Make the open routine its program's fault routine, which runs when an instruction causes a major fault, or an ordinary routine again");
         fault.Click += (_, _) => FaultRoutineToggled?.Invoke();
-        DockPanel.SetDock(second, Dock.Bottom);
-        DockPanel.SetDock(routines, Dock.Bottom);
-        panel.Children.AddRange([title, second, routines, new ScrollViewer { Content = tree, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto }]);
+        logixButtons.Children.AddRange([routines, second]);
+        var load = new Button { Content = "Load program...", FontSize = 12 };
+        var save = new Button { Content = "Save program...", FontSize = 12 };
+        ToolTip.SetTip(load, "Give this Micro820 another program: an empty one, an example, or one from a file");
+        ToolTip.SetTip(save, "Save this Micro820's program in a file of its own, to load into another one");
+        load.Click += (_, _) => LoadWanted?.Invoke();
+        save.Click += (_, _) => SaveWanted?.Invoke();
+        microButtons.Children.AddRange([load, save]);
+        DockPanel.SetDock(logixButtons, Dock.Bottom);
+        DockPanel.SetDock(microButtons, Dock.Bottom);
+        panel.Children.AddRange([title, logixButtons, microButtons, new ScrollViewer { Content = tree, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto }]);
         Content = panel;
         tree.SelectionChanged += (_, e) =>
         {
@@ -83,10 +93,78 @@ public sealed class ControllerOrganizer : UserControl
     /// program, to add one.</summary>
     public event Action<bool>? HandlerWanted;
 
-    /// <summary>Builds the tree for a controller's project.</summary>
-    public void Show(Controller controller)
+    /// <summary>Raised when something of a controller is clicked, before what was clicked is opened.</summary>
+    public event Action<Controller>? ControllerWanted;
+
+    /// <summary>Raised to give the open Micro820 another program, or to save the one it has in a file.</summary>
+    public event Action? LoadWanted;
+
+    public event Action? SaveWanted;
+
+    /// <summary>Builds the tree for the project's controllers.</summary>
+    public void Show(IReadOnlyList<Controller> controllers)
     {
         building = true;
+        tree.ItemsSource = null;
+        tree.Items.Clear();
+        foreach (var controller in controllers)
+        {
+            var root = null == controller.Micro820 ? LogixNode(controller) : MicroNode(controller);
+            Own(root, controller);
+            tree.Items.Add(root);
+        }
+        if (0 == controllers.Count)
+        {
+            tree.Items.Add(Node("No controller on the bench"));
+        }
+        building = false;
+    }
+
+    /// <summary>Shows the buttons that go with the open program's controller.</summary>
+    public void ShowButtons(Controller? controller)
+    {
+        logixButtons.IsVisible = null != controller && null == controller.Micro820;
+        microButtons.IsVisible = null != controller?.Micro820;
+    }
+
+    /// <summary>Makes a controller's nodes open that controller first.</summary>
+    private void Own(TreeViewItem node, Controller controller)
+    {
+        if (node.Tag is Action open)
+        {
+            node.Tag = (Action)(() =>
+            {
+                ControllerWanted?.Invoke(controller);
+                open();
+            });
+        }
+        foreach (var child in node.Items.OfType<TreeViewItem>())
+        {
+            Own(child, controller);
+        }
+    }
+
+    private TreeViewItem MicroNode(Controller controller)
+    {
+        var root = Node($"{controller.Name} (Micro820)");
+        root.Items.Add(Node("Global Variables", () => TagsChosen?.Invoke(null)));
+        var programs = Node("Programs");
+        foreach (var program in controller.Programs)
+        {
+            var node = Node(program.Name);
+            node.Items.Add(Node("Local Variables", () => TagsChosen?.Invoke(program)));
+            foreach (var routine in program.Routines)
+            {
+                node.Items.Add(Node(routine.Name, () => RoutineChosen?.Invoke(program, routine)));
+            }
+            programs.Items.Add(node);
+        }
+        root.Items.Add(programs);
+        return root;
+    }
+
+    private TreeViewItem LogixNode(Controller controller)
+    {
         var tasks = Node("Tasks");
         TreeViewItem ProgramNode(Core.Program program)
         {
@@ -167,10 +245,7 @@ public sealed class ControllerOrganizer : UserControl
         root.Items.Add(addOns);
         root.Items.Add(types);
         root.Items.Add(io);
-        tree.ItemsSource = null;
-        tree.Items.Clear();
-        tree.Items.Add(root);
-        building = false;
+        return root;
     }
 
     /// <summary>What a node that opens a panel, not a tab, does: the selection is cleared after it, so a second click

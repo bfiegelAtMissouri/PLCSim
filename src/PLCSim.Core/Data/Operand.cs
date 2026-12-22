@@ -34,6 +34,12 @@ public sealed class TagScope
         }
     }
 
+    private readonly HashSet<Tag> systemTags = [];
+
+    /// <summary>True for a tag the controller makes itself (an I/O point, a status value), which a project does not save and
+    /// a student cannot rename or delete.</summary>
+    public bool IsSystem(Tag tag) => systemTags.Contains(tag);
+
     private Dictionary<string, TagBinding>? bindings;
 
     internal void Bind(string name, TagBinding binding) => (bindings ??= new(StringComparer.OrdinalIgnoreCase))[name] = binding;
@@ -56,6 +62,7 @@ public sealed class TagScope
     internal Tag AddModuleTag(Tag tag)
     {
         tags.Add(tag.Name, tag);
+        systemTags.Add(tag);
         order.Add(tag);
         return tag;
     }
@@ -152,6 +159,9 @@ public sealed class Operand
 
     public bool IsRealConstant { get; }
 
+    /// <summary>True for a TIME written as T#3s, whose value is in milliseconds (Micro800 only).</summary>
+    public bool IsTimeConstant { get; private init; }
+
     public bool IsConstant => Constant.HasValue;
 
     /// <summary>The tag name the reference starts with, or null for an immediate value.</summary>
@@ -208,6 +218,10 @@ public sealed class Operand
         if (TryParseNumber(text, out double value, out bool isReal))
         {
             return new Operand(text, value, isReal, []);
+        }
+        if (Micro800.TimeText.TryParse(text, out long milliseconds))
+        {
+            return new Operand(text, milliseconds, false, []) { IsTimeConstant = true };
         }
         var segments = new List<Segment>();
         int position = 0;

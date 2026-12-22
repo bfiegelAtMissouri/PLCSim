@@ -29,7 +29,7 @@ public static class TagEdit
         {
             foreach (var element in target.Routines.SelectMany(routine => routine.Rungs).SelectMany(rung => rung.Instructions))
             {
-                var kinds = InstructionSet.Find(element.Mnemonic)?.OperandsFor(element.OperandTexts) ?? [];
+                var kinds = controller.FindInstruction(element.Mnemonic)?.OperandsFor(element.OperandTexts) ?? [];
                 for (int i = 0; i < element.OperandTexts.Count; ++i)
                 {
                     if (kinds.ElementAtOrDefault(i) is not (OperandKind.Routine or OperandKind.Label or OperandKind.Choice

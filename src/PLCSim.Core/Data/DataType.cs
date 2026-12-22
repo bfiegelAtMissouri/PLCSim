@@ -39,9 +39,14 @@ public enum AtomicKind
     Dint,
     Lint,
     Real,
+    Usint,
+    Uint,
+    Udint,
+    Time,
 }
 
-/// <summary>An atomic type: BOOL, SINT, INT, DINT, LINT, or REAL.</summary>
+/// <summary>An atomic type: BOOL, SINT, INT, DINT, LINT, or REAL, and for a Micro800 also USINT, UINT, UDINT, and
+/// TIME.</summary>
 public sealed class AtomicType : DataType
 {
     private AtomicType(string name, int size, AtomicKind kind, int bits)
@@ -57,7 +62,15 @@ public sealed class AtomicType : DataType
     /// BOOL and REAL.</summary>
     public int Bits { get; }
 
-    public bool IsInteger => Kind is AtomicKind.Sint or AtomicKind.Int or AtomicKind.Dint or AtomicKind.Lint;
+    public bool IsInteger => Kind is AtomicKind.Sint or AtomicKind.Int or AtomicKind.Dint or AtomicKind.Lint || IsUnsigned;
+
+    public bool IsUnsigned => Kind is AtomicKind.Usint or AtomicKind.Uint or AtomicKind.Udint;
+
+    /// <summary>The smallest value an integer type or BOOL holds.</summary>
+    public double Minimum => IsInteger && !IsUnsigned ? -Math.Pow(2, Bits - 1) : 0;
+
+    /// <summary>The largest value an integer type or BOOL holds.</summary>
+    public double Maximum => !IsInteger ? 1 : Math.Pow(2, IsUnsigned ? Bits : Bits - 1) - 1;
 
     public static readonly AtomicType Bool = new("BOOL", 1, AtomicKind.Bool, 0);
     public static readonly AtomicType Sint = new("SINT", 1, AtomicKind.Sint, 8);
@@ -65,6 +78,12 @@ public sealed class AtomicType : DataType
     public static readonly AtomicType Dint = new("DINT", 4, AtomicKind.Dint, 32);
     public static readonly AtomicType Lint = new("LINT", 8, AtomicKind.Lint, 64);
     public static readonly AtomicType Real = new("REAL", 4, AtomicKind.Real, 0);
+    public static readonly AtomicType Usint = new("USINT", 1, AtomicKind.Usint, 8);
+    public static readonly AtomicType Uint = new("UINT", 2, AtomicKind.Uint, 16);
+    public static readonly AtomicType Udint = new("UDINT", 4, AtomicKind.Udint, 32);
+
+    /// <summary>TIME: milliseconds, 0 to 1193h2m47s294ms.</summary>
+    public static readonly AtomicType Time = new("TIME", 4, AtomicKind.Time, 0);
 }
 
 /// <summary>A member of a structure. A BOOL member may be a single bit of a hidden integer (the TIMER's .DN is bit

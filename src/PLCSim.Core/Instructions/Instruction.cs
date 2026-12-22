@@ -102,6 +102,15 @@ public abstract class Instruction
     /// <summary>A short name, as the instruction help titles it ("Examine If Closed").</summary>
     public abstract string Title { get; }
 
+    /// <summary>What the instruction's box has at its top: the mnemonic, or for a Micro800 operator its symbol.</summary>
+    public virtual string BoxTitle => Mnemonic;
+
+    /// <summary>The names the box shows for its operands, or null where the display knows them.</summary>
+    public virtual string[]? OperandLabels => null;
+
+    /// <summary>Members of the instruction's structure that the box shows below its operands (a Micro800 timer's ET).</summary>
+    public virtual (string Label, string Member)[] ShownMembers => [];
+
     /// <summary>The operands a new instruction has (each written "?" until entered).</summary>
     public abstract OperandKind[] Operands { get; }
 

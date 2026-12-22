@@ -513,7 +513,10 @@ public sealed class LadderView : Control
     /// <summary>The top of a box relative to its rung: the rung's wire meets the box at its first operand row.</summary>
     private static double BoxTop(double y) => y + WireY - BoxHeader - BoxRow / 2;
 
-    private static bool IsSymbol(string mnemonic) => mnemonic is "XIC" or "XIO" or "OTE" or "OTL" or "OTU" or "ONS" or "LBL" or "JMP";
+    private static bool IsSymbol(string mnemonic) => mnemonic is "XIC" or "XIO" or "OTE" or "OTL" or "OTU" or "ONS" or "LBL" or "JMP"
+        or "P_CONTACT" or "N_CONTACT" or "REV_COIL" or "P_COIL" or "N_COIL";
+
+    private bool IsMicro => null != Controller?.Micro820;
 
     // Drawing -----------------------------------------------------------------------------------------------------
 
@@ -630,7 +633,7 @@ public sealed class LadderView : Control
     private void DrawSymbol(DrawingContext context, InstructionElement element, double x, double y, double width, double mid)
     {
         double cx = x + width / 2;
-        bool contact = element.Mnemonic is "XIC" or "XIO" or "ONS" or "LBL";
+        bool contact = element.Mnemonic is "XIC" or "XIO" or "ONS" or "LBL" or "P_CONTACT" or "N_CONTACT";
         double half = contact ? 8 : 12;
         context.DrawLine(WirePen, new Point(x, mid), new Point(cx - half, mid));
         context.DrawLine(WirePen, new Point(cx + half, mid), new Point(x + width, mid));
@@ -661,6 +664,11 @@ public sealed class LadderView : Control
             {
                 context.DrawLine(SymbolPen, new Point(cx - 6, mid + 9), new Point(cx + 6, mid - 9));
             }
+            if (element.Mnemonic is "P_CONTACT" or "N_CONTACT")
+            {
+                var edge = Text(element.Mnemonic[..1], 11, Ink, Font);
+                context.DrawText(edge, new Point(cx - edge.Width / 2, mid - edge.Height / 2));
+            }
             if (element.Mnemonic is "ONS" or "LBL")
             {
                 var name = Text(element.Mnemonic, 9, Ink, Font);
@@ -675,7 +683,11 @@ public sealed class LadderView : Control
         }
         context.DrawGeometry(null, SymbolPen, Arc(cx - 4, mid, 11, left: true));
         context.DrawGeometry(null, SymbolPen, Arc(cx + 4, mid, 11, left: false));
-        string letter = element.Mnemonic switch { "OTL" => "L", "OTU" => "U", _ => "" };
+        if ("REV_COIL" == element.Mnemonic)
+        {
+            context.DrawLine(SymbolPen, new Point(cx - 6, mid + 8), new Point(cx + 6, mid - 8));
+        }
+        string letter = element.Mnemonic switch { "OTL" => IsMicro ? "S" : "L", "OTU" => IsMicro ? "R" : "U", "P_COIL" => "P", "N_COIL" => "N", _ => "" };
         if (letter.Length > 0)
         {
             var t = Text(letter, 11, Ink, Font);
@@ -694,7 +706,7 @@ public sealed class LadderView : Control
         context.FillRectangle(BoxFill, new Rect(left, top, BoxWidth, height));
         context.FillRectangle(BoxHeaderFill, new Rect(left, top, BoxWidth, BoxHeader));
         context.DrawRectangle(null, BoxPen, new Rect(left, top, BoxWidth, height));
-        var title = Text(element.Mnemonic, 12, Ink, Bold);
+        var title = Text(Find(element.Mnemonic)?.BoxTitle ?? element.Mnemonic, 12, Ink, Bold);
         context.DrawText(title, new Point(left + 6, top + (BoxHeader - title.Height) / 2));
         var labels = OperandLabels(element);
         for (int i = 0; i < element.OperandTexts.Count; ++i)
@@ -769,7 +781,7 @@ public sealed class LadderView : Control
             return element.Mnemonic switch
             {
                 "XIO" => !bit,
-                "ONS" => element.LastOut,
+                "ONS" or "P_CONTACT" or "N_CONTACT" => element.LastOut,
                 _ => bit,
             };
         }
@@ -837,7 +849,7 @@ public sealed class LadderView : Control
         {
             return text;
         }
-        string value = place.Value.IsReal
+        string value = place.Value.IsTime ? place.Value.Format() : place.Value.IsReal
             ? place.Value.GetReal().ToString("G7", CultureInfo.InvariantCulture)
             : place.Value.GetInteger().ToString(CultureInfo.InvariantCulture);
         return $"{text}  {value}";
@@ -853,6 +865,10 @@ public sealed class LadderView : Control
     private string[] OperandLabels(InstructionElement element)
     {
         int count = element.OperandTexts.Count;
+        if (Find(element.Mnemonic)?.OperandLabels is { } own)
+        {
+            return [.. Enumerable.Range(0, count).Select(i => i < own.Length ? own[i] : $"Operand {i + 1}")];
+        }
         if ("JSR" == element.Mnemonic)
         {
             int inputs = Math.Max(0, Jsr.InputCount(element.OperandTexts));
@@ -919,10 +935,15 @@ public sealed class LadderView : Control
     /// The rows a box shows below its operands that are not operands: PID's Setpoint, Process Variable, and Output %,
     /// which Studio 5000 shows from the PID tag (1756-RM018: display only). Each shows "0.0" offline.
     /// </summary>
-    private static int DisplayRowCount(string mnemonic) => "PID" == mnemonic ? 3 : 0;
+    private int DisplayRowCount(string mnemonic) => "PID" == mnemonic ? 3 : Find(mnemonic)?.ShownMembers.Length ?? 0;
 
     private (string Label, string Value)[] DisplayRows(InstructionElement element)
     {
+        if (Find(element.Mnemonic)?.ShownMembers is { Length: > 0 } members)
+        {
+            var instance = Resolve(element.OperandTexts.ElementAtOrDefault(0) ?? "");
+            return [.. members.Select(m => (m.Label, instance?.Member(m.Member)?.Format() ?? ""))];
+        }
         if (0 == DisplayRowCount(element.Mnemonic))
         {
             return [];
@@ -933,7 +954,7 @@ public sealed class LadderView : Control
         return [("Setpoint", Value("SP")), ("Process Variable", Value("PV")), ("Output %", Value("OUT"))];
     }
 
-    private static string[] StatusBits(string mnemonic) => mnemonic switch
+    private string[] StatusBits(string mnemonic) => IsMicro ? [] : mnemonic switch
     {
         "TON" or "TOF" or "RTO" => ["EN", "DN"],
         "CTU" => ["CU", "DN"],

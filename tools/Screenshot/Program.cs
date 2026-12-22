@@ -16,7 +16,8 @@ using Avalonia.VisualTree;
 // the tag editor setting a PID setpoint, several rungs selected, a rung and an instruction being dragged, and the panel
 // a crash report opens, the array loop, FOR, GSV, and string boxes, online edits, a branch's end being dragged, the
 // station with its power off, a data type, a tag of it, a periodic task, the fault handler, and an Add-On
-// Instruction with structured text. Add steps here to check new UI.
+// Instruction with structured text, parts and a Micro820 added to the lab station, an empty bench, and a bench with a wired
+// Micro820. Add steps here to check new UI.
 string folder = args.Length > 0 ? args[0] : "screenshots";
 Directory.CreateDirectory(folder);
 // Crash reports from the harness go beside the pictures, not to the user's log folder.
@@ -403,6 +404,129 @@ ladderScroll.Offset = new Vector(0, 180);
 Pump(300);
 Save("30-add-on-rung.png");
 Click("Program");
+
+// The menus that start a project and add parts.
+void Pick(string button, string choice)
+{
+    var menu = (MenuFlyout)window.GetVisualDescendants().OfType<Button>().First(b => button == b.Content as string).Flyout!;
+    menu.Items.OfType<MenuItem>().First(item => choice == item.Header as string).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    Pump(300);
+}
+
+Point StationPoint(double x, double y, double width)
+{
+    double by = Math.Min(station.Bounds.Width / width, station.Bounds.Height / 330);
+    return station.TranslatePoint(new Point(Math.Max(0, (station.Bounds.Width - width * by) / 2) + x * by, y * by), window)!.Value;
+}
+
+// An added part and a Micro820 with a program at the lab station.
+Pick("New", "CompactLogix lab station");
+Pick("Add part", "Light, green");
+Pick("Add part", "Relay, 24 V coil");
+Pick("Add part", "Micro820 controller...");
+Save("31-micro820-program-choice.png");
+Click("Start/stop example");
+Save("32-micro820-at-the-lab-station.png");
+
+// An empty bench, and the wired example running with its start button pressed.
+Pick("New", "Empty bench");
+Save("33-empty-bench.png");
+
+// As a student would: add a Micro820, a button, and a light, wire them by clicking, write a rung from the Toolbox, and run it.
+Pick("Add part", "Micro820 controller...");
+Click("Empty program");
+Pick("Add part", "Pushbutton, normally open");
+Pick("Add part", "Light, green");
+void Lead(Point from, Point to)
+{
+    foreach (var end in new[] { from, to })
+    {
+        var at = StationPoint(end.X, end.Y, 1100);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Pump(50);
+    }
+}
+
+var bench = station.Station!;
+Point Spot(string id) => bench.Added.Where(a => a.Part.Id == id).Select(a => new Point(a.X, a.Y)).Single();
+Point plc = Spot("PLC1"), button = Spot("PB1"), light = Spot("LT1");
+Point In(int i) => new(plc.X + 103 + 26 * i, plc.Y + 18);
+Point Out(int i) => new(plc.X + 103 + 26 * i, plc.Y + 190 - 18);
+var (plus, minus) = (new Point(40, 102), new Point(88, 102));
+Lead(plus, Out(0));   // +DC24
+Lead(minus, Out(1));  // -DC24
+Lead(minus, In(6));   // COM0
+Lead(plus, new Point(button.X + 23, button.Y + 80));
+Lead(new Point(button.X + 69, button.Y + 80), In(7)); // I-04
+Lead(plus, Out(5));   // CM0
+Lead(Out(6), new Point(light.X + 23, light.Y + 80)); // O-00
+Lead(new Point(light.X + 69, light.Y + 80), minus);
+Console.WriteLine("leads: " + string.Join(" ", bench.PatchLeads.Select(l => $"{l.From}>{l.To}")));
+void Choose820(string entry)
+{
+    var row = window.GetVisualDescendants().OfType<TextBlock>().First(t => entry == t.Text && t.IsEffectivelyVisible);
+    var at = row.TranslatePoint(new Point(4, 4), window)!.Value;
+    window.MouseDown(at, MouseButton.Left);
+    window.MouseUp(at, MouseButton.Left);
+    Pump(100);
+}
+
+ladder.SelectedRung = 0;
+Choose820("Direct Contact");
+Choose820("Direct Coil");
+Save("37-new-rung.png");
+var rung820 = ladder.Routine!.Rungs[0];
+Console.WriteLine("rung from the Toolbox: " + rung820.Text);
+rungText.Text = "XIC(_IO_EM_DI_04)OTE(_IO_EM_DO_00);";
+Click("Accept rung text");
+Click("Run");
+var press = StationPoint(button.X + 46, button.Y + 44, 1100);
+window.MouseDown(press, MouseButton.Left);
+Pump(300);
+Save("38-first-micro820-program.png");
+Console.WriteLine("light while pressed:  " + ((PLCSim.Core.Station.Light)bench.Part("LT1")).Lit);
+window.MouseUp(press, MouseButton.Left);
+Pump(300);
+Console.WriteLine("light after release:  " + ((PLCSim.Core.Station.Light)bench.Part("LT1")).Lit);
+
+// Another program for it, a second controller, and then the first one removed with its leads.
+Click("Program");
+Click("Load program...");
+Click("Start/stop example");
+Console.WriteLine($"loaded: {ladder.Routine!.Rungs.Count} rungs, {bench.PatchLeads.Count()} leads kept");
+Pick("Add part", "Micro820 controller...");
+Click("Empty program");
+var corner = StationPoint(plc.X + 60, plc.Y + 100, 1100);
+double shown = Math.Min(station.Bounds.Width / 1100, station.Bounds.Height / Math.Max(330, bench.Added.Max(a => a.Y + a.Kind.Height) + 10));
+corner = station.TranslatePoint(new Point((station.Bounds.Width - 1100 * shown) / 2 + (plc.X + 60) * shown, (plc.Y + 100) * shown), window)!.Value;
+window.MouseDown(corner, MouseButton.Right);
+window.MouseUp(corner, MouseButton.Right);
+Pump(200);
+Save("39-remove-a-controller.png");
+Click("Remove");
+Console.WriteLine($"left: {string.Join(" ", bench.Micro820s.Select(micro => micro.Id))}, {bench.PatchLeads.Count()} lead");
+Pick("New", "Micro820 bench, wired example");
+Pump(300);
+Click("Run");
+var start = StationPoint(130 + 46, 212 + 44, 1100);
+window.MouseDown(start, MouseButton.Left);
+Pump(300);
+window.MouseUp(start, MouseButton.Left);
+Pump(3500);
+Save("34-micro820-running.png");
+foreach (string kind in new[] { "Pushbutton, normally open", "Selector switch", "Light, red", "Relay, 24 V coil", "Potentiometer (knob)", "Voltmeter" })
+{
+    Pick("Add part", kind);
+}
+Click("Program");
+Enter("XIC(Start)CTU(Presses,FALSE,5)OTE(TimeLight);");
+Enter("GT(_IO_EM_AI_00,2048)[P_CONTACT(Start)OTL(Motor),XIO(Stop)OTU(Motor)];");
+Save("35-micro820-editing.png");
+window.GetVisualDescendants().OfType<TreeViewItem>().First(item => "Global Variables" == item.Header as string).IsSelected = true;
+Pump(300);
+Save("36-micro820-variables.png");
+Pick("New", "CompactLogix lab station");
 
 // A crash report: the panel that offers to send it.
 PLCSim.App.CrashLog.Note("screenshot harness: raise a test crash");

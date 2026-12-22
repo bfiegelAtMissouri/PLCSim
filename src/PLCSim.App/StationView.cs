@@ -20,8 +20,20 @@ namespace PLCSim.App;
 /// </summary>
 public sealed class StationView : Control
 {
-    private const double DesignWidth = 1500;
-    private const double DesignHeight = 560;
+    private const double LabHeight = 560;
+    private const double BenchHeight = 330;
+
+    /// <summary>The height of the drawing. A bench is as tall as its parts need, so that a few parts are drawn large.</summary>
+    private double DesignHeight => IsLab ? LabHeight
+        : Math.Max(BenchHeight, Station?.Added.Select(a => a.Y + a.Kind.Height + Edge).DefaultIfEmpty(0).Max() ?? 0);
+
+    private const double Edge = 10;
+
+    /// <summary>True for the lab station, false for an empty bench.</summary>
+    private bool IsLab => null != Station && Station.Parts.Any(p => "KR" == p.Id);
+
+    /// <summary>The width of the drawing: the lab station or the bench, and more when added parts stand beyond it.</summary>
+    private double DesignWidth => Math.Max(IsLab ? 1500 : 1100, (Station?.Added.Select(a => a.X + a.Kind.Width + Edge).DefaultIfEmpty(0).Max()) ?? 0);
 
     private static readonly Typeface Font = new("Inter");
     private static readonly IBrush PanelFill = new SolidColorBrush(Color.FromRgb(0x5C, 0x63, 0x75));
@@ -46,12 +58,17 @@ public sealed class StationView : Control
     private sealed record JackHit(Rect Area, Terminal Terminal) : Hit(Area);
     private sealed record SwitchHit(Rect Area, Switch Switch) : Hit(Area);
     private sealed record FixtureSwitchHit(Rect Area, Fixture Fixture) : Hit(Area);
+    private sealed record SupplyHit(Rect Area, Supply24 Supply) : Hit(Area);
+    private sealed record PartHit(Rect Area, AddedPart Part) : Hit(Area);
     private sealed record KnobHit(Rect Area, Fixture Fixture) : Hit(Area);
 
     private readonly List<Hit> hits = [];
     private readonly Dictionary<Terminal, Point> jackPositions = [];
     private Terminal? pending;
     private Switch? held;
+    private AddedPart? moving;
+    private Point movingFrom;
+    private bool moved;
     private Point pointer;
     private double motorAngle;
     private DrawingContext? dc;
@@ -64,7 +81,52 @@ public sealed class StationView : Control
 
     public Station? Station { get; set; }
 
+    /// <summary>The lab station's own controller, or null on an empty bench.</summary>
     public Controller? Controller { get; set; }
+
+    /// <summary>The controller whose program is open in the editor.</summary>
+    public Controller? Active { get; set; }
+
+    /// <summary>Raised when an added controller is clicked, to open its program.</summary>
+    public event Action<Micro820Terminals>? ControllerChosen;
+
+    /// <summary>Raised when an added controller is right-clicked, since removing it would lose its program.</summary>
+    public event Action<AddedPart>? RemovalAsked;
+
+    /// <summary>Adds a part at the first free place: on the lab station beside the desk modules, on a bench from the top
+    /// left, and past the right edge when there is no room.</summary>
+    public AddedPart AddPart(PartKind kind)
+    {
+        var taken = Station!.Added.Select(a => new Rect(a.X, a.Y, a.Kind.Width, a.Kind.Height)).ToList();
+        taken.Add(IsLab ? new Rect(0, 0, 1090, DesignHeight) : new Rect(0, 0, 122, 140));
+        if (IsLab)
+        {
+            taken.Add(new Rect(0, 0, 1500, 285));
+        }
+        // A bench fills the space it shows first, then more rows below.
+        var tries = IsLab ? new[] { (double.MaxValue, LabHeight) } : [(DesignWidth, BenchHeight), (DesignWidth, LabHeight), (double.MaxValue, LabHeight)];
+        foreach (var (right, bottom) in tries)
+        {
+            for (double x = Edge; x + kind.Width + Edge <= right; x += 10)
+            {
+                for (double y = Edge; y + kind.Height <= bottom - 5; y += 10)
+                {
+                    var area = new Rect(x, y, kind.Width, kind.Height).Inflate(4);
+                    if (!taken.Any(other => other.Intersects(area)))
+                    {
+                        var added = Station.AddPart(kind, x, y);
+                        Changed?.Invoke();
+                        InvalidateVisual();
+                        return added;
+                    }
+                }
+            }
+        }
+        throw new InvalidOperationException("There is no place for another part."); // the last try has no right edge
+    }
+
+    /// <summary>The jack or terminal under the pointer, or null.</summary>
+    public string? Pointed { get; private set; }
 
     /// <summary>Raised when the user changes something that the circuit must be solved again for.</summary>
     public event Action? Changed;
@@ -113,7 +175,20 @@ public sealed class StationView : Control
         var point = ToDesign(e.GetPosition(this));
         if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
         {
-            RemoveLeadAt(point);
+            if (!RemoveLeadAt(point) && PartAt(point) is { } unwanted)
+            {
+                if (unwanted.Part is Micro820Terminals)
+                {
+                    RemovalAsked?.Invoke(unwanted);
+                }
+                else
+                {
+                    Station.RemovePart(unwanted);
+                    Message?.Invoke($"Removed {unwanted.Part.Label} and its leads.");
+                    Changed?.Invoke();
+                }
+                InvalidateVisual();
+            }
             return;
         }
         switch (HitAt(point))
@@ -135,6 +210,17 @@ public sealed class StationView : Control
                 fixture.Fixture.On = !fixture.Fixture.On;
                 Changed?.Invoke();
                 break;
+            case SupplyHit supply:
+                supply.Supply.On = !supply.Supply.On;
+                Changed?.Invoke();
+                break;
+            case PartHit part:
+                pending = null;
+                moving = part.Part;
+                movingFrom = point;
+                moved = false;
+                e.Pointer.Capture(this);
+                break;
             default:
                 pending = null;
                 break;
@@ -145,6 +231,16 @@ public sealed class StationView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (null != moving)
+        {
+            if (!moved && moving.Part is Micro820Terminals micro)
+            {
+                ControllerChosen?.Invoke(micro);
+            }
+            moving = null;
+            e.Pointer.Capture(null);
+            InvalidateVisual();
+        }
         if (null != held)
         {
             held.Actuated = false;
@@ -159,6 +255,19 @@ public sealed class StationView : Control
     {
         base.OnPointerMoved(e);
         pointer = ToDesign(e.GetPosition(this));
+        Pointed = HitAt(pointer) is JackHit jack ? Describe(jack.Terminal) : null;
+        if (null != moving)
+        {
+            var by = pointer - movingFrom;
+            if (moved || Math.Abs(by.X) + Math.Abs(by.Y) > 6)
+            {
+                moved = true;
+                movingFrom = pointer;
+                moving.X = Math.Max(0, moving.X + by.X);
+                moving.Y = Math.Clamp(moving.Y + by.Y, 0, LabHeight - moving.Kind.Height);
+                InvalidateVisual();
+            }
+        }
         if (null != pending)
         {
             InvalidateVisual();
@@ -205,7 +314,10 @@ public sealed class StationView : Control
         pending = null;
     }
 
-    private void RemoveLeadAt(Point point)
+    private AddedPart? PartAt(Point point) => hits.OfType<PartHit>().LastOrDefault(hit => hit.Area.Contains(point))?.Part;
+
+    /// <summary>Removes the lead at a point. Returns false when there is none.</summary>
+    private bool RemoveLeadAt(Point point)
     {
         var lead = Station!.Wires.Where(w => w.IsPatchLead).Select(w => (Wire: w, Distance: Distance(w, point)))
             .Where(x => x.Distance < 8).OrderBy(x => x.Distance).Select(x => x.Wire).FirstOrDefault();
@@ -215,14 +327,18 @@ public sealed class StationView : Control
             Message?.Invoke($"Lead removed from {Describe(lead.From)} to {Describe(lead.To)}.");
             Changed?.Invoke();
             InvalidateVisual();
+            return true;
         }
-        else
-        {
-            pending = null;
-        }
+        bool cancelled = null != pending;
+        pending = null;
+        return cancelled;
     }
 
-    private static string Describe(Terminal terminal) => $"{terminal.Part.Label} {terminal.Name}";
+    private static string Describe(Terminal terminal)
+    {
+        int copy = terminal.Name.IndexOf('(', StringComparison.Ordinal);
+        return $"{terminal.Part.Label} {(copy < 0 ? terminal.Name : terminal.Name[..copy])}";
+    }
 
     private double Distance(Wire wire, Point point)
     {
@@ -259,24 +375,34 @@ public sealed class StationView : Control
         hits.Clear();
         jackPositions.Clear();
         context.FillRectangle(DeskFill, new Rect(Bounds.Size));
-        if (null == Station || null == Controller)
+        if (null == Station)
         {
             return;
         }
         using (context.PushTransform(Matrix.CreateScale(Scale, Scale) * Matrix.CreateTranslation(OffsetX, 0)))
         {
-            context.FillRectangle(FrameFill, new Rect(0, 0, DesignWidth, 262));
-            DrawRelayPanel(new Rect(10, 10, 170, 240));
-            DrawStandPanel(new Rect(185, 10, 150, 240));
-            DrawOperatorPanel(new Rect(340, 10, 190, 240));
-            DrawMotorPanel(new Rect(535, 10, 170, 240));
-            DrawAnalogPanel(new Rect(710, 10, 160, 240));
-            DrawControllerBay(new Rect(880, 10, 610, 240));
-            DrawDeskBox(new Rect(10, 280, 380, 270));
-            DrawButtonsAndLights("LV1", new Rect(410, 290, 200, 260));
-            DrawButtonsAndLights("LV2", new Rect(630, 290, 200, 260));
-            DrawJackBox(new Rect(850, 290, 220, 260));
-            DrawStatus(new Rect(1090, 290, 400, 260));
+            if (IsLab && null != Controller)
+            {
+                context.FillRectangle(FrameFill, new Rect(0, 0, 1500, 262));
+                DrawRelayPanel(new Rect(10, 10, 170, 240));
+                DrawStandPanel(new Rect(185, 10, 150, 240));
+                DrawOperatorPanel(new Rect(340, 10, 190, 240));
+                DrawMotorPanel(new Rect(535, 10, 170, 240));
+                DrawAnalogPanel(new Rect(710, 10, 160, 240));
+                DrawControllerBay(new Rect(880, 10, 610, 240));
+                DrawDeskBox(new Rect(10, 280, 380, 270));
+                DrawButtonsAndLights("LV1", new Rect(410, 290, 200, 260));
+                DrawButtonsAndLights("LV2", new Rect(630, 290, 200, 260));
+                DrawJackBox(new Rect(850, 290, 220, 260));
+            }
+            else
+            {
+                DrawSupply(new Rect(12, 12, 104, 122));
+            }
+            foreach (var part in Station.Added)
+            {
+                DrawAdded(part);
+            }
             DrawLeads();
         }
     }
@@ -666,33 +792,134 @@ public sealed class StationView : Control
         Jack(box.Terminal("GND"), area.X + 140, area.Y + 248);
     }
 
-    private void DrawStatus(Rect area)
+    /// <summary>What is wrong with the circuit, or null.</summary>
+    public string? CircuitProblem => true == Station?.HasShort ? "SHORT CIRCUIT: a lead connects +24 V to 0 V."
+        : true == Station?.Unstable ? "The relay circuit keeps changing state (it oscillates)." : null;
+
+    // Added parts -------------------------------------------------------------------------------------------------
+
+    private void DrawSupply(Rect area)
     {
-        var lines = new List<(string Text, IBrush Brush)>
+        var supply = (Supply24)P("PS");
+        dc!.DrawRectangle(ControllerFill, Outline, area, 4, 4);
+        Label("24 V supply", area.Center.X, area.Y + 6, Brushes.Black, 11, true);
+        var rocker = new Rect(area.Center.X - 14, area.Y + 28, 28, 30);
+        dc.DrawRectangle(Brushes.Black, Outline, rocker, 3, 3);
+        dc.FillRectangle(supply.On ? LedGreen : Brushes.DimGray, supply.On ? new Rect(rocker.X + 5, rocker.Y + 4, 18, 10) : new Rect(rocker.X + 5, rocker.Bottom - 14, 18, 10));
+        hits.Add(new SupplyHit(rocker.Inflate(4), supply));
+        Label(supply.On ? "On" : "Off", area.Center.X, rocker.Bottom + 3, Brushes.Black, 10);
+        Jack(supply.Plus, area.X + 28, area.Bottom - 32);
+        Jack(supply.Minus, area.Right - 28, area.Bottom - 32);
+        Label("+24 V", area.X + 28, area.Bottom - 20, Brushes.Black, 9);
+        Label("0 V", area.Right - 28, area.Bottom - 20, Brushes.Black, 9);
+    }
+
+    private void DrawAdded(AddedPart added)
+    {
+        var area = new Rect(added.X, added.Y, added.Kind.Width, added.Kind.Height);
+        hits.Add(new PartHit(area, added));
+        if (added.Part is Micro820Terminals micro)
         {
-            ("Press a pushbutton with the mouse; click a selector or toggle switch.", Brushes.DimGray),
-            ("Turn a knob with the scroll wheel.", Brushes.DimGray),
-            ("The analog panel's On/Off rocker powers the whole station.", Brushes.DimGray),
-            ("Patch: click a jack, then another. Right-click a lead to remove it.", Brushes.DimGray),
-        };
-        if (true == Station?.HasShort)
-        {
-            lines.Insert(0, ("SHORT CIRCUIT: a lead connects +24 V to 0 V.", Brushes.Red));
+            DrawMicro820(micro, area);
+            return;
         }
-        if (true == Station?.Unstable)
+        dc!.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xF6, 0xF5, 0xF1)), ThinGray, area, 5, 5);
+        Label(added.Part.Label, area.Center.X, area.Y + 4, Brushes.Black, 11, true);
+        var middle = new Point(area.Center.X, area.Y + 44);
+        double jacks = area.Bottom - 26;
+        void Jacks(double y, params (Terminal Terminal, string Name)[] row)
         {
-            lines.Insert(0, ("The relay circuit keeps changing state (it oscillates).", Brushes.Red));
-        }
-        double y = area.Y + 10;
-        foreach (var (text, brush) in lines)
-        {
-            var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font, 12, brush)
+            for (int i = 0; i < row.Length; ++i)
             {
-                MaxTextWidth = area.Width,
-            };
-            dc!.DrawText(formatted, new Point(area.X, y));
-            y += formatted.Height + 6;
+                double x = area.X + area.Width * (2 * i + 1) / (2 * row.Length);
+                Jack(row[i].Terminal, x, y);
+                Label(row[i].Name, x, y + 9, Brushes.Black, 8);
+            }
         }
+        switch (added.Part)
+        {
+            case Switch { Kind: SwitchKind.Selector } selector:
+                Selector(selector, middle);
+                Jacks(jacks, (selector.A, ""), (selector.B, ""));
+                break;
+            case Switch button:
+                Pushbutton(button, new Rect(middle.X - 14, middle.Y - 14, 28, 28), button.NormallyClosed ? Color.FromRgb(0xD8, 0x20, 0x20) : Color.FromRgb(0x20, 0x90, 0x30), round: true);
+                Label(button.NormallyClosed ? "N.C." : "N.O.", area.Center.X, jacks - 5, Brushes.Black, 9);
+                Jacks(jacks, (button.A, ""), (button.B, ""));
+                break;
+            case Light light:
+                Lamp(light, new Rect(middle.X - 14, middle.Y - 14, 28, 28), round: true);
+                Jacks(jacks, (light.Plus, "+"), (light.Minus, "-"));
+                break;
+            case Relay relay:
+                dc.DrawRectangle(relay.Energized ? Brushes.OrangeRed : Brushes.SteelBlue, null, new Rect(middle.X - 8, area.Y + 32, 16, 9));
+                Jacks(area.Y + 38, (relay.A1, "A1"), (relay.A2, "A2"));
+                Jacks(jacks, (relay.Terminal("COM1"), "COM"), (relay.Terminal("NC1"), "NC"), (relay.Terminal("NO1"), "NO"));
+                break;
+            case Potentiometer knob:
+                Knob(knob, middle, 16);
+                Label($"{knob.Knob * 100:0}%", area.Right - 14, area.Y + 18, Brushes.DimGray, 8);
+                Jacks(jacks, (knob.High, "+"), (knob.Wiper, "W"), (knob.Low, "-"));
+                break;
+            case Voltmeter meter:
+                var screen = new Rect(area.X + 10, area.Y + 28, area.Width - 20, 28);
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xC8, 0xD4, 0xBC)), Outline, screen, 3, 3);
+                Label(meter.Reading is { } volts ? volts.ToString("0.00", CultureInfo.InvariantCulture) + " V" : "- - -", screen.Center.X, screen.Y + 6, Brushes.Black, 13, true);
+                Jacks(jacks, (meter.Plus, "+"), (meter.Minus, "-"));
+                break;
+        }
+    }
+
+    private void DrawMicro820(Micro820Terminals micro, Rect area)
+    {
+        var controller = micro.Controller;
+        bool powered = controller.IsPowered;
+        bool active = ReferenceEquals(controller, Active);
+        dc!.DrawRectangle(ControllerFill, active ? new Pen(Palette.Selection, 3) : Outline, area, 5, 5);
+        void Block(string[] names, double y, double labelY)
+        {
+            dc!.FillRectangle(new SolidColorBrush(Color.FromRgb(0x3C, 0x8C, 0x58)), new Rect(area.X + 88, y - 12, 26 * names.Length + 4, 24), 3);
+            for (int i = 0; i < names.Length; ++i)
+            {
+                double x = area.X + 103 + 26 * i;
+                Jack(micro.Terminal(names[i]), x, y);
+                int copy = names[i].IndexOf('(', StringComparison.Ordinal);
+                Label(copy < 0 ? names[i] : names[i][..copy], x, labelY, Brushes.Black, 7);
+            }
+        }
+        Block(Micro820Terminals.InputBlock, area.Y + 18, area.Y + 33);
+        Block(Micro820Terminals.OutputBlock, area.Bottom - 18, area.Bottom - 42);
+
+        // The status lights: run and fault, then a number for each input and output, lit as the real one lights it.
+        double left = area.X + 10;
+        bool faulted = ControllerMode.Faulted == controller.Mode;
+        foreach (var (text, row, on, brush) in new[] { ("RUN", 0, ControllerMode.Run == controller.Mode, LedGreen), ("FAULT", 1, faulted, LedRed) })
+        {
+            dc.FillRectangle(powered && on ? brush : LedOff, new Rect(left, area.Y + 14 + 14 * row, 14, 8));
+            var label = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font, 8, Brushes.Black);
+            dc.DrawText(label, new Point(left + 18, area.Y + 12 + 14 * row));
+        }
+        void Points(string title, bool[] points, double y, int columns)
+        {
+            var label = new FormattedText(title, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font, 8, Brushes.DimGray);
+            dc!.DrawText(label, new Point(left, y));
+            for (int i = 0; i < points.Length; ++i)
+            {
+                var cell = new Rect(left + 18 * (i % columns), y + 12 + 14 * (i / columns), 16, 12);
+                dc.FillRectangle(powered && points[i] ? LedAmber : LedOff, cell, 2);
+                Label(i.ToString(CultureInfo.InvariantCulture), cell.Center.X, cell.Y + 1, Brushes.Black, 8);
+            }
+        }
+        Points("IN", micro.Io.FieldInputs, area.Y + 52, 4);
+        Points("OUT", micro.Io.FieldOutputs, area.Y + 120, 4);
+
+        double center = area.X + 88 + 210;
+        Label(micro.Label, center, area.Y + 60, Brushes.Black, 20, true);
+        Label("Micro820  2080-LC20-20QWB", center, area.Y + 86, Brushes.DimGray, 11);
+        string state = !powered ? "No power: wire +DC24 and -DC24 to the supply"
+            : faulted ? "Faulted" : ControllerMode.Run == controller.Mode ? "Running" : "Program mode";
+        Label(state, center, area.Y + 106, powered && !faulted ? Brushes.DarkGreen : Brushes.Firebrick, 12);
+        Label(active ? "Its program is open" : "Click here to open its program", center, area.Y + 124, Brushes.DimGray, 10);
     }
 
     private void DrawLeads()

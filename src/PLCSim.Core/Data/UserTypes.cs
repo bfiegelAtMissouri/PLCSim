@@ -93,7 +93,12 @@ public sealed class UserTypes
     public IReadOnlyList<StructType> All => types;
 
     /// <summary>A type by name: one that comes with the controller, or one of the project's.</summary>
-    public DataType? Find(string name) =>
+    public DataType? Find(string name) => IsMicro800 ? Micro800.MicroTypes.Find(name) : FindLogix(name);
+
+    /// <summary>True in a Micro800 project, which has that family's data types and no Add-On Instructions.</summary>
+    internal bool IsMicro800 { get; init; }
+
+    private DataType? FindLogix(string name) =>
         StructType.Predefined(name) ?? types.FirstOrDefault(type => string.Equals(type.Name, name, StringComparison.OrdinalIgnoreCase))
             ?? FindAddOn(name)?.Type;
 

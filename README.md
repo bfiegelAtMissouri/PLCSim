@@ -1,8 +1,9 @@
 # PLCSim
 
-A simulator of an Allen-Bradley CompactLogix programmable logic controller (PLC) and the lab trainer wired to it, for
-teaching. Students use it for practice with ladder logic before using Studio 5000 and the real controller in the lab; it
-does not replace either one. Written in C# (.NET 10) with Avalonia, for the desktop and the browser.
+A simulator of two Allen-Bradley programmable logic controllers (PLCs), a CompactLogix with the lab trainer wired to
+it and a Micro820 on a bench that students wire themselves, for teaching. Students use it for practice with ladder
+logic before using Studio 5000 and the real controller in the lab; it does not replace either one. Written in C# (.NET
+10) with Avalonia, for the desktop and the browser.
 
 **PLCSim is not a Rockwell Automation product, and is not affiliated with or endorsed by Rockwell Automation.**
 
@@ -88,6 +89,16 @@ is not yet simulated or not yet checked.
   default configuration: 0 to 10 V is 0 to 10,000 in the channel's data, the input is read every 100 ms and reports
   its alarm status bits, and the output goes to 0 V in Program mode. Some of the station's wiring, and the analog
   modules' slots and tag member names, are placeholders (GAPS.md).
+- Add part, above the station, adds pushbuttons, selector switches, lights, relays, potentiometers, voltmeters, and
+  Micro820 controllers to the lab station or to an empty bench. Drag a part to move it, and right-click it to remove it.
+- Micro820 (2080-LC20-20QWB): a second kind of controller, with its own programming language. Adding one asks for its
+  program: an empty one, an example, or one from a file. Its screw terminals are wired by hand, and wrong wiring has
+  its real effect: without +DC24 and -DC24 it has no power, a relay output needs its common, and inputs 0 to 3 work
+  only as sinking inputs. Click a controller to open its program in the editor; several controllers can run at once.
+  The language has contacts and coils with edge and reverse forms, TON, TOF, TP, CTU, CTD, CTUD, R_TRIG, F_TRIG, SR,
+  RS, comparisons, arithmetic, MOV, MIN, MAX, LIMIT, SCALER, and conversions, with TIME values such as T#3s. New
+  starts an empty bench or a wired example. A bench is saved with its parts, wires, and programs in a .plcsim file,
+  which only PLCSim reads.
 - The browser version keeps the open project in the browser's storage as it changes, and opens it again on the next
   visit, so a reload or a closed tab does not lose work. Save L5X still makes a file to take to Studio 5000.
 - An unexpected error does not close PLCSim: the controller goes to Program mode and a panel shows a report with the

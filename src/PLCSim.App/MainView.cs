@@ -30,7 +30,7 @@ namespace PLCSim.App;
 public sealed class MainView : UserControl
 {
     /// <summary>A tab in the editor: a routine, or the tags of a program or (with no program) of the controller.</summary>
-    private sealed record Document(Core.Program? Program, Routine? Routine)
+    private sealed record Document(Core.Program? Program, Routine? Routine, Controller Device)
     {
         public bool IsTags => null == Routine;
     }
@@ -61,6 +61,7 @@ public sealed class MainView : UserControl
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private long lastTicks;
     private readonly (Border Led, ControllerStatus Status)[] statusLights;
+    private readonly List<Control> logixLights = [];
     private readonly StackPanel tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 2 };
     private readonly ContentControl documentHost = new();
     private readonly Control ladderPanel;
@@ -74,7 +75,12 @@ public sealed class MainView : UserControl
     private readonly TaskPanel taskPanel = new();
     private readonly DataTypePanel dataTypePanel = new();
     private readonly AddOnPanel addOnPanel = new();
+    private readonly MicroProgramPanel microPanel = new();
+    private readonly QuestionPanel questionPanel = new();
+    private readonly TextBlock stationNote = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0) };
+    private readonly Button saveButton = new();
     private readonly StructuredTextView textView = new();
+    private readonly TextBlock rungTextTitle = new() { FontWeight = FontWeight.SemiBold };
     private readonly StackPanel rungEditor = new() { Spacing = 4 };
     private Core.Program currentProgram = null!;
     private Routine currentRoutine = null!;
@@ -100,8 +106,9 @@ public sealed class MainView : UserControl
     public MainView()
     {
         var clearFaults = new Button { Content = "Clear faults" };
-        var open = new Button { Content = "Open L5X..." };
-        var save = new Button { Content = "Save L5X..." };
+        var open = new Button { Content = "Open..." };
+        ToolTip.SetTip(open, "Open a project: an L5X file, or a bench saved by PLCSim");
+        var save = saveButton;
         var newProject = new Button { Content = "New" };
         var runButton = new Button { Content = "Run" };
         var programButton = new Button { Content = "Program" };
@@ -110,6 +117,11 @@ public sealed class MainView : UserControl
         runButton.Click += (_, _) =>
         {
             CrashLog.Note("run");
+            if (!HasController)
+            {
+                Tell("There is no controller on the bench yet: click Add part, then Micro820 controller.", Brushes.Firebrick);
+                return;
+            }
             Report(controller.GoToRun());
         };
         programButton.Click += (_, _) =>
@@ -124,7 +136,16 @@ public sealed class MainView : UserControl
         };
         open.Click += async (_, _) => await OpenAsync();
         save.Click += async (_, _) => await SaveAsync();
-        newProject.Click += (_, _) => Show(NewProject(), "Untitled.L5X");
+        newProject.Flyout = new MenuFlyout
+        {
+            Items =
+            {
+                Choice("CompactLogix lab station", () => Show(NewProject(), "Untitled.L5X")),
+                Choice("Empty bench", () => ShowBench("Untitled.plcsim")),
+                Choice("Micro820 bench, wired example", () => ShowBench("Micro820-example.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateExampleBench()))),
+            },
+        };
+        ToolTip.SetTip(newProject, "Start over with the lab station, an empty bench, or a wired example");
         var about = new Button { Content = "About" };
         about.Click += (_, _) => ShowAbout();
 
@@ -140,6 +161,10 @@ public sealed class MainView : UserControl
         {
             var led = new Border { Width = 12, Height = 8, CornerRadius = new CornerRadius(1), Background = LedOff, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
             var cell = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 10, 0), Children = { led, new TextBlock { Text = lightNames[i].Text, FontSize = 11 } } };
+            if (lightNames[i].Status is ControllerStatus.EnergyStorageOk or ControllerStatus.IoOk)
+            {
+                logixLights.Add(cell);
+            }
             Grid.SetColumn(cell, i / 2);
             Grid.SetRow(cell, i % 2);
             lights.Children.Add(cell);
@@ -171,8 +196,12 @@ public sealed class MainView : UserControl
         };
 
         toolbox.ItemChosen += PaletteClicked;
-        organizer.RoutineChosen += (program, routine) => OpenDocument(new Document(program, routine));
-        organizer.TagsChosen += program => OpenDocument(new Document(program, null));
+        organizer.RoutineChosen += (program, routine) => OpenDocument(new Document(program, routine, controller));
+        organizer.TagsChosen += program => OpenDocument(new Document(program, null, controller));
+        organizer.ControllerWanted += Activate;
+        organizer.LoadWanted += () => LoadMicroProgram(controller);
+        organizer.SaveWanted += async () => await SaveFileAsync($"{controller.Name}-program.plcsim", BenchType, L5xFile.Save(controller));
+        microPanel.ChooseFile = async () => await PickAsync(BenchType) is { } picked ? L5xFile.LoadMicroProgram(picked.Text, out _) : null;
         organizer.TaskChosen += task => taskPanel.Show(controller, task);
         organizer.DataTypeChosen += type => dataTypePanel.Show(controller, type);
         organizer.HandlerWanted += AddHandler;
@@ -214,7 +243,7 @@ public sealed class MainView : UserControl
         pasteButton.Click += async (_, _) => await PasteAsync();
         var editor = new StackPanel { Spacing = 4, Margin = new Thickness(6) };
         rungEditor.Children.AddRange([
-            new TextBlock { Text = "Selected rung as text (Studio 5000's ASCII rung text)", FontWeight = FontWeight.SemiBold },
+            rungTextTitle,
             rungTextBox, commentBox,
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { accept, insert, delete, new Separator { Width = 12 }, undoButton, redoButton, new Separator { Width = 12 }, cutButton, copyButton, pasteButton } },
         ]);
@@ -260,6 +289,21 @@ public sealed class MainView : UserControl
         ladderPanel = new Panel { Children = { ladderScroll, operandEditor.Popup } };
 
         stationView.Changed += () => station.Solve();
+        stationView.ControllerChosen += micro =>
+        {
+            Activate(micro.Controller);
+            OpenMain(micro.Controller);
+        };
+        stationView.RemovalAsked += part => questionPanel.Ask($"Remove {part.Part.Label}?",
+            $"{part.Part.Label}'s program, variables, and leads go with it. Save program... at the lower left keeps the program in a file.", "Remove", () => RemoveController(part));
+        var addPart = new Button { Content = "Add part", FontSize = 12, Padding = new Thickness(8, 2) };
+        var parts = new MenuFlyout();
+        foreach (var kind in Core.Station.PartKind.All)
+        {
+            parts.Items.Add(Choice(kind.Name, () => AddPart(kind)));
+        }
+        addPart.Flyout = parts;
+        ToolTip.SetTip(addPart, "Add a switch, a light, a relay, or a Micro820 controller to the station");
         stationView.Message += text =>
         {
             messageText.Foreground = Brushes.DimGray;
@@ -274,7 +318,14 @@ public sealed class MainView : UserControl
             RowDefinitions = new RowDefinitions("3*,6,2*,Auto"),
         };
         var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, Background = Brushes.LightGray };
-        var stationBorder = new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(0, 0, 0, 1), Child = stationView };
+        var stationBar = new Border
+        {
+            Background = Palette.Toolbar,
+            Padding = new Thickness(6, 3),
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { addPart, stationNote } },
+        };
+        DockPanel.SetDock(stationBar, Dock.Top);
+        var stationBorder = new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(0, 0, 0, 1), Child = new DockPanel { Children = { stationBar, stationView } } };
         Grid.SetRow(documentArea, 0);
         Grid.SetRow(splitter, 1);
         Grid.SetRow(stationBorder, 2);
@@ -332,9 +383,9 @@ public sealed class MainView : UserControl
                 },
             },
         };
-        Content = new Panel { Children = { root, overlay, taskPanel, dataTypePanel, addOnPanel } };
+        Content = new Panel { Children = { root, overlay, taskPanel, dataTypePanel, addOnPanel, microPanel, questionPanel } };
 
-        CrashLog.ProjectL5x = () => L5xFile.Save(controller, station);
+        CrashLog.ProjectL5x = () => ProjectText();
         // A crash report shows in a panel that offers to send it; a crash that ended the last run shows once the
         // window is open.
         AttachedToVisualTree += (_, _) =>
@@ -348,7 +399,7 @@ public sealed class MainView : UserControl
         DetachedFromVisualTree += (_, _) => CrashLog.Reported -= OnCrashReported;
         Show(controller, fileName);
         // The example as it opens is not kept: only a change to it, or another project, is the student's work.
-        keptL5x = fileName + "\n" + L5xFile.Save(controller, station);
+        keptL5x = fileName + "\n" + ProjectText();
         RestoreWork();
         DispatcherTimer.Run(Tick, TimeSpan.FromMilliseconds(16));
     }
@@ -452,8 +503,8 @@ public sealed class MainView : UserControl
             routine.Rungs.Add(new Rung([]));
         }
         program.Routines.Add(routine);
-        organizer.Show(controller);
-        OpenDocument(new Document(program, routine));
+        organizer.Show(Devices);
+        OpenDocument(new Document(program, routine, controller));
         messageText.Foreground = Brushes.DimGray;
         messageText.Text = $"{name} runs when a JSR or a FOR in {program.Name} calls it.";
     }
@@ -480,43 +531,202 @@ public sealed class MainView : UserControl
         CrashLog.Note($"delete routine {routine.Name} of {program.Name}");
         program.Routines.Remove(routine);
         onlineEdits.Remove(routine);
-        organizer.Show(controller);
+        organizer.Show(Devices);
         CloseDocument(document);
         AfterEdit();
         messageText.Foreground = Brushes.DimGray;
         messageText.Text = $"Deleted {routine.Name}. A JSR or FOR that calls it no longer verifies.";
     }
 
+    /// <summary>The lab station's controller, or null when the project is a bench.</summary>
+    private Controller? labController;
+
+    /// <summary>The project's controllers: the lab station's, then the Micro820s added.</summary>
+    private List<Controller> Devices => [.. null == labController ? [] : new[] { labController }, .. station.Micro820s.Select(micro => micro.Controller)];
+
+    /// <summary>False on a bench with no controller yet; the editor then holds an empty program that belongs to none.</summary>
+    private bool HasController => Devices.Contains(controller);
+
+    /// <summary>The project as it is saved.</summary>
+    private string ProjectText() => null == labController ? L5xFile.SaveBench(station) : L5xFile.Save(labController, station);
+
     private void Show(Controller next, string name, string? l5x = null)
     {
         CrashLog.Note($"show project {name}, {next.Programs.Count} programs");
-        controller = next;
-        fileName = name;
-        onlineEdits.Clear();
-        if (0 == controller.Programs.Count)
+        if (0 == next.Programs.Count)
         {
-            controller.Programs.Add(new Core.Program("MainProgram"));
+            next.Programs.Add(new Core.Program("MainProgram"));
         }
-        foreach (var program in controller.Programs.Where(p => 0 == p.Routines.Count))
+        foreach (var program in next.Programs.Where(p => 0 == p.Routines.Count))
         {
             program.Routines.Add(new Routine(program.MainRoutineName));
         }
-        controller.SetClock(DateTimeOffset.Now, TimeZoneInfo.Local);
-        ladder.Controller = controller;
-        operandEditor.Controller = controller;
-        station = LabStation.Create(controller);
-        foreach (var (from, to) in null == l5x ? [] : L5xFile.LoadPatchLeads(l5x))
-        {
-            station.TryPatch(from, to);
-        }
-        stationView.Station = station;
-        stationView.Controller = controller;
-        organizer.Show(controller);
-        toolbox.ShowAddOns(controller.UserTypes.AddOns);
+        next.SetClock(DateTimeOffset.Now, TimeZoneInfo.Local);
+        ShowProject(next, LabStation.Create(next), name, l5x);
+    }
+
+    /// <summary>Shows a bench: an empty one, or one that was saved.</summary>
+    private List<string> ShowBench(string name, string? xml = null)
+    {
+        CrashLog.Note($"show bench {name}");
+        return ShowProject(null, Core.Station.Bench.Create(), name, xml);
+    }
+
+    private List<string> ShowProject(Controller? lab, Station stationNow, string name, string? xml)
+    {
+        var notes = null == xml ? [] : L5xFile.RestoreStation(xml, stationNow);
+        labController = lab;
+        station = stationNow;
+        fileName = name;
+        onlineEdits.Clear();
         documents.Clear();
         activeDocument = null;
-        var first = controller.Programs[0];
-        OpenDocument(new Document(first, first.MainRoutine ?? first.Routines[0]));
+        stationView.Station = station;
+        stationView.Controller = lab;
+        Tell("");
+        saveButton.Content = null == lab ? "Save bench..." : "Save L5X...";
+        ShowFirstController();
+        return notes;
+    }
+
+    /// <summary>Opens the first controller's program, or says how to add a controller.</summary>
+    private void ShowFirstController()
+    {
+        organizer.Show(Devices);
+        if (Devices.FirstOrDefault() is { } first)
+        {
+            Activate(first);
+            OpenMain(first);
+            return;
+        }
+        controller = Core.Micro800.MicroProjects.Create("None");
+        currentProgram = controller.Programs[0];
+        currentRoutine = currentProgram.Routines[0];
+        documents.Clear();
+        activeDocument = null;
+        rungEditor.IsVisible = false;
+        ShowFamily();
+        RefreshTabs();
+        documentHost.Content = new TextBlock
+        {
+            Text = "The bench has a 24 V supply and nothing else yet.\n\nClick Add part below, then Micro820 controller, and choose its program. Add buttons and "
+                + "lights the same way, and wire everything by clicking one terminal and then another.",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Brushes.DimGray,
+            Margin = new Thickness(16),
+        };
+    }
+
+    /// <summary>Makes a controller the one the editor, the Toolbox, and the mode buttons work on.</summary>
+    private void Activate(Controller next)
+    {
+        if (ReferenceEquals(controller, next) && ReferenceEquals(ladder.Controller, next))
+        {
+            return;
+        }
+        CrashLog.Note($"open controller {next.Name}");
+        controller = next;
+        ShowFamily();
+    }
+
+    private void ShowFamily()
+    {
+        ladder.Controller = controller;
+        operandEditor.Controller = controller;
+        stationView.Active = controller;
+        rungTextTitle.Text = null == controller.Micro820 ? "Selected rung as text (Studio 5000's ASCII rung text)" : "Selected rung as text";
+        toolbox.ShowFamily(micro: null != controller.Micro820);
+        toolbox.ShowAddOns(controller.UserTypes.AddOns);
+        organizer.ShowButtons(HasController ? controller : null);
+        foreach (var light in logixLights)
+        {
+            light.IsVisible = null == controller.Micro820;
+        }
+    }
+
+    private void OpenMain(Controller device)
+    {
+        var program = device.Programs[0];
+        OpenDocument(new Document(program, program.MainRoutine ?? program.Routines[0], device));
+    }
+
+    private void Tell(string text, IBrush? brush = null)
+    {
+        messageText.Foreground = brush ?? Brushes.DimGray;
+        messageText.Text = text;
+    }
+
+    private static MenuItem Choice(string text, Action chosen)
+    {
+        var item = new MenuItem { Header = text };
+        item.Click += (_, _) => chosen();
+        return item;
+    }
+
+    private void AddPart(Core.Station.PartKind kind)
+    {
+        CrashLog.Note($"add part {kind.Key}");
+        if (!ReferenceEquals(kind, Core.Station.PartKind.Micro820))
+        {
+            var added = stationView.AddPart(kind);
+            Tell($"Added {added.Part.Label}. Drag it to move it, click two jacks to wire it, and right-click it to remove it.");
+            return;
+        }
+        microPanel.Ask("Add a Micro820 controller", "Choose the program it starts with. You can change or replace it later.", program =>
+        {
+            var micro = (Core.Station.Micro820Terminals)stationView.AddPart(kind).Part;
+            micro.Load(program);
+            organizer.Show(Devices);
+            Activate(program);
+            OpenMain(program);
+            Tell($"Added {micro.Label}. Wire the supply to its +DC24 and -DC24 terminals to give it power, then click Run.");
+        });
+    }
+
+    /// <summary>Gives a Micro820 another program, in place of the one it has.</summary>
+    private void LoadMicroProgram(Controller old)
+    {
+        if (station.Micro820s.FirstOrDefault(m => ReferenceEquals(m.Controller, old)) is not { } micro)
+        {
+            return;
+        }
+        microPanel.Ask($"Load a program into {micro.Label}", "It takes the place of the program and variables there now. The wires stay.", program =>
+        {
+            CrashLog.Note($"load a program into {micro.Label}");
+            CloseDocuments(old);
+            micro.Load(program);
+            organizer.Show(Devices);
+            Activate(program);
+            OpenMain(program);
+        });
+    }
+
+    private void RemoveController(Core.Station.AddedPart part)
+    {
+        CrashLog.Note($"remove {part.Part.Label}");
+        var device = ((Core.Station.Micro820Terminals)part.Part).Controller;
+        CloseDocuments(device);
+        station.RemovePart(part);
+        station.Solve();
+        if (ReferenceEquals(controller, device) || 0 == documents.Count)
+        {
+            ShowFirstController();
+        }
+        else
+        {
+            organizer.Show(Devices);
+        }
+        Tell($"Removed {part.Part.Label}.");
+    }
+
+    private void CloseDocuments(Controller device)
+    {
+        documents.RemoveAll(document => ReferenceEquals(document.Device, device));
+        if (null != activeDocument && !documents.Contains(activeDocument))
+        {
+            activeDocument = null;
+        }
+        RefreshTabs();
     }
 
     /// <summary>Opens a routine or a tag list in a tab (or goes to its tab if it is open already).</summary>
@@ -530,6 +740,7 @@ public sealed class MainView : UserControl
             existing = document;
         }
         activeDocument = existing;
+        Activate(existing.Device);
         if (existing.Routine is { } routine)
         {
             if (RoutineLanguage.StructuredText == routine.Language)
@@ -574,12 +785,19 @@ public sealed class MainView : UserControl
         RefreshTabs();
     }
 
-    private string DocumentTitle(Document document) => document switch
-    {
-        { Routine: { } routine } => $"{document.Program!.Name} - {routine.Name}",
-        { Program: { } program } => $"Parameters and Local Tags - {program.Name}",
-        _ => $"Controller Tags - {controller.Name}",
-    };
+    private static string DocumentTitle(Document document) => null != document.Device.Micro820
+        ? document switch
+        {
+            { Routine: not null } => $"{document.Device.Name} - {document.Program!.Name}",
+            { Program: { } program } => $"{document.Device.Name} - Local Variables, {program.Name}",
+            _ => $"{document.Device.Name} - Global Variables",
+        }
+        : document switch
+        {
+            { Routine: { } routine } => $"{document.Program!.Name} - {routine.Name}",
+            { Program: { } program } => $"Parameters and Local Tags - {program.Name}",
+            _ => $"Controller Tags - {document.Device.Name}",
+        };
 
     private void RefreshTabs()
     {
@@ -610,7 +828,7 @@ public sealed class MainView : UserControl
                     Orientation = Orientation.Horizontal,
                     Children =
                     {
-                        new TextBlock { Text = (document.IsTags ? "Tags: " : "") + DocumentTitle(document), FontSize = 13, FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = (document is { IsTags: true, Device.Micro820: null } ? "Tags: " : "") + DocumentTitle(document), FontSize = 13, FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal, VerticalAlignment = VerticalAlignment.Center },
                         close,
                     },
                 },
@@ -644,7 +862,7 @@ public sealed class MainView : UserControl
     /// <summary>Brings the window up to date after a change to the project's tasks, programs, or data types.</summary>
     private void ProjectChanged()
     {
-        organizer.Show(controller);
+        organizer.Show(Devices);
         toolbox.ShowAddOns(controller.UserTypes.AddOns);
         // A changed Add-On Instruction is a new definition with the same routines.
         for (int i = documents.Count - 1; i >= 0; --i)
@@ -658,7 +876,7 @@ public sealed class MainView : UserControl
                 }
                 else if (!ReferenceEquals(body, old.Program))
                 {
-                    documents[i] = new Document(body, open);
+                    documents[i] = new Document(body, open, controller);
                     if (ReferenceEquals(activeDocument, old))
                     {
                         activeDocument = documents[i];
@@ -694,7 +912,7 @@ public sealed class MainView : UserControl
             controller.PowerUpHandlerName = program.Name;
         }
         ProjectChanged();
-        OpenDocument(new Document(program, program.Routines[0]));
+        OpenDocument(new Document(program, program.Routines[0], controller));
         messageText.Foreground = Brushes.DimGray;
         messageText.Text = (fault ? "This routine runs when a major fault is not cleared by a program's fault routine. " : "This routine runs when the controller powers up in Run. ")
             + "To clear the fault, GSV(Program,THIS,MajorFaultRecord,...), set its type and code to 0, and SSV it back.";
@@ -714,7 +932,7 @@ public sealed class MainView : UserControl
         }
         program.FaultRoutineName = ReferenceEquals(program.FaultRoutine, routine) ? null : routine.Name;
         CrashLog.Note($"fault routine of {program.Name}: {program.FaultRoutineName ?? "none"}");
-        organizer.Show(controller);
+        organizer.Show(Devices);
         messageText.Foreground = Brushes.DimGray;
         messageText.Text = null == program.FaultRoutineName
             ? $"{program.Name} has no fault routine."
@@ -740,7 +958,9 @@ public sealed class MainView : UserControl
         + "  2. Go back to Program mode and edit the ladder: click an instruction or a spot on a wire, then a button on the "
         + "Toolbox at the right. Click an operand to type a tag name; a new name creates the tag.\n"
         + "  3. Patch the pushbutton and light modules: click a jack, then another jack. Right-click a lead to remove it.\n"
-        + "  4. Open an L5X file exported from Studio 5000 (File > Save As, type L5X). Anything PLCSim cannot run yet is "
+        + "  4. Click Add part above the station to add switches, lights, and Micro820 controllers. New starts an empty bench, or "
+        + "a Micro820 already wired.\n"
+        + "  5. Open an L5X file exported from Studio 5000 (File > Save As, type L5X). Anything PLCSim cannot run yet is "
         + "listed when the file opens.\n\n"
         + "Some of the station's wiring is a placeholder until it is traced at a lab station, and only part of the "
         + "instruction set is simulated. GAPS.md in the repository lists what is not simulated yet.\n\n"
@@ -792,7 +1012,10 @@ public sealed class MainView : UserControl
         {
             // The station's inputs go to the controller, the controller runs, and its outputs go back to the station.
             station.Solve();
-            controller.Advance(Math.Min(micro, 100_000));
+            foreach (var device in Devices)
+            {
+                device.Advance(Math.Min(micro, 100_000));
+            }
             station.Solve();
             stationView.Animate(micro / 1_000_000.0);
             RefreshAll();
@@ -823,8 +1046,7 @@ public sealed class MainView : UserControl
         }
         try
         {
-            var loaded = L5xFile.Load(kept.Value.L5x, out _);
-            Show(loaded, kept.Value.FileName, kept.Value.L5x);
+            OpenText(kept.Value.L5x, kept.Value.FileName);
             keptL5x = fileName + "\n" + kept.Value.L5x;
             messageText.Foreground = Brushes.DimGray;
             messageText.Text = $"Your work from your last visit ({fileName}) is open again; this browser keeps it as you "
@@ -845,12 +1067,32 @@ public sealed class MainView : UserControl
         {
             return;
         }
-        string l5x = L5xFile.Save(controller, station);
+        string l5x = ProjectText();
         string kept = fileName + "\n" + l5x;
         if (kept != keptL5x && store.Save(l5x, fileName))
         {
             keptL5x = kept;
         }
+    }
+
+    /// <summary>Opens a project's text: a saved bench, or an L5X project. Returns notes about what PLCSim cannot run.</summary>
+    private List<string> OpenText(string text, string name)
+    {
+        if (L5xFile.IsBench(text))
+        {
+            return ShowBench(name, text);
+        }
+        var loaded = L5xFile.Load(text, out var warnings);
+        if (null != loaded.Micro820)
+        {
+            // A program saved on its own: put it in a Micro820 on a new bench.
+            ShowBench(name);
+            ((Core.Station.Micro820Terminals)stationView.AddPart(Core.Station.PartKind.Micro820).Part).Load(loaded);
+            ShowFirstController();
+            return warnings;
+        }
+        Show(loaded, name, text);
+        return warnings;
     }
 
     private void RefreshAll()
@@ -861,6 +1103,12 @@ public sealed class MainView : UserControl
             ControllerMode.Program => "Rem Prog",
             _ => "Faulted",
         };
+        if (null != controller.Micro820)
+        {
+            modeText.Text = !HasController ? "No controller" : controller.Name + ": " + (!controller.IsPowered ? "No Power" : controller.Mode.ToString());
+        }
+        stationNote.Text = stationView.CircuitProblem ?? stationView.Pointed ?? "Click two jacks to add a lead. Right-click a lead or an added part to remove it. Turn a knob with the scroll wheel.";
+        stationNote.Foreground = null == stationView.CircuitProblem ? Brushes.DimGray : Brushes.Red;
         modeText.Foreground = controller.Mode switch
         {
             ControllerMode.Run => Brushes.Green,
@@ -869,7 +1117,7 @@ public sealed class MainView : UserControl
         };
         foreach (var (led, status) in statusLights)
         {
-            led.Background = !controller.IsPowered ? LedOff : status switch
+            led.Background = !controller.IsPowered || !HasController ? LedOff : status switch
             {
                 ControllerStatus.RunMode => ControllerMode.Run == controller.Mode ? LedOn : LedOff,
                 ControllerStatus.ControllerOk => null == controller.MajorFault ? LedOn : LedFault,
@@ -877,7 +1125,7 @@ public sealed class MainView : UserControl
             };
         }
         string fault = controller.MajorFault is { } major
-            ? $"Major fault type {major.Type} code {major.Code}: {major.Message} ({major.Where})"
+            ? (null != controller.Micro820 ? $"Fault: {major.Message} ({major.Where})" : $"Major fault type {major.Type} code {major.Code}: {major.Message} ({major.Where})")
             : controller.MinorFaults.Count > 0 ? $"Minor faults: {controller.MinorFaults.Count}; last: {controller.MinorFaults[^1].Message}" : "";
         statusText.Text = $"{fileName}   {fault}";
         taskPanel.Refresh();
@@ -887,7 +1135,7 @@ public sealed class MainView : UserControl
             : selected == rungs ? $"Rung (End) of {rungs}"
             : selected >= 0 ? $"Rung {selected} of {rungs}" : $"{rungs} rung{(1 == rungs ? "" : "s")}";
         bool pending = onlineEdits.ContainsKey(currentRoutine);
-        editOnline.IsVisible = ControllerMode.Run == controller.Mode && !pending && activeDocument is { Routine.Language: RoutineLanguage.Ladder, Program.AddOn: null };
+        editOnline.IsVisible = ControllerMode.Run == controller.Mode && !pending && activeDocument is { Routine.Language: RoutineLanguage.Ladder, Program.AddOn: null, Device.Micro820: null };
         finalizeEdits.IsVisible = pending;
         cancelEdits.IsVisible = pending;
         editsText.Text = onlineEdits.Count > 0 ? "Edits Pending" : "No Edits";
@@ -912,7 +1160,8 @@ public sealed class MainView : UserControl
         if (ControllerMode.Run == controller.Mode && !onlineEdits.ContainsKey(currentRoutine))
         {
             messageText.Foreground = Brushes.Firebrick;
-            messageText.Text = "The controller is running: click Edit online to edit this routine while it runs, or go to Program mode.";
+            messageText.Text = null != controller.Micro820 ? "The controller is running: go to Program mode to edit."
+                : "The controller is running: click Edit online to edit this routine while it runs, or go to Program mode.";
             return false;
         }
         return true;
@@ -1076,7 +1325,7 @@ public sealed class MainView : UserControl
             BeginEdit();
             var element = controller.UserTypes.FindAddOn(item) is { } addOn
                 ? new InstructionElement(addOn.Name, addOn.Instruction.Operands.Select(_ => "?"))
-                : LadderEdit.NewInstruction(item);
+                : LadderEdit.NewInstruction(controller.FindInstruction(item)!);
             next = LadderEdit.Insert(at, element);
         }
         ladder.EditCursor = next;
@@ -1432,61 +1681,72 @@ public sealed class MainView : UserControl
     }
 
     private static readonly FilePickerFileType L5xType = new("Studio 5000 project export (L5X)") { Patterns = ["*.L5X", "*.l5x"] };
+    private static readonly FilePickerFileType BenchType = new("PLCSim bench or program") { Patterns = ["*.plcsim"] };
+    private static readonly FilePickerFileType ProjectType = new("Projects (L5X, plcsim)") { Patterns = ["*.L5X", "*.l5x", "*.plcsim"] };
+
+    /// <summary>Lets the user pick a file and reads it; null when none was picked.</summary>
+    private async Task<(string Name, string Text)?> PickAsync(FilePickerFileType type)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top)
+        {
+            return null;
+        }
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { FileTypeFilter = [type] });
+        if (0 == files.Count)
+        {
+            return null;
+        }
+        await using var stream = await files[0].OpenReadAsync();
+        using var reader = new StreamReader(stream);
+        return (files[0].Name, await reader.ReadToEndAsync());
+    }
 
     private async Task OpenAsync()
     {
-        var top = TopLevel.GetTopLevel(this);
-        if (null == top)
-        {
-            return;
-        }
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { FileTypeFilter = [L5xType] });
-        if (files.Count == 0)
+        if (await PickAsync(ProjectType) is not { } picked)
         {
             return;
         }
         try
         {
-            await using var stream = await files[0].OpenReadAsync();
-            using var reader = new StreamReader(stream);
-            string l5x = await reader.ReadToEndAsync();
-            var loaded = L5xFile.Load(l5x, out var warnings);
-            Show(loaded, files[0].Name, l5x);
+            var warnings = OpenText(picked.Text, picked.Name);
             if (warnings.Count > 0)
             {
-                ShowOverlay($"Opened {files[0].Name}",
+                ShowOverlay($"Opened {picked.Name}",
                     "PLCSim does not support everything in this project yet:\n\n" + string.Join("\n", warnings.Select(w => "- " + w))
-                    + "\n\nSave L5X keeps these parts of the file as they are.");
+                    + (null == labController ? "" : "\n\nSave L5X keeps these parts of the file as they are."));
             }
         }
         catch (Exception exception) when (exception is FormatException or System.Xml.XmlException or OperandException or ArgumentException)
         {
-            messageText.Foreground = Brushes.Firebrick;
-            messageText.Text = $"Could not open {files[0].Name}: {exception.Message}";
+            Tell($"Could not open {picked.Name}: {exception.Message}", Brushes.Firebrick);
         }
     }
 
-    private async Task SaveAsync()
+    /// <summary>Lets the user choose where to save, and writes the text there. Returns the file's name, or null.</summary>
+    private async Task<string?> SaveFileAsync(string suggested, FilePickerFileType type, string text)
     {
-        var top = TopLevel.GetTopLevel(this);
-        if (null == top)
+        if (TopLevel.GetTopLevel(this) is not { } top)
         {
-            return;
+            return null;
         }
         var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            SuggestedFileName = fileName,
-            DefaultExtension = "L5X",
-            FileTypeChoices = [L5xType],
+            SuggestedFileName = suggested,
+            DefaultExtension = ReferenceEquals(type, L5xType) ? "L5X" : "plcsim",
+            FileTypeChoices = [type],
         });
         if (null == file)
         {
-            return;
+            return null;
         }
         await using var stream = await file.OpenWriteAsync();
         await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(L5xFile.Save(controller, station));
-        fileName = file.Name;
-        CrashLog.Note($"saved {fileName}");
+        await writer.WriteAsync(text);
+        CrashLog.Note($"saved {file.Name}");
+        return file.Name;
     }
+
+    private async Task SaveAsync() =>
+        fileName = await SaveFileAsync(fileName, null == labController ? BenchType : L5xType, ProjectText()) ?? fileName;
 }
