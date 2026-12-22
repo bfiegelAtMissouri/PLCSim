@@ -277,7 +277,14 @@ Workbench (CCW) and a controller.
   does is not documented.
 - Edge contacts and R_TRIG see a contact that is already on at the first scan as an edge.
 - TONOFF starts its ET again from 0 when the rung goes back before a delay is over.
-- LIM_ALRM turns an alarm on at its limit and off half of EPS inside it. The manual says only that half of EPS is used.
+- LIM_ALRM turns an alarm on at its limit and off half of EPS inside it. The manual's text says that half of EPS is used,
+  but its timing diagram labels the lines with all of it. Running one past a limit and back would show which.
+- With an up count and a down count in the same scan, CTUD's CV stays as it is, at PV and 0 too; the manual does not say.
+- AVERAGE keeps the N it started with until RUN goes off. The manual says that a new N needs that, not what happens without.
+- TAN gives 1E+38 for the REAL nearest to PI/2 or another odd multiple of it, up to 1000 radians. A REAL cannot hold those
+  angles exactly, and which values the controller takes for them is not documented.
+- Blocks stand on a rung as with CCW's EN/ENO setting off: EN and ENO are there only where a block has no BOOL to join the
+  rung. That setting, and ADD, MUL, AND, and OR with more than two inputs in ladder, are not offered.
 - A number for a REAL input must be written with a decimal point, and values are never converted. Compare CCW's messages.
 - The analog variables are taken to be UINT, with 0 to 4095 for 0 to 10 V in both directions; the manual gives 4095
   for the inputs. The digital side of inputs 0 to 3 turns on only at 24 V. Input filters, latches, and calibration are
@@ -289,7 +296,7 @@ Workbench (CCW) and a controller.
   How often a real one samples, and its automatic tuning, are not described well enough to simulate.
 - Rung text: Rockwell's published examples show BST, NXB, BND, XIC, XIO, OTE, TON, and ATN. The other names PLCSim
   writes (OTL, OTU, EQU, GRT, MOV, and the rest under the names Logix had before version 36, and P_CONTACT, N_CONTACT,
-  REV_COIL, P_COIL, and N_COIL, which are PLCSim's own) have not been pasted into CCW. Rung comments, aliases, and
+  REV_COIL, P_COIL, and N_COIL, which are PLCSim's own, and RET for the Return element) have not been pasted into CCW. Rung comments, aliases, and
   variables are not in the text.
 - Variables cannot be moved between PLCSim and CCW: the file CCW exports is not documented. An exported file would
   show it.

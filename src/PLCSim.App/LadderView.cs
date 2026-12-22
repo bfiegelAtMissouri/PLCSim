@@ -506,7 +506,7 @@ public sealed class LadderView : Control
             return (CellWidth, CellHeight);
         }
         double boxWidth = BoxLead + BoxWidth + (StatusBits(instruction.Mnemonic).Length > 0 ? StatusStub : BoxLead);
-        double boxBottom = BoxTop(0) + BoxHeader + BoxRow * (instruction.OperandTexts.Count + DisplayRowCount(instruction)) + 10;
+        double boxBottom = BoxTop(0) + BoxHeader + BoxRow * Math.Max(1, instruction.OperandTexts.Count + DisplayRowCount(instruction)) + 10;
         return (boxWidth, Math.Max(CellHeight, boxBottom));
     }
 
@@ -700,7 +700,9 @@ public sealed class LadderView : Control
         double left = x + BoxLead;
         double top = BoxTop(y);
         var display = DisplayRows(element);
-        double height = BoxHeader + BoxRow * (element.OperandTexts.Count + display.Length) + 4;
+        // The wire meets the first row, so a box without operands has one too, with the instruction's name.
+        int rows = element.OperandTexts.Count + display.Length;
+        double height = BoxHeader + BoxRow * Math.Max(1, rows) + 4;
         var bits = StatusBits(element.Mnemonic);
         context.DrawLine(WirePen, new Point(x, mid), new Point(left, mid));
         context.FillRectangle(BoxFill, new Rect(left, top, BoxWidth, height));
@@ -708,6 +710,11 @@ public sealed class LadderView : Control
         context.DrawRectangle(null, BoxPen, new Rect(left, top, BoxWidth, height));
         var title = Text(Find(element.Mnemonic)?.BoxTitle ?? element.Mnemonic, 12, Ink, Bold);
         context.DrawText(title, new Point(left + 6, top + (BoxHeader - title.Height) / 2));
+        if (0 == rows)
+        {
+            var what = Text(Find(element.Mnemonic)?.Title ?? "", 11, Faint, Font, BoxWidth - 12);
+            context.DrawText(what, new Point(left + 6, top + BoxHeader + (BoxRow - what.Height) / 2));
+        }
         var labels = OperandLabels(element);
         for (int i = 0; i < element.OperandTexts.Count; ++i)
         {

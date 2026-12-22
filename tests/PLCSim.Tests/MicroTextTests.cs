@@ -499,4 +499,29 @@ public sealed class MicroTextTests
         Assert.Equal(1, At(c, "D.XOUT").GetReal(), 0.001); // one each cycle, of 1 ms
         Assert.InRange(At(c, "I.XOUT").GetReal(), 4000, 6000);
     }
+
+    [Fact]
+    public void AverageTakesANewNumberOfSamplesOnlyAfterAReset()
+    {
+        var c = Run("Go BOOL, X REAL, N DINT, A AVERAGE", "A(Go, X, N); X := X + 1.0;");
+        At(c, "N").SetInteger(4);
+        At(c, "Go").SetBool(true);
+        c.Advance(20_000);
+        At(c, "N").SetInteger(2);
+        c.Advance(20_000);
+        Assert.Equal(At(c, "X").GetReal() - 2.5f, At(c, "A.XOUT").GetReal());
+        At(c, "Go").SetBool(false);
+        c.Advance(2000);
+        At(c, "Go").SetBool(true);
+        c.Advance(20_000);
+        Assert.Equal(At(c, "X").GetReal() - 1.5f, At(c, "A.XOUT").GetReal());
+    }
+
+    [Fact]
+    public void StructuredTextOrdersNumbersButNotBools()
+    {
+        var errors = Make("A BOOL, B BOOL, Q BOOL", "Q := A > B;").Verify();
+        Assert.Contains("does not compare BOOL", string.Join("|", errors));
+        Assert.Empty(Make("A BOOL, B BOOL, Q BOOL", "Q := A <> B;").Verify());
+    }
 }

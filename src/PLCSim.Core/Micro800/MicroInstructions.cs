@@ -317,8 +317,10 @@ public sealed class MicroCountUpDown() : MicroInstruction("CTUD", "Count Up and 
         }
         else
         {
-            count += rungIn && !M("CU").GetBool() && count < preset ? 1 : 0;
-            count -= down && !M("CD").GetBool() && count > 0 ? 1 : 0;
+            // Both in one scan cancel, at the ends of the range too.
+            bool up = rungIn && !M("CU").GetBool();
+            bool less = down && !M("CD").GetBool();
+            count += up && !less && count < preset ? 1 : less && !up && count > 0 ? -1 : 0;
         }
         M("CU").SetBool(rungIn);
         M("CD").SetBool(down);
@@ -329,6 +331,19 @@ public sealed class MicroCountUpDown() : MicroInstruction("CTUD", "Count Up and 
         M("QU").SetBool(count >= preset);
         M("QD").SetBool(count <= 0);
         return count >= preset;
+    }
+}
+
+/// <summary>RET, the ladder's Return element: with the rung on, the program or the user-defined block ends after this rung, and
+/// the rungs below it do not run (2080-RM001, Return).</summary>
+public sealed class MicroReturn() : MicroInstruction("RET", "Return", "RET")
+{
+    public override bool IsOutput => true;
+
+    protected override bool Run(ScanContext context, InstructionElement element, bool rungIn)
+    {
+        context.Returning |= rungIn;
+        return rungIn;
     }
 }
 
@@ -587,8 +602,12 @@ public sealed class MicroCompare(string mnemonic, string title, string box, Func
     {
         var type = SharedType(operands, resolve);
         return null == type ? $"{BoxTitle} compares two numbers that never change; one of them must be a variable"
+            : ReferenceEquals(type, AtomicType.Bool) && !TakesBool(BoxTitle) ? $"{BoxTitle} does not compare BOOL values; only = and <> do"
             : operands.Select(operand => Mismatch(operand, type, resolve)).FirstOrDefault(problem => null != problem);
     }
+
+    /// <summary>Whether a comparison takes BOOL values: only = and &lt;&gt; do (2080-RM001, Compare instructions).</summary>
+    internal static bool TakesBool(string symbol) => symbol is "=" or "<>";
 
     protected override bool Run(ScanContext context, InstructionElement element, bool rungIn)
     {
@@ -608,7 +627,8 @@ public sealed class MicroCompare(string mnemonic, string title, string box, Func
 }
 
 /// <summary>ANY_TO_DINT and the others: convert a value of another type. A TIME converts as milliseconds. A REAL loses its
-/// fraction, which the manual says of ANY_TO_TIME only (GAPS.md).</summary>
+/// fraction, which the manual says of ANY_TO_TIME only (GAPS.md). A number that cannot be a time becomes the time that marks
+/// an invalid one.</summary>
 public sealed class MicroConvert(DataType to) : MicroInstruction($"ANY_TO_{to.Name}", $"Convert to {to.Name}", $"ANY_TO_{to.Name}",
     ("i1", OperandKind.Source), ("o1", ReferenceEquals(to, AtomicType.Bool) ? OperandKind.Bit : OperandKind.Destination))
 {
@@ -622,6 +642,10 @@ public sealed class MicroConvert(DataType to) : MicroInstruction($"ANY_TO_{to.Na
             return MicroFunctions.ToText(value.Number, from);
         }
         var number = null != value.Text ? MicroFunctions.FromText(value.Text) : value.Number;
+        if (ReferenceEquals(to, AtomicType.Time) && !(number.AsReal > -1 && number.AsReal < TimeText.Longest + 1d))
+        {
+            return TimeText.Invalid;
+        }
         return ReferenceEquals(to, AtomicType.Bool) ? 0 != number.AsReal : new MicroValue(number);
     }
 
@@ -675,6 +699,14 @@ public static class MicroInstructionSet
     /// <summary>POW with the results its description lists for 0 and for negative numbers.</summary>
     private static double Power(double value, double exponent) => 0 == value && exponent <= 0 ? 0
         : value < 0 && exponent != Math.Truncate(exponent) ? 0 : Math.Pow(value, exponent);
+
+    /// <summary>TAN, which is 1E+38 at an odd multiple of a quarter turn (PI/2). A REAL cannot hold those angles exactly; the
+    /// nearest REAL to each is taken as the angle (GAPS.md).</summary>
+    private static double Tangent(double angle)
+    {
+        double nearest = (Math.Floor(angle / Math.PI) + 0.5) * Math.PI;
+        return Math.Abs(angle) < 1000 && (float)nearest == (float)angle ? 1e38 : Math.Tan(angle);
+    }
 
     /// <summary>TONOFF: Q turns on after the rung has been on for PT, and off after it has then been off for PTOF. ET stays at
     /// the end of the last delay until the next one starts.</summary>
@@ -739,7 +771,7 @@ public static class MicroInstructionSet
     }
 
     /// <summary>AVERAGE: stores XIN at each scan while the rung (RUN) is on, and gives the average of the last N. With the rung
-    /// off it starts over, and XOUT is XIN.</summary>
+    /// off it starts over, and XOUT is XIN. A new N counts only from then on (2080-RM001, AVERAGE).</summary>
     private static bool Average(DataRef block, ScanContext context, bool rungIn)
     {
         DataRef M(string name) => block.Member(name)!.Value;
@@ -754,7 +786,11 @@ public static class MicroInstructionSet
             M("XOUT").SetReal(value);
             return false;
         }
-        long size = Math.Clamp(M("N").GetInteger(), 1, MicroTypes.AverageSamples);
+        if (0 == M("Stored").GetInteger())
+        {
+            M("Size").SetInteger(Math.Clamp(M("N").GetInteger(), 1, MicroTypes.AverageSamples));
+        }
+        long size = Math.Max(1, M("Size").GetInteger());
         long next = M("Next").GetInteger() % size;
         Sample(next).SetReal(value);
         long stored = Math.Min(size, M("Stored").GetInteger() + 1);
@@ -826,7 +862,7 @@ public static class MicroInstructionSet
     private static readonly Dictionary<string, Instruction> all = new Instruction[]
     {
         new Xic(), new Xio(), new EdgeContact(rising: true), new EdgeContact(rising: false),
-        new Ote(), new ReverseCoil(), new Otl(), new Otu(), new EdgeCoil(rising: true), new EdgeCoil(rising: false), new Jmp(), new Lbl(),
+        new Ote(), new ReverseCoil(), new Otl(), new Otu(), new EdgeCoil(rising: true), new EdgeCoil(rising: false), new Jmp(), new Lbl(), new MicroReturn(),
         new MicroTimer(MicroTypes.Ton, "On-Delay Timer"), new MicroTimer(MicroTypes.Tof, "Off-Delay Timer"), new MicroTimer(MicroTypes.Tp, "Pulse Timer"),
         new MicroCountUp(), new MicroCountDown(), new MicroCountUpDown(), new MicroTrigger(rising: true), new MicroTrigger(rising: false),
         new MicroLatch(setWins: true), new MicroLatch(setWins: false), new MicroScaler(),
@@ -845,8 +881,8 @@ public static class MicroInstructionSet
         OfIntegers("MIN", "Minimum", ["IN1", "IN2"], v => Math.Min(v[0], v[1])), OfIntegers("MAX", "Maximum", ["IN1", "IN2"], v => Math.Max(v[0], v[1])),
         Real2("POW", "Power", AtomicType.Real, "EXP", Power), Real2("EXPT", "Integer Power", AtomicType.Dint, "EXP", Power),
         OfReal("LOG", "Logarithm, Base 10", v => v <= 0 ? -3.4e38 : Math.Log10(v)), OfReal("TRUNC", "Truncate", Math.Truncate),
-        OfReal("SIN", "Sine", Math.Sin), OfReal("COS", "Cosine", Math.Cos), OfReal("TAN", "Tangent", Math.Tan),
-        OfReal("ASIN", "Arc Sine", Math.Asin), OfReal("ACOS", "Arc Cosine", Math.Acos), OfReal("ATAN", "Arc Tangent", Math.Atan),
+        OfReal("SIN", "Sine", Math.Sin), OfReal("COS", "Cosine", Math.Cos), OfReal("TAN", "Tangent", Tangent),
+        OfReal("ASIN", "Arc Sine", v => Math.Abs(v) <= 1 ? Math.Asin(v) : 0), OfReal("ACOS", "Arc Cosine", v => Math.Abs(v) <= 1 ? Math.Acos(v) : 0), OfReal("ATAN", "Arc Tangent", Math.Atan),
         OfIntegers("RAND", "Random Number", ["base"], v => v[0] <= 0 ? 0 : Random.Shared.NextInt64(v[0])),
         OfIntegers("AND_MASK", "AND, Bit by Bit", ["IN", "MSK"], v => v[0] & v[1]), OfIntegers("OR_MASK", "OR, Bit by Bit", ["IN", "MSK"], v => v[0] | v[1]),
         OfIntegers("XOR_MASK", "Exclusive OR, Bit by Bit", ["IN", "MSK"], v => v[0] ^ v[1]), OfIntegers("NOT_MASK", "NOT, Bit by Bit", ["IN"], v => ~v[0]),

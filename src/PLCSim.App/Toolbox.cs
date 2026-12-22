@@ -147,7 +147,7 @@ public sealed class Toolbox : UserControl
             ("ANY_TO_BOOL", "To BOOL"), ("ANY_TO_DINT", "To DINT"), ("ANY_TO_INT", "To INT"), ("ANY_TO_LINT", "To LINT"), ("ANY_TO_REAL", "To REAL"),
             ("ANY_TO_SINT", "To SINT"), ("ANY_TO_STRING", "To STRING"), ("ANY_TO_TIME", "To TIME"), ("ANY_TO_UDINT", "To UDINT"), ("ANY_TO_UINT", "To UINT"), ("ANY_TO_USINT", "To USINT"),
         ]),
-        ("Program Control", [("JMP", "Jump"), ("LBL", "Label")]),
+        ("Program Control", [("JMP", "Jump"), ("LBL", "Label"), ("RET", "Return")]),
     ];
 
     private static readonly IBrush CategoryFill = Palette.Category;

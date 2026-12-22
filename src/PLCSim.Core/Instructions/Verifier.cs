@@ -247,14 +247,15 @@ internal static class Verifier
         }
     }
 
-    /// <summary>On a Micro800, a coil ends its wire: nothing may follow it, or a branch that holds one (2080-RM001, Coil).</summary>
+    /// <summary>On a Micro800, a coil or a return ends its wire: nothing may follow it, or a branch that holds one (2080-RM001, Coil and
+    /// Return).</summary>
     public static IEnumerable<string> CheckCoils(Rung rung)
     {
         static bool HasCoil(RungElement element) => element is BranchElement branch ? branch.Legs.Any(leg => leg.Any(HasCoil))
-            : element is InstructionElement { Mnemonic: "OTE" or "OTL" or "OTU" or "REV_COIL" or "P_COIL" or "N_COIL" };
+            : element is InstructionElement { Mnemonic: "OTE" or "OTL" or "OTU" or "REV_COIL" or "P_COIL" or "N_COIL" or "RET" };
         static bool Followed(List<RungElement> series) => series.SkipLast(1).Any(HasCoil)
             || series.OfType<BranchElement>().SelectMany(branch => branch.Legs).Any(Followed);
-        return Followed(rung.Elements) ? ["A coil must be the last thing on its wire. For two coils, put them on the levels of a branch."] : [];
+        return Followed(rung.Elements) ? ["A coil or a return must be the last thing on its wire. For two of them, put them on the levels of a branch."] : [];
     }
 
     /// <summary>Label names used more than once in a routine (each must be unique), for the whole routine or only

@@ -712,6 +712,10 @@ internal sealed class MicroText : ICompiledText
                 ++next;
                 var other = inner();
                 var (type, a, b) = Same(line, op, left, other);
+                if (ReferenceEquals(type, AtomicType.Bool) && !MicroCompare.TakesBool(op))
+                {
+                    throw new StructuredTextException(line, $"{op} does not compare BOOL values; only = and <> do.");
+                }
                 if (type is StructType && !MicroTypes.IsText(type))
                 {
                     throw new StructuredTextException(line, $"{op} does not compare function block instances.");

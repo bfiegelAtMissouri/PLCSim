@@ -13,6 +13,9 @@ public static partial class TimeText
     /// <summary>The longest TIME the timers take, 1193h2m47s294ms (2080-RM001); one more marks an invalid time.</summary>
     public const long Longest = uint.MaxValue - 1L;
 
+    /// <summary>The time a conversion gives for a number that cannot be one (2080-RM001, ANY_TO_TIME).</summary>
+    public const long Invalid = Longest + 1;
+
     [GeneratedRegex(@"^(?:T|TIME)#(?=\d)(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)s)?(?:(\d+)ms)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Pattern();
 
@@ -91,7 +94,7 @@ public static class MicroTypes
 
     public static readonly StructType Average = Layout("AVERAGE", [("RUN", AtomicType.Bool, 0, false), ("XIN", AtomicType.Real, 0, false),
         ("N", AtomicType.Dint, 0, false), ("XOUT", AtomicType.Real, 0, false), ("Samples", AtomicType.Real, AverageSamples, true),
-        ("Next", AtomicType.Dint, 0, true), ("Stored", AtomicType.Dint, 0, true)]);
+        ("Next", AtomicType.Dint, 0, true), ("Stored", AtomicType.Dint, 0, true), ("Size", AtomicType.Dint, 0, true)]);
 
     public static readonly StructType Derivate = Block("DERIVATE", ("RUN", AtomicType.Bool, false), ("XIN", AtomicType.Real, false),
         ("CYCLE", AtomicType.Time, false), ("XOUT", AtomicType.Real, false), ("Last", AtomicType.Real, true), ("Sampled", AtomicType.Lint, true), ("Started", AtomicType.Bool, true));

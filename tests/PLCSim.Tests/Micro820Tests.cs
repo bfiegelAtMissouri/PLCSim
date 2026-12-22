@@ -158,6 +158,61 @@ public sealed class Micro820Tests
     }
 
     [Fact]
+    public void CountingUpAndDownInOneScanCancelsAtTheEndsToo()
+    {
+        var c = Run("Up BOOL, Down BOOL, Clear BOOL, Load BOOL, C CTUD, Full BOOL", "XIC(Up)CTUD(C,Down,Clear,Load,3)OTE(Full);");
+        void Both()
+        {
+            At(c, "Up").SetBool(true);
+            Set(c, "Down", true);
+            At(c, "Up").SetBool(false);
+            Set(c, "Down", false);
+        }
+        Both();
+        Assert.Equal(0, Value(c, "C.CV"));
+        Set(c, "Load", true);
+        Set(c, "Load", false);
+        Both();
+        Assert.Equal(3, Value(c, "C.CV"));
+        At(c, "Clear").SetBool(true);
+        Set(c, "Load", true);
+        Assert.Equal(0, Value(c, "C.CV")); // RESET wins over LOAD
+    }
+
+    [Fact]
+    public void TofStartsAgainWhenTheRungComesBackAndHoldsEtAtTheEnd()
+    {
+        var c = Run("Go BOOL, T TOF, Done BOOL", "XIC(Go)TOF(T,T#100ms)OTE(Done);");
+        Set(c, "Go", true);
+        Set(c, "Go", false);
+        c.Advance(60_000);
+        Set(c, "Go", true);
+        Assert.Equal(0, Value(c, "T.ET"));
+        Set(c, "Go", false);
+        c.Advance(60_000);
+        Assert.True(On(c, "Done"));
+        c.Advance(60_000);
+        Assert.False(On(c, "Done"));
+        Assert.Equal(100, Value(c, "T.ET"));
+    }
+
+    [Fact]
+    public void AReturnEndsTheProgramAfterItsRung()
+    {
+        var c = Run("Stop BOOL, A BOOL, B BOOL, D BOOL", "[XIC(Stop)RET(),OTE(A)];", "OTE(B);");
+        Assert.Empty(c.Verify());
+        c.Advance(2000);
+        Assert.True(On(c, "A") && On(c, "B"));
+        At(c, "A").SetBool(false);
+        At(c, "B").SetBool(false);
+        Set(c, "Stop", true);
+        Assert.True(On(c, "A"));
+        Assert.False(On(c, "B"));
+        Assert.Null(c.MajorFault);
+        Assert.Contains("must be the last thing", Problem("A BOOL, B BOOL", "XIC(A)RET()OTE(B);"));
+    }
+
+    [Fact]
     public void LatchesDifferWhenBothInputsAreOn()
     {
         var c = Run("S BOOL, R BOOL, A SR, B RS, X BOOL, Y BOOL", "XIC(S)SR(A,R)OTE(X);", "XIC(S)RS(B,R)OTE(Y);");
@@ -229,6 +284,56 @@ public sealed class Micro820Tests
             return;
         }
         Assert.Contains(expected, Problem(variables, rung), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("ASIN(X,Y)", 1.5, 0)]
+    [InlineData("ACOS(X,Y)", -1.5, 0)]
+    [InlineData("ACOS(X,Y)", 1, 0)]
+    [InlineData("ASIN(X,Y)", 1, 1.5707964)]
+    [InlineData("TAN(X,Y)", 1.5707964, 1e38)]
+    [InlineData("TAN(X,Y)", -1.5707964, 1e38)]
+    [InlineData("TAN(X,Y)", 4.712389, 1e38)]
+    [InlineData("TAN(X,Y)", 0.7853982, 1)]
+    [InlineData("TAN(X,Y)", 1.57, 1255.7656)]
+    public void FunctionsGiveTheirStatedResultsForInputsTheyCannotTake(string rung, double input, double expected)
+    {
+        var c = Run("X REAL, Y REAL", rung + ";");
+        At(c, "X").SetReal((float)input);
+        c.Advance(1000);
+        Assert.Equal(expected, At(c, "Y").GetReal(), Math.Max(1e-5, Math.Abs(expected) * 1e-3));
+    }
+
+    [Theory]
+    [InlineData("DINT", 1256, 1256)]
+    [InlineData("REAL", 1256.3, 1256)]
+    [InlineData("DINT", -5, 4_294_967_295)]
+    [InlineData("REAL", 1e12, 4_294_967_295)]
+    public void ANumberThatCannotBeATimeConvertsToTheInvalidTime(string type, double input, long expected)
+    {
+        var c = Run($"X {type}, T TIME", "ANY_TO_TIME(X,T);");
+        if ("REAL" == type)
+        {
+            At(c, "X").SetReal((float)input);
+        }
+        else
+        {
+            At(c, "X").SetInteger((long)input);
+        }
+        c.Advance(1000);
+        Assert.Equal(expected, Value(c, "T"));
+    }
+
+    [Theory]
+    [InlineData("LT")]
+    [InlineData("LE")]
+    [InlineData("GT")]
+    [InlineData("GE")]
+    public void OnlyEqualAndNotEqualCompareBools(string mnemonic)
+    {
+        Assert.Contains("does not compare BOOL", Problem("A BOOL, B BOOL, Q BOOL", $"{mnemonic}(A,B)OTE(Q);"));
+        Assert.Empty(Problem("A BOOL, B BOOL, Q BOOL", "EQ(A,B)OTE(Q);"));
+        Assert.Empty(Problem("A BOOL, B BOOL, Q BOOL", "NE(A,B)OTE(Q);"));
     }
 
     [Fact]
