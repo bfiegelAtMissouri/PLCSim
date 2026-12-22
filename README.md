@@ -95,7 +95,7 @@ is not yet simulated or not yet checked.
   program: an empty one, an example, or one from a file. Its screw terminals are wired by hand, and wrong wiring has
   its real effect: without +DC24 and -DC24 it has no power, a relay output needs its common, and inputs 0 to 3 work
   only as sinking inputs. Click a controller to open its programs in the editor; several controllers can run at once.
-- Micro820 programs: ladder and structured text, several to a controller, run in order each cycle; user-defined
+- Micro820 programs: ladder, structured text, and function block diagram (which can also be shown as structured text), several to a controller, run in order each cycle; user-defined
   functions and function blocks; and variables with initial values, some retained without power. The instructions
   include contacts and coils with edge and reverse forms, the timers and counters, comparisons, arithmetic,
   trigonometry, bit operations, conversions, SCALER, alarms, AVERAGE, DERIVATE, INTEGRAL, and IPIDCONTROLLER, with

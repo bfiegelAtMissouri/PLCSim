@@ -39,6 +39,10 @@ public static class TagEdit
                     }
                 }
             }
+            foreach (var node in target.Routines.SelectMany(routine => routine.Diagram.Nodes))
+            {
+                node.Text = use.Replace(node.Text, to);
+            }
             foreach (var routine in target.Routines.Where(routine => RoutineLanguage.StructuredText == routine.Language))
             {
                 routine.Text = StructuredText.Parser.Rename(routine.Text, use, to);

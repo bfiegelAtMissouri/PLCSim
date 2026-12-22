@@ -81,6 +81,7 @@ public sealed class MainView : UserControl
     private readonly TextBlock stationNote = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0) };
     private readonly Button saveButton = new();
     private readonly StructuredTextView textView = new();
+    private readonly DiagramView diagramView = new();
     private readonly TextBlock rungTextTitle = new() { FontWeight = FontWeight.SemiBold };
     private readonly StackPanel rungEditor = new() { Spacing = 4 };
     private Core.Program currentProgram = null!;
@@ -219,6 +220,8 @@ public sealed class MainView : UserControl
         addOnPanel.ProjectChanged += ProjectChanged;
         organizer.AddOnChosen += definition => addOnPanel.Show(controller, definition);
         textView.CheckProgramMode = CheckProgramMode;
+        diagramView.CheckProgramMode = CheckProgramMode;
+        diagramView.Message += text => Tell(text);
         textView.Accepted += () => messageText.Text = "";
 
         // Rung text editor.
@@ -644,13 +647,20 @@ public sealed class MainView : UserControl
         stationView.Active = controller;
         rungTextTitle.Text = null == controller.Micro820 ? "Selected rung as text (Studio 5000's ASCII rung text)" : "Selected rung as text (Connected Components Workbench's LD Text Input)";
         rungTextBox.PlaceholderText = null == controller.Micro820 ? "Rung text, for example XIC(Start)OTE(Motor);" : "Rung text, for example XIC Start OTE Motor";
-        toolbox.ShowFamily(micro: null != controller.Micro820);
-        ShowOwnBlocks();
+        ShowToolbox();
         organizer.ShowButtons(HasController ? controller : null);
         foreach (var light in logixLights)
         {
             light.IsVisible = null == controller.Micro820;
         }
+    }
+
+    /// <summary>The Toolbox for the open program: a Logix controller's instructions, or a Micro820's for ladder or for a
+    /// diagram.</summary>
+    private void ShowToolbox()
+    {
+        toolbox.ShowFamily(micro: null != controller.Micro820, diagram: RoutineLanguage.FunctionBlockDiagram == activeDocument?.Routine?.Language);
+        ShowOwnBlocks();
     }
 
     private void ShowOwnBlocks()
@@ -824,6 +834,11 @@ public sealed class MainView : UserControl
                 textView.Show(controller, existing.Program!, routine);
                 documentHost.Content = textView;
             }
+            else if (RoutineLanguage.FunctionBlockDiagram == routine.Language)
+            {
+                diagramView.Show(controller, existing.Program!, routine);
+                documentHost.Content = diagramView;
+            }
             else
             {
                 ShowRoutine(existing.Program!, routine);
@@ -835,7 +850,8 @@ public sealed class MainView : UserControl
             tagsView.Show(controller, existing.Program, DocumentTitle(existing));
             documentHost.Content = tagsView;
         }
-        rungEditor.IsVisible = RoutineLanguage.StructuredText != existing.Routine?.Language;
+        rungEditor.IsVisible = existing.Routine?.Language is null or RoutineLanguage.Ladder;
+        ShowToolbox();
         RefreshTabs();
     }
 
@@ -1227,6 +1243,10 @@ public sealed class MainView : UserControl
         {
             tagsView.Refresh();
         }
+        else if (RoutineLanguage.FunctionBlockDiagram == activeDocument?.Routine?.Language)
+        {
+            diagramView.Refresh();
+        }
     }
 
     // Editing -----------------------------------------------------------------------------------------------------
@@ -1360,6 +1380,11 @@ public sealed class MainView : UserControl
         CrashLog.Note($"toolbox {item}, rung {ladder.SelectedRung}");
         if (!CheckMayEdit())
         {
+            return;
+        }
+        if (RoutineLanguage.FunctionBlockDiagram == activeDocument?.Routine?.Language)
+        {
+            diagramView.Add(item);
             return;
         }
         if (activeDocument?.Routine is not { Language: RoutineLanguage.Ladder })
@@ -1592,7 +1617,7 @@ public sealed class MainView : UserControl
             Tell("Open a program first.", Brushes.Firebrick);
             return;
         }
-        bool isText = RoutineLanguage.StructuredText == open.Language;
+        bool isText = RoutineLanguage.Ladder != open.Language;
         copiedRungs = isText ? null : [.. open.Rungs.Select(rung => (rung.Text, rung.Comment))];
         copiedText = isText ? open.Text : RungTextOf(open.Rungs);
         CrashLog.Note("copy the program for CCW");
@@ -1610,7 +1635,9 @@ public sealed class MainView : UserControl
         }
         if (isText)
         {
-            Tell("Copied the text. In Connected Components Workbench, open a structured text program and paste. Make its variables there.");
+            Tell(RoutineLanguage.FunctionBlockDiagram == open.Language
+                ? "Copied the diagram as the structured text it stands for. In Connected Components Workbench, paste it into a structured text program. Make its variables there."
+                : "Copied the text. In Connected Components Workbench, open a structured text program and paste. Make its variables there.");
             return;
         }
         Tell($"Copied {Routine.Rungs.Count} rung{(1 == Routine.Rungs.Count ? "" : "s")}. In Connected Components Workbench, open a ladder program, open LD Text Input above the ladder, and paste. "

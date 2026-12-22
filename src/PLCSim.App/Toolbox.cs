@@ -170,22 +170,32 @@ public sealed class Toolbox : UserControl
 
     private readonly StackPanel list = new();
     private bool? shownMicro;
+    private bool shownDiagram;
+
+    /// <summary>What a function block diagram has in place of rungs, contacts, and coils.</summary>
+    private static readonly (string Category, (string Key, string Name)[] Items)[] DiagramCategories =
+    [
+        ("Diagram", [("Input", "Variable or Value"), ("Output", "Output Variable")]),
+        ("Logic", [("AND", "AND"), ("OR", "OR"), ("XOR", "Exclusive OR"), ("NOT", "NOT")]),
+    ];
 
     /// <summary>Lists the instructions of a Logix controller or of a Micro820.</summary>
-    public void ShowFamily(bool micro)
+    public void ShowFamily(bool micro, bool diagram = false)
     {
-        if (micro == shownMicro)
+        if (micro == shownMicro && diagram == shownDiagram)
         {
             return;
         }
         shownMicro = micro;
+        shownDiagram = diagram;
         foreach (var group in groups)
         {
             list.Children.Remove(group.Header);
             list.Children.Remove(group.Items);
         }
         groups.Clear();
-        foreach (var (category, items) in micro ? MicroCategories : Categories)
+        foreach (var (category, items) in diagram ? [.. DiagramCategories, .. MicroCategories.Where(c => c.Category is not ("Ladder" or "Contacts" or "Coils" or "Program Control"))]
+            : micro ? MicroCategories : Categories)
         {
             AddCategory(category, items, list.Children.Count - 1); // before the note
         }
@@ -269,6 +279,12 @@ public sealed class Toolbox : UserControl
     /// <summary>Contacts, coils, and operators by their symbols, and the others by name.</summary>
     private static string MicroIcon(string key) => key switch
     {
+        "Input" => "( )─",
+        "Output" => "─( )",
+        "AND" => "&",
+        "OR" => ">=1",
+        "XOR" => "=1",
+        "NOT" => "1",
         "XIC" => "┤ ├",
         "XIO" => "┤/├",
         "P_CONTACT" => "┤P├",

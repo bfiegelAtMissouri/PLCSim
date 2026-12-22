@@ -90,6 +90,10 @@ public static class L5xFile
                 Text = string.Join("\n", element.Element("STContent")?.Elements("Line").Select(line => line.Value.TrimEnd('\r', '\n')) ?? []),
             };
         }
+        if ("FBD" == type && null != element.Element("FBDContent") && BenchRoot == element.Document?.Root?.Name.LocalName)
+        {
+            return new Routine(name, RoutineLanguage.FunctionBlockDiagram) { Diagram = Micro800.MicroDiagram.FromXml(element.Element("FBDContent")) };
+        }
         if ("RLL" != type)
         {
             file.LeftOut.Add(element);
@@ -639,7 +643,8 @@ public static class L5xFile
 
     private static XElement WriteRoutine(Routine routine) => new("Routine",
         new XAttribute("Name", routine.Name),
-        new XAttribute("Type", RoutineLanguage.StructuredText == routine.Language ? "ST" : "RLL"),
+        new XAttribute("Type", routine.Language switch { RoutineLanguage.StructuredText => "ST", RoutineLanguage.FunctionBlockDiagram => "FBD", _ => "RLL" }),
+        RoutineLanguage.FunctionBlockDiagram != routine.Language ? null : routine.Diagram.ToXml(),
         RoutineLanguage.StructuredText != routine.Language ? null : new XElement("STContent", routine.Text.ReplaceLineEndings("\n").Split('\n')
             .Select((line, i) => new XElement("Line", new XAttribute("Number", i), new XCData(line)))),
         RoutineLanguage.Ladder != routine.Language ? null : new XElement("RLLContent", routine.Rungs.Select((rung, i) => new XElement("Rung",

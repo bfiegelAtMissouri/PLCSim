@@ -72,6 +72,52 @@ internal sealed class MicroText : ICompiledText
         }
     }
 
+    /// <summary>The type of an expression, or null when it has an error or is a whole number of no certain type.</summary>
+    public static DataType? TypeOf(string expression, Program program, Controller controller)
+    {
+        try
+        {
+            return new Reader(expression, program, controller, [], () => "").Only().Type;
+        }
+        catch (StructuredTextException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Works out an expression now, to show its value: null when it has none. Its text must change nothing.</summary>
+    public static Func<string?>? Watch(string expression, Program program, Controller controller)
+    {
+        try
+        {
+            var term = new Reader(expression, program, controller, [], () => "").Only();
+            var type = term.Type;
+            return () =>
+            {
+                var (outer, where) = (controller.Context.Program, controller.Context.Where);
+                controller.Context.Program = program;
+                try
+                {
+                    var value = term.Value(controller.Context);
+                    return ReferenceEquals(type, AtomicType.Bool) ? (0 != value.Integer ? "TRUE" : "FALSE") : ReferenceEquals(type, AtomicType.Time) ? TimeText.Format(value.Integer)
+                        : value.IsReal ? ((float)value.Real).ToString("G5", CultureInfo.InvariantCulture) : value.Integer.ToString(CultureInfo.InvariantCulture);
+                }
+                catch (MajorFaultException)
+                {
+                    return null;
+                }
+                finally
+                {
+                    (controller.Context.Program, controller.Context.Where) = (outer, where);
+                }
+            };
+        }
+        catch (StructuredTextException)
+        {
+            return null;
+        }
+    }
+
     private readonly record struct Token(string Text, int Line)
     {
         public string Upper => Text.ToUpperInvariant();
@@ -185,6 +231,13 @@ internal sealed class MicroText : ICompiledText
         {
             var all = Block();
             return next < tokens.Count ? throw Error($"\"{tokens[next].Text}\" is not expected here.") : all;
+        }
+
+        /// <summary>The whole text as one expression.</summary>
+        public Term Only()
+        {
+            var term = Expression();
+            return next < tokens.Count ? throw Error($"\"{tokens[next].Text}\" is not expected here.") : term;
         }
 
         private bool StartsArm => cases > 0 && next < tokens.Count && (char.IsAsciiDigit(tokens[next].Text[0]) || "-" == tokens[next].Text);

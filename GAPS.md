@@ -281,7 +281,10 @@ Workbench (CCW) and a controller.
 - User-defined blocks: whether a body can use global variables is not stated; PLCSim lets it. Their parameters are single
   values.
 - Arrays start at element 0; in CCW they start where the project says.
-- Not simulated: Function Block Diagram, forces, changes while running, interrupts, the STRING, DATE, LREAL, BYTE,
+- Function block diagrams: the order in which CCW runs blocks that do not wait for each other is not in the manual; PLCSim takes
+  the upper one first, then the one to the left. A diagram is copied to CCW as structured text, since CCW's diagrams have no text
+  form that Rockwell describes. Jumps, returns, and labels in a diagram are not simulated.
+- Not simulated: forces, changes while running, interrupts, the STRING, DATE, LREAL, BYTE,
   WORD, DWORD, ULINT, and LWORD types, the remaining instructions of 2080-RM001 (COP, STACKINT, MUX, the string,
   serial port, communication, high-speed counter, recipe, and data log ones), plug-in modules, the microSD card, and
   communication. Names follow Logix's limit of 40 characters, not CCW's 128.

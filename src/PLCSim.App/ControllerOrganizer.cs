@@ -55,17 +55,17 @@ public sealed class ControllerOrganizer : UserControl
         ToolTip.SetTip(copy, "Copy the open ladder as text, to paste into Connected Components Workbench's LD Text Input. Rungs copied there paste into the ladder here.");
         copy.Click += (_, _) => CopyWanted?.Invoke();
         var programName = new TextBox { PlaceholderText = "New program name", FontSize = 12, Width = 124 };
-        var programLanguage = new ComboBox { ItemsSource = new[] { "Ladder", "Text" }, SelectedIndex = 0, FontSize = 12, Width = 92 };
+        var programLanguage = new ComboBox { ItemsSource = new[] { "Ladder", "Text", "Diagram" }, SelectedIndex = 0, FontSize = 12, Width = 92 };
         var addProgram = new Button { Content = "Add program", FontSize = 12 };
         var deleteProgram = new Button { Content = "Delete", FontSize = 12 };
         var moveProgram = new Button { Content = "Move up", FontSize = 12 };
-        ToolTip.SetTip(programLanguage, "The language of a new program: ladder or structured text");
+        ToolTip.SetTip(programLanguage, "The language of a new program: ladder, structured text, or function block diagram");
         ToolTip.SetTip(addProgram, "Add a program. The programs run in order, once each cycle");
         ToolTip.SetTip(deleteProgram, "Delete the open program and its local variables");
         ToolTip.SetTip(moveProgram, "Run the open program before the one above it");
         addProgram.Click += (_, _) =>
         {
-            ProgramAdded?.Invoke((programName.Text ?? "").Trim(), 1 == programLanguage.SelectedIndex ? RoutineLanguage.StructuredText : RoutineLanguage.Ladder);
+            ProgramAdded?.Invoke((programName.Text ?? "").Trim(), (RoutineLanguage)programLanguage.SelectedIndex);
             programName.Text = "";
         };
         deleteProgram.Click += (_, _) => ProgramDeleted?.Invoke();
@@ -182,6 +182,13 @@ public sealed class ControllerOrganizer : UserControl
         }
     }
 
+    private static string LanguageName(RoutineLanguage language) => language switch
+    {
+        RoutineLanguage.StructuredText => "Structured text",
+        RoutineLanguage.FunctionBlockDiagram => "Diagram",
+        _ => "Ladder",
+    };
+
     private TreeViewItem MicroNode(Controller controller)
     {
         var root = Node($"{controller.Name} (Micro820)");
@@ -193,7 +200,7 @@ public sealed class ControllerOrganizer : UserControl
             node.Items.Add(Node("Local Variables", () => TagsChosen?.Invoke(program)));
             foreach (var routine in program.Routines)
             {
-                node.Items.Add(Node(RoutineLanguage.StructuredText == routine.Language ? "Structured text" : "Ladder", () => RoutineChosen?.Invoke(program, routine)));
+                node.Items.Add(Node(LanguageName(routine.Language), () => RoutineChosen?.Invoke(program, routine)));
             }
             programs.Items.Add(node);
         }
@@ -205,7 +212,7 @@ public sealed class ControllerOrganizer : UserControl
             {
                 var node = Node(block.Name);
                 node.Items.Add(Node("Variables", Panel(() => BlockChosen?.Invoke(block, block.IsFunction))));
-                node.Items.Add(Node(RoutineLanguage.StructuredText == block.Routine.Language ? "Structured text" : "Ladder", () => RoutineChosen?.Invoke(block.Body, block.Routine)));
+                node.Items.Add(Node(LanguageName(block.Routine.Language), () => RoutineChosen?.Invoke(block.Body, block.Routine)));
                 blocks.Items.Add(node);
             }
             blocks.Items.Add(Node(functions ? "New function..." : "New function block...", Panel(() => BlockChosen?.Invoke(null, functions))));

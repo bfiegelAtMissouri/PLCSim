@@ -110,6 +110,7 @@ public sealed class MicroBlockDefinition
     {
         var names = Members.Select(m => m.Type.Name)
             .Concat(Routine.Rungs.SelectMany(rung => rung.Instructions).Select(element => element.Mnemonic))
+            .Concat(Routine.Diagram.Nodes.Select(node => node.Kind))
             .Concat(RoutineLanguage.StructuredText == Routine.Language ? Regex.Matches(Routine.Text, @"[A-Za-z_]\w*(?=\s*\()").Select(match => match.Value) : [])
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         return all.Where(block => names.Contains(block.Name));
@@ -191,7 +192,7 @@ public sealed class MicroBlockDefinition
         var word = new Regex($@"\b{Regex.Escape(block.Name)}\s*\(", RegexOptions.IgnoreCase);
         foreach (var program in controller.Programs.Concat(controller.UserTypes.Blocks.Where(b => !ReferenceEquals(b, block)).Select(b => b.Body)))
         {
-            if (program.Routines.Any(routine => word.IsMatch(routine.Text) || routine.Rungs.Any(rung => rung.Instructions.Any(e => string.Equals(e.Mnemonic, block.Name, StringComparison.OrdinalIgnoreCase))))
+            if (program.Routines.Any(routine => routine.Diagram.Nodes.Any(node => string.Equals(node.Kind, block.Name, StringComparison.OrdinalIgnoreCase)) || word.IsMatch(routine.Text) || routine.Rungs.Any(rung => rung.Instructions.Any(e => string.Equals(e.Mnemonic, block.Name, StringComparison.OrdinalIgnoreCase))))
                 || true == program.Block?.Members.Any(m => ReferenceEquals(m.Type, block.Type)))
             {
                 users.Add(program.Name);

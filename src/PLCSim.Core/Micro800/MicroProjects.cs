@@ -18,10 +18,18 @@ public static class MicroProjects
         return controller;
     }
 
+    /// <summary>An empty body for a program, function, or function block.</summary>
+    public static Routine NewRoutine(RoutineLanguage language) => language switch
+    {
+        RoutineLanguage.StructuredText => new Routine("Text", language),
+        RoutineLanguage.FunctionBlockDiagram => new Routine("Diagram", language),
+        _ => new Routine("Ladder") { Rungs = { new Rung([]) } },
+    };
+
     /// <summary>Adds a program, which runs after the others in each cycle.</summary>
     public static Program AddProgram(Controller controller, string name, RoutineLanguage language)
     {
-        var routine = RoutineLanguage.StructuredText == language ? new Routine("Text", language) : new Routine("Ladder") { Rungs = { new Rung([]) } };
+        var routine = NewRoutine(language);
         var program = new Program(name) { MainRoutineName = routine.Name, Routines = { routine } };
         controller.Programs.Add(program);
         return program;

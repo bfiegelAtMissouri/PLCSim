@@ -5,7 +5,6 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using PLCSim.Core;
-using PLCSim.Core.Ladder;
 using PLCSim.Core.Micro800;
 
 namespace PLCSim.App;
@@ -116,7 +115,7 @@ public sealed class MicroBlockPanel : ProjectPanel
     public MicroBlockPanel()
         : this(new TextBox { PlaceholderText = "Name", Width = 220 }, new TextBox { PlaceholderText = "What it does" },
             new TextBox { AcceptsReturn = true, Height = 200, FontFamily = new FontFamily("Consolas, Menlo, monospace") },
-            new ComboBox { ItemsSource = new[] { "Ladder", "Structured text" }, SelectedIndex = 0, Width = 150 },
+            new ComboBox { ItemsSource = new[] { "Ladder", "Structured text", "Function block diagram" }, SelectedIndex = 0, Width = 200 },
             new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray })
     {
     }
@@ -148,7 +147,7 @@ public sealed class MicroBlockPanel : ProjectPanel
         members.Text = shown?.FormatMembers() ?? "";
         members.PlaceholderText = isFunction ? "Input Celsius : REAL\nOutput Fahrenheit : REAL" : "Input Count : BOOL\nInput Limit : DINT\nOutput Full : BOOL\nLocal Edge : R_TRIG\nLocal Total : DINT = 0";
         language.IsEnabled = null == shown;
-        language.SelectedIndex = RoutineLanguage.StructuredText == shown?.Routine.Language ? 1 : 0;
+        language.SelectedIndex = (int)(shown?.Routine.Language ?? RoutineLanguage.Ladder);
         explain.Text = "Variables, one to a line. " + (isFunction
             ? "A function has one Output, with the function's own name, and keeps nothing between calls."
             : "Each use of a function block has an instance, a variable of its type, that keeps all of these from one cycle to the next.")
@@ -170,7 +169,7 @@ public sealed class MicroBlockPanel : ProjectPanel
             {
                 throw new FormatException($"There is an instruction named {blockName} already.");
             }
-            var body = definition?.Routine ?? (1 == language.SelectedIndex ? new Routine("Text", RoutineLanguage.StructuredText) : new Routine("Ladder") { Rungs = { new Rung([]) } });
+            var body = definition?.Routine ?? MicroProjects.NewRoutine((RoutineLanguage)Math.Max(0, language.SelectedIndex));
             MicroBlockDefinition.Set(Controller, new MicroBlockDefinition(blockName, function, MicroBlockDefinition.ParseMembers(members.Text ?? "", Controller.UserTypes), body,
                 (description.Text ?? "").Trim()));
             IsVisible = false;

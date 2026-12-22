@@ -557,6 +557,63 @@ Pump(300);
 window.GetVisualDescendants().OfType<PLCSim.App.TagsView>().First().Select("Count");
 Pump(300);
 Save("36-micro820-variables.png");
+// A function block diagram, built from the Toolbox and by clicking pins, running.
+Pick("New", "Micro820 bench, wired example");
+var languages = window.GetVisualDescendants().OfType<ComboBox>().First(box => box.IsEffectivelyVisible && box.ItemsSource is string[] { Length: 3 } l && "Diagram" == l[2]);
+languages.SelectedIndex = 2;
+window.GetVisualDescendants().OfType<TextBox>().First(box => "New program name" == box.PlaceholderText && box.IsEffectivelyVisible).Text = "Drawn";
+Click("Add program");
+var diagram = window.GetVisualDescendants().OfType<PLCSim.App.DiagramView>().First();
+void Block(string entry, double x, double y, string name = "")
+{
+    Choose820(entry);
+    var node = diagram.Routine!.Diagram.Nodes[^1];
+    (node.X, node.Y) = (x, y);
+    if (name.Length > 0)
+    {
+        diagram.GetVisualDescendants().OfType<AutoCompleteBox>().First().Text = name;
+        Click("Set");
+    }
+}
+
+Block("Variable or Value", 30, 40, "Motor");
+Block("Variable or Value", 30, 150, "Start");
+Block("Exclusive OR", 200, 60);
+Block("On-Delay Timer", 370, 60, "Drawn_Timer");
+Block("Variable or Value", 210, 170, "T#2s");
+Block("Output Variable", 560, 75);
+var drawn = diagram.Routine!.Diagram;
+Pump(200);
+PinClick(drawn.Nodes[0], "", true, drawn.Nodes[2], "i1");
+PinClick(drawn.Nodes[1], "", true, drawn.Nodes[2], "i2");
+PinClick(drawn.Nodes[2], "o1", true, drawn.Nodes[3], "IN");
+PinClick(drawn.Nodes[4], "", true, drawn.Nodes[3], "PT");
+PinClick(drawn.Nodes[3], "Q", true, drawn.Nodes[5], "");
+void PinClick(PLCSim.Core.Micro800.DiagramNode from, string fromPin, bool output, PLCSim.Core.Micro800.DiagramNode to, string toPin)
+{
+    foreach (var at in new[] { diagram.PinPlace(from, fromPin, output, window), diagram.PinPlace(to, toPin, !output, window) })
+    {
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Pump(50);
+    }
+}
+
+diagram.Pick(drawn.Nodes[5]);
+diagram.GetVisualDescendants().OfType<AutoCompleteBox>().First().Text = "LongRun";
+Click("Set");
+diagram.GetVisualDescendants().OfType<CheckBox>().First().IsChecked = true;
+Save("44-diagram.png");
+Console.WriteLine("diagram as text: " + diagram.Routine.Text.Replace("\n", " "));
+Click("Run");
+ladder.Controller!.Tags.Find("Motor")!.Ref.SetBool(true);
+var hold = StationPoint(130 + 46, 212 + 44, 1100);
+window.MouseDown(hold, MouseButton.Left);
+Pump(200);
+window.MouseUp(hold, MouseButton.Left);
+Pump(1200);
+Save("45-diagram-running.png");
+
 // The sorting conveyor, with a metal and a plastic part.
 Pick("New", "Micro820 sorting conveyor");
 Click("Run");

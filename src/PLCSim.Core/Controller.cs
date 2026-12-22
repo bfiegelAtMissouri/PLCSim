@@ -14,6 +14,9 @@ public enum RoutineLanguage
 {
     Ladder,
     StructuredText,
+
+    /// <summary>A function block diagram of a Micro800 program (PLCSim does not run Logix's).</summary>
+    FunctionBlockDiagram,
 }
 
 /// <summary>A routine: a name, and its ladder rungs or its structured text.</summary>
@@ -26,7 +29,10 @@ public sealed class Routine(string name, RoutineLanguage language = RoutineLangu
     /// <summary>The text of a structured text routine.</summary>
     public string Text { get; set; } = "";
 
-    /// <summary>The structured text ready to run, once it verifies.</summary>
+    /// <summary>The diagram of a function block diagram program.</summary>
+    public Micro800.MicroDiagram Diagram { get; init; } = new();
+
+    /// <summary>The structured text ready to run, once it verifies. A diagram runs as text too.</summary>
     internal StructuredText.ICompiledText? Compiled { get; set; }
 
     public List<Rung> Rungs { get; } = [];
@@ -336,7 +342,7 @@ public sealed class Controller
         {
             foreach (var routine in program.Routines)
             {
-                errors.AddRange(VerifyText(program, routine).Select(error => $"{program.Name}/{routine.Name} line {error.Line}: {error.Message}"));
+                errors.AddRange(VerifyText(program, routine).Select(error => $"{program.Name}/{routine.Name} {(RoutineLanguage.FunctionBlockDiagram == routine.Language ? "number" : "line")} {error.Line}: {error.Message}"));
                 for (int i = 0; i < routine.Rungs.Count; ++i)
                 {
                     string where = $"{program.Name}/{routine.Name} rung {i}";
@@ -378,6 +384,15 @@ public sealed class Controller
     public List<(int Line, string Message)> VerifyText(Program program, Routine routine)
     {
         var errors = new List<(int, string)>();
+        if (RoutineLanguage.FunctionBlockDiagram == routine.Language)
+        {
+            if (ControllerMode.Run != Mode || null == routine.Compiled)
+            {
+                routine.Compiled = routine.Diagram.Compile(program, this, errors, out string source);
+                routine.Text = source;
+            }
+            return errors;
+        }
         // In Run, unchanged text is not made ready again: its instructions would lose what they keep between scans.
         if (RoutineLanguage.StructuredText == routine.Language && !(ControllerMode.Run == Mode && routine.Compiled?.Source == routine.Text))
         {
@@ -887,7 +902,7 @@ public sealed class Controller
 
     private void RunRungs(Program program, Routine routine)
     {
-        if (RoutineLanguage.StructuredText == routine.Language)
+        if (RoutineLanguage.Ladder != routine.Language)
         {
             CountRung();
             routine.Compiled!.Run(Context, $"{program.Name}/{routine.Name}");
