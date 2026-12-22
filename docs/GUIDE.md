@@ -162,6 +162,57 @@ When something stays dark, follow the current from +24 V, through the button or 
 the number of an input lights on the controller, the wiring up to that input works, and the problem is in the program or
 after it.
 
+### End a program early
+
+Return ends the program at its rung. The rungs below it do not run in that cycle, so what they control stays as it was.
+
+1. Click **New**, then **Micro820 bench, wired example**, and click the first rung.
+2. In the Toolbox, click **Rung**, **Reverse Contact**, and **Return**. Return is under Program Control.
+3. Click the `?` above the contact and enter `Stop`.
+4. Click **Run**, and press the green button. The green light turns on.
+5. Press the red button and hold it. The first rung has turned the motor off, but the light stays on, because the rung
+   that would turn it off is not running. Let go, and the light goes off.
+
+The new rung as text:
+
+```micro
+XIO Stop RET
+```
+
+Be careful with Return for this reason: a rung that must turn something off has to run to do it.
+
+### Copy data
+
+This one is more advanced. Copy (COP) moves bytes as they are, without converting them. A REAL has four bytes and a UINT
+has two, so one REAL fills two UINTs.
+
+1. Click **Program**, and click the last rung. In the Toolbox, click **Rung**, **Direct Contact**, and **Copy**. Copy is
+   under Data Manipulation.
+2. Give the contact `Start`.
+3. Fill in the Copy box from the top. PLCSim offers to create the names that are new.
+
+| Input | Enter | Meaning |
+| --- | --- | --- |
+| Instance | `Copy1`, and keep the type COP | Where the block keeps its data |
+| Src | `Speed`, with the type REAL | What to copy |
+| SrcOffset | `0` | Start at its first element |
+| Dest | `Words[0]`, with the type UINT and 2 elements | Where to copy to |
+| DestOffset | `0` | Start at its first element |
+| Length | `2` | How many elements of Dest to fill |
+| Swap | `FALSE` | Keep the order of the bytes |
+
+4. In the Controller Organizer, click **Global Variables**. Scroll down past the controller's own variables and
+   click `Speed`. Type `1.5` in the Value box and click **Set value**.
+5. Click **Run**, and press the green button.
+6. Click the arrow beside `Words`. `Words[0]` is 0 and `Words[1]` is 16320: the two halves of 1.5 as a REAL stores it.
+   To convert a number instead, use a block such as ANY_TO_UINT.
+
+The new rung as text:
+
+```micro
+XIC Start COP Copy1 Speed 0 Words[0] 0 2 FALSE ?
+```
+
 ### Go further
 
 - **New** > **Micro820 sorting conveyor** opens a conveyor that sorts metal parts from plastic ones.

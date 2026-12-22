@@ -110,6 +110,10 @@ public sealed class TagsView : UserControl
     private readonly Control editor;
     private List<TagRow> rows = [];
     private bool refreshing;
+
+    /// <summary>True while the Value box has something typed that has not been set. It stays there when the box loses the focus, as
+    /// it does when Set value is pressed, until it is set or another place is chosen.</summary>
+    private bool hasTypedValue;
     private string? shown;
     private Controller? controller;
     private Core.Program? program;
@@ -123,7 +127,16 @@ public sealed class TagsView : UserControl
         setDescription.Click += (_, _) => SetDescription();
         var setValue = new Button { Content = "Set value" };
         setValue.Click += (_, _) => SetValue();
-        member.TextChanged += (_, _) => ShowValue();
+        member.TextChanged += (_, _) => ShowValue(forAnotherPlace: true);
+        value.TextChanged += (_, _) => hasTypedValue |= value.Text != shownValue;
+        value.KeyDown += (_, e) =>
+        {
+            if (Key.Escape == e.Key)
+            {
+                ShowValue(forAnotherPlace: true);
+                e.Handled = true;
+            }
+        };
         OnEnter(value, SetValue);
         OnEnter(description, SetDescription);
         OnEnter(name, ChangeTag);
@@ -226,7 +239,8 @@ public sealed class TagsView : UserControl
             return;
         }
         var now = new List<TagRow>();
-        foreach (var tag in Scope.Tags.Where(tag => !Scope.IsSystem(tag) || null != controller.Micro820 || tag.Name.StartsWith("Local:", StringComparison.Ordinal) || tag.Name.StartsWith('_')))
+        // A Micro820 shows its I/O and system variables, but has none of Logix's status flags (S:FS and the others).
+        foreach (var tag in Scope.Tags.Where(tag => !Scope.IsSystem(tag) || (null != controller.Micro820 && !tag.Name.StartsWith("S:", StringComparison.Ordinal)) || tag.Name.StartsWith("Local:", StringComparison.Ordinal) || tag.Name.StartsWith('_')))
         {
             AddRows(now, tag);
         }
@@ -464,7 +478,7 @@ public sealed class TagsView : UserControl
         {
             list.Focus();
         }
-        ShowValue();
+        ShowValue(forAnotherPlace: true);
     }
 
     private void EditValue()
@@ -512,12 +526,17 @@ public sealed class TagsView : UserControl
         return null;
     }
 
-    private void ShowValue()
+    private string shownValue = "";
+
+    /// <summary>Shows the value now in the Value box, unless one is being typed there.</summary>
+    private void ShowValue(bool forAnotherPlace = false)
     {
-        if (!value.IsFocused)
+        hasTypedValue &= !forAnotherPlace;
+        if (hasTypedValue || (value.IsFocused && !forAnotherPlace))
         {
-            value.Text = SelectedPlace(out _)?.Format() ?? "";
+            return;
         }
+        value.Text = shownValue = SelectedPlace(out _)?.Format() ?? "";
     }
 
     /// <summary>Sets a value, as Studio 5000's Monitor Tags view does, in either mode.</summary>
@@ -533,6 +552,7 @@ public sealed class TagsView : UserControl
         problem ??= target?.SetFromText(value.Text ?? "");
         if (null == problem)
         {
+            hasTypedValue = false;
             ValueSet?.Invoke();
         }
         Message?.Invoke(problem ?? $"{place} is {target?.Format()}.", null == problem ? Green : Red);

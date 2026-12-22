@@ -132,7 +132,7 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
     }
 
     /// <summary>Clicks an operand and types into the box that opens, as a student does.</summary>
-    private void Operand(int rung, string mnemonic, int index, string text, bool enter = true)
+    private void Operand(int rung, string mnemonic, int index, string text, bool enter = true, string? type = null, string? length = null)
     {
         var hit = LadderHits("OperandHit").First(h => rung == (int)Property(h, "Rung")! && index == (int)Property(h, "Index")!
             && mnemonic == ((PLCSim.Core.Ladder.InstructionElement)Property(h, "Element")!).Mnemonic);
@@ -148,6 +148,16 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
         pump(60);
         var box = (Control)Field(editor, "entry")!;
         Type(box, text);
+        if (null != type)
+        {
+            ((ComboBox)Field(editor, "createType")!).SelectedItem = type;
+        }
+        if (null != length)
+        {
+            var size = (Control)Field(editor, "createLength")!;
+            Click(size);
+            Type(size, length);
+        }
         if (enter)
         {
             Key(Avalonia.Input.Key.Enter, on: box);
@@ -220,6 +230,8 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
         Part("the practice problems", Practice);
         Part("the Micro820 example", MicroExample);
         Part("a bench wired by hand", WireABench);
+        Part("a return", ReturnEarly);
+        Part("a copy", CopyData);
         Console.WriteLine($"{wrong} wrong");
         return wrong;
     }
@@ -550,6 +562,77 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
         Check("the light is lit while the button is held", Lit("LT1"));
         Hold("PB1", false);
         Check("and dark after", !Lit("LT1"));
+    }
+
+    private void ReturnEarly()
+    {
+        Pick("New", "Micro820 bench, wired example");
+        ClickRung(0);
+        Tool("Rung");
+        Tool("Reverse Contact");
+        Tool("Return");
+        Operand(1, "XIO", 0, "Stop");
+        Check("the return is the guide's, after the first rung", "XIO(Stop)RET();" == Ladder.Routine!.Rungs[1].Text, string.Join(" | ", Ladder.Routine.Rungs.Select(r => r.Text)));
+        Click("Run");
+        Tap("PB1");
+        Check("the green light turns on", Lit("LT1"), Mode + " " + Message);
+        Hold("PB2", true);
+        Check("the motor is off and its light stays on", Lit("LT1") && false == Ladder.Controller!.Tags.Find("Motor")!.Ref.GetBool());
+        Hold("PB2", false);
+        Check("the light goes off when the button is let go", !Lit("LT1"));
+    }
+
+    private void CopyData()
+    {
+        Click("Program");
+        int rung = Ladder.Routine!.Rungs.Count;
+        ClickRung(rung - 1);
+        Tool("Rung");
+        Tool("Direct Contact");
+        Tool("Copy");
+        Operand(rung, "XIC", 0, "Start");
+        Operand(rung, "COP", 0, "Copy1");
+        Operand(rung, "COP", 1, "Speed", type: "REAL");
+        Operand(rung, "COP", 2, "0");
+        Operand(rung, "COP", 3, "Words[0]", type: "UINT", length: "2");
+        Operand(rung, "COP", 4, "0");
+        Operand(rung, "COP", 5, "2");
+        Operand(rung, "COP", 6, "FALSE");
+        Check("the copy is the guide's", "XIC(Start)COP(Copy1,Speed,0,Words[0],0,2,FALSE);" == Ladder.Routine.Rungs[^1].Text, Ladder.Routine.Rungs[^1].Text);
+        save("walk-copy-rung.png");
+        var tags = Ladder.Controller!.Tags;
+        Check("the new variables have their types", "COP" == tags.Find("Copy1")?.Type.Name && "REAL" == tags.Find("Speed")?.Type.Name && "UINT" == tags.Find("Words")?.Type.Name && 2 == tags.Find("Words")!.Dimensions[0]);
+        Tree("Global Variables");
+        var list = (ListBox)Field(Find<TagsView>(), "list")!;
+        Check("no Logix status flags in a Micro820's variables", !list.Items.Cast<TagRow>().Any(row => row.TagName.StartsWith("S:", StringComparison.Ordinal)));
+        void Scroll(string name)
+        {
+            list.ScrollIntoView(list.Items.Cast<TagRow>().First(row => name == row.TagName)); // as a student scrolls the list
+            pump(100);
+        }
+        Scroll("Speed");
+        Click(Find<TagsView>().GetVisualDescendants().OfType<TextBlock>().First(t => "Speed" == t.Text && t.IsEffectivelyVisible));
+        var value = view.GetVisualDescendants().OfType<TextBox>().First(box => "Value" == box.PlaceholderText && box.IsEffectivelyVisible);
+        Click(value);
+        Type(value, "1.5");
+        Check("the value is typed", "1.5" == value.Text, value.Text ?? "");
+        Press(Button("Set value"), new Point(10, 10), release: false);
+        pump(150); // a person holds the button a moment
+        Check("and stays while the button is pressed", "1.5" == value.Text, value.Text ?? "");
+        window.MouseUp(Button("Set value").TranslatePoint(new Point(10, 10), window)!.Value, MouseButton.Left);
+        pump(60);
+        Check("Speed is 1.5", 1.5f == tags.Find("Speed")!.Ref.GetReal(), Message);
+        Click("Run");
+        Tap("PB1");
+        long Word(int i) => tags.Find("Words")!.Data[2 * i] + 256 * tags.Find("Words")!.Data[2 * i + 1];
+        Check("the words are 0 and 16320", 0 == Word(0) && 16320 == Word(1), $"{Word(0)} {Word(1)} {Mode} {Message}");
+        Scroll("Words");
+        var words = Find<TagsView>().GetVisualDescendants().OfType<TextBlock>().First(t => "Words" == t.Text && t.IsEffectivelyVisible);
+        var arrow = words.GetVisualAncestors().OfType<Grid>().First().GetVisualDescendants().OfType<TextBlock>().First(t => t != words && t.Text is "▸" or "▾" or "+" or "▶" or "►");
+        Click(arrow);
+        list.ScrollIntoView(list.Items.Count - 1);
+        pump(150);
+        Check("the arrow shows the two elements", list.Items.Cast<TagRow>().Any(row => "Words" == row.TagName && "[1]" == row.Path && "16320" == row.Value));
     }
 
     // Mistakes ----------------------------------------------------------------------------------------------------

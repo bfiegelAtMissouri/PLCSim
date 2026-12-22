@@ -108,7 +108,7 @@ public sealed class GuideTests
         var controller = micro.Controller!;
         var rungs = controller.Programs[0].Routines[0].Rungs;
         rungs.Clear();
-        rungs.AddRange(Rungs("micro").SelectMany(text => MicroRungText.Parse(text)));
+        rungs.AddRange(MicroRungText.Parse(Rungs("micro")[0]));
         Run(station, controller, 50);
         Assert.Empty(controller.GoToRun());
         Run(station, controller, 100);
@@ -116,5 +116,38 @@ public sealed class GuideTests
         button.Actuated = true;
         Run(station, controller, 100);
         Assert.True(light.Lit);
+    }
+
+    [Fact]
+    public void TheReturnAndCopyRungsDoWhatTheGuideSays()
+    {
+        var station = MicroProjects.CreateExampleBench();
+        var controller = station.Micro820s.First().Controller!;
+        controller.Tags.Add(new Tag("Copy1", MicroTypes.Copy));
+        controller.Tags.Add(new Tag("Speed", AtomicType.Real));
+        controller.Tags.Add(new Tag("Words", AtomicType.Uint, 2));
+        string[] texts = Rungs("micro");
+        Assert.Equal(3, texts.Length);
+        var rungs = controller.Programs[0].Routines[0].Rungs;
+        rungs.Insert(1, MicroRungText.Parse(texts[1])[0]);
+        rungs.Add(MicroRungText.Parse(texts[2])[0]);
+        bool Lit() => ((Light)station.Part("LT1")).Lit;
+        bool Motor() => controller.Tags.Find("Motor")!.Ref.GetBool();
+        void Press(string button, bool on)
+        {
+            ((Switch)station.Part(button)).Actuated = on;
+            Run(station, controller, 100);
+        }
+        Run(station, controller, 50);
+        Assert.Empty(controller.GoToRun());
+        controller.Tags.Find("Speed")!.Ref.SetReal(1.5f);
+        Press("PB1", true);
+        Press("PB1", false);
+        Assert.True(Motor() && Lit());
+        Assert.Equal((0, 16320), (Operand.Parse("Words[0]").Resolve(null, controller.Tags).GetInteger(), Operand.Parse("Words[1]").Resolve(null, controller.Tags).GetInteger()));
+        Press("PB2", true);
+        Assert.True(!Motor() && Lit());
+        Press("PB2", false);
+        Assert.False(Lit());
     }
 }
