@@ -154,6 +154,8 @@ public sealed class Toolbox : UserControl
     private static readonly IBrush HoverFill = Palette.Hover;
     private static readonly IBrush IconBrush = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x88));
 
+    private const double IconFontSize = 10;
+
     private readonly TextBox search = new() { PlaceholderText = "Search", Margin = new Thickness(4) };
     private readonly List<(StackPanel Items, TextBlock Arrow, Border Header, List<(Control Row, string Key, string Name)> Rows)> groups = [];
     private readonly HashSet<string> collapsed = [];
@@ -254,9 +256,11 @@ public sealed class Toolbox : UserControl
         };
         var rows = new StackPanel();
         var entries = new List<(Control, string, string)>();
+        // One width for the whole category keeps its names in line, and leaves room for its longest mnemonic.
+        double iconWidth = Math.Max(44, items.Max(item => Icon(item.Key).Length) * IconFontSize * 0.62 + 6);
         foreach (var (key, name) in items)
         {
-            var row = Row(key, name);
+            var row = Row(key, name, iconWidth);
             rows.Children.Add(row);
             entries.Add((row, key, name));
         }
@@ -307,14 +311,21 @@ public sealed class Toolbox : UserControl
         "P_COIL" => "(P)",
         "N_COIL" => "(N)",
         "IPIDCONTROLLER" => "PID",
-        "DERIVATE" or "INTEGRAL" or "LIM_ALRM" or "AVERAGE" or "STACKINT" or "REPLACE" or "RTC_READ" or "RTC_SET" => key.Length > 7 && key.StartsWith("RTC_", StringComparison.Ordinal) ? "RTC_R" : key[..5],
-        _ when key.StartsWith("ANY_TO_", StringComparison.Ordinal) => "ANY_TO",
         _ => Core.Micro800.MicroInstructionSet.Find(key)?.BoxTitle ?? "[ ]", // one of the project's own
     };
 
-    private Control Row(string key, string name)
+    /// <summary>What a row shows before the name: a symbol, a mnemonic, or a plain box for one of the project's own.</summary>
+    private string Icon(string key) => key switch
     {
-        string icon = key switch { "Rung" => "├─┤", "Branch" => "└┬┘", "Leg" => "└─┘", _ => true == shownMicro ? MicroIcon(key) : key };
+        "Rung" => "├─┤",
+        "Branch" => "└┬┘",
+        "Leg" => "└─┘",
+        _ when true == shownMicro => MicroIcon(key),
+        _ => null == InstructionSet.Find(key) ? "[ ]" : key,
+    };
+
+    private Control Row(string key, string name, double iconWidth)
+    {
         string tip = key switch
         {
             "Rung" => "Add a rung below the selected one (Ctrl+R)",
@@ -334,7 +345,7 @@ public sealed class Toolbox : UserControl
                 {
                     new TextBlock
                     {
-                        Text = icon, Width = 44, FontSize = 10, Foreground = IconBrush, VerticalAlignment = VerticalAlignment.Center,
+                        Text = Icon(key), Width = iconWidth, FontSize = IconFontSize, Foreground = IconBrush, VerticalAlignment = VerticalAlignment.Center,
                         FontFamily = new FontFamily("Consolas, Menlo, monospace"),
                     },
                     new TextBlock { Text = name, FontSize = 13 },
