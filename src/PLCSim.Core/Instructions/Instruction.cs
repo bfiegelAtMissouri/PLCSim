@@ -62,6 +62,13 @@ public enum OperandKind
     /// <summary>An array tag, or an element of one (SIZE's Source): Values or Values[0].</summary>
     ArrayTag,
 
+    /// <summary>What a Micro800 COP copies from: a variable or element of a single value or a STRING, or a whole array by its
+    /// name.</summary>
+    CopySource,
+
+    /// <summary>What a Micro800 COP copies to, which must be one a program can write.</summary>
+    CopyTarget,
+
     /// <summary>One of a list of words (SWPB's Order Mode); the words are in <see cref="Instruction.Choices"/>.</summary>
     Choice,
 

@@ -281,6 +281,10 @@ Workbench (CCW) and a controller.
   but its timing diagram labels the lines with all of it. Running one past a limit and back would show which.
 - With an up count and a down count in the same scan, CTUD's CV stays as it is, at PV and 0 too; the manual does not say.
 - AVERAGE keeps the N it started with until RUN goes off. The manual says that a new N needs that, not what happens without.
+- COP: a BOOL counts as one byte, 1 when it is on. Between two types of more than one byte, Swap reverses the bytes of each
+  element of Dest. A copy that would run past Src or Dest changes nothing. Strings going to USINTs follow one another until
+  Length is used up or the strings end; one that does not fit is cut short, and Sts is then 3 (2 when bytes are left over,
+  which keep their values). Sts 10 is never given. The manual gives the list of Sts values, not these cases.
 - TAN gives 1E+38 for the REAL nearest to PI/2 or another odd multiple of it, up to 1000 radians. A REAL cannot hold those
   angles exactly, and which values the controller takes for them is not documented.
 - Blocks stand on a rung as with CCW's EN/ENO setting off: EN and ENO are there only where a block has no BOOL to join the
@@ -321,7 +325,7 @@ Workbench (CCW) and a controller.
 - Edits while running (CCW's Run Mode Change): PLCSim goes from pending to running in one step, without Test Logic and
   Accept, and has no limit on their size.
 - Not simulated: forces, input and high-speed counter interrupts, the DATE, LREAL, BYTE, WORD, DWORD, ULINT, and LWORD
-  types, the remaining instructions of 2080-RM001 (COP, SYS_INFO, and the serial port, communication, high-speed
+  types, the remaining instructions of 2080-RM001 (SYS_INFO, and the serial port, communication, high-speed
   counter, recipe, and data log ones), plug-in modules, the microSD card, and communication. Names follow Logix's
   limit of 40 characters, not CCW's 128.
 - The other Micro820 models (with transistor outputs or AC inputs) and the 2080-L20E that replaces this one are not

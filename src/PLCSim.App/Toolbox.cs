@@ -128,7 +128,7 @@ public sealed class Toolbox : UserControl
             ("AND_MASK", "AND Bits"), ("OR_MASK", "OR Bits"), ("XOR_MASK", "XOR Bits"), ("NOT_MASK", "NOT Bits"), ("SHL", "Shift Left"), ("SHR", "Shift Right"),
             ("ROL", "Rotate Left"), ("ROR", "Rotate Right"),
         ]),
-        ("Data Manipulation", [("AVERAGE", "Running Average"), ("MIN", "Minimum"), ("MAX", "Maximum")]),
+        ("Data Manipulation", [("AVERAGE", "Running Average"), ("COP", "Copy"), ("MIN", "Minimum"), ("MAX", "Maximum")]),
         ("Process Control",
         [
             ("DERIVATE", "Rate of Change"), ("HYSTER", "Hysteresis"), ("INTEGRAL", "Integral over Time"), ("IPIDCONTROLLER", "PID Controller"), ("LIMIT", "Limit"), ("SCALER", "Scale a Value"),

@@ -144,7 +144,7 @@ internal static class Verifier
             Operand operand;
             try
             {
-                operand = OperandKind.ArrayTag == kinds[i] ? WholeArray(text, program, controller) : Operand.Parse(text);
+                operand = kinds[i] is OperandKind.ArrayTag or OperandKind.CopySource or OperandKind.CopyTarget ? WholeArray(text, program, controller) : Operand.Parse(text);
             }
             catch (OperandException exception)
             {
@@ -196,7 +196,7 @@ internal static class Verifier
         {
             return "must be a BOOL variable, TRUE, or FALSE";
         }
-        bool writes = OperandKind.Destination == kind || (OperandKind.Bit == kind && (definition.IsOutput || definition is Micro800.MicroConvert));
+        bool writes = kind is OperandKind.Destination or OperandKind.CopyTarget || (OperandKind.Bit == kind && (definition.IsOutput || definition is Micro800.MicroConvert));
         if (!writes || operand.IsConstant)
         {
             return null;
@@ -374,6 +374,8 @@ internal static class Verifier
             OperandKind.Array => operand.IsElement && place.Type == AtomicType.Dint && !place.IsBit
                 ? null
                 : "must be an element of a DINT array, such as Bits[0]",
+            OperandKind.CopySource or OperandKind.CopyTarget => place.IsBit && !operand.IsElement ? "must be a variable or an element, not one bit"
+                : place.IsBoolean || place.IsString || place.Type is AtomicType ? null : $"must be a single value, a STRING, or an array of them, not a {place.Type}",
             OperandKind.AnyTag => place.IsBit ? "must be a tag, element, or member, not one bit" : null,
             OperandKind.AnyArray => operand.IsElement && !place.IsBoolean
                 ? null

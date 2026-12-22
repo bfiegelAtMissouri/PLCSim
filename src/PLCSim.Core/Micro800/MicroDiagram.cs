@@ -146,7 +146,7 @@ public sealed class MicroDiagram
             case MicroInstruction { StructureType: { } type } block:
                 bool enabled = block.OperandLabels.Length > 1 && type.Members[0].Name == block.OperandLabels[1];
                 var inputs = block.OperandLabels.Skip(1).Prepend(enabled ? "" : type.Members[0].Name).Where(name => name.Length > 0).ToList();
-                return ([.. inputs.Select(name => new DiagramPin(name, type.Find(name)!.Type))],
+                return ([.. inputs.Select(name => new DiagramPin(name, type.Find(name)?.Type))],
                     [.. type.Members.Where(m => !m.Hidden && !inputs.Contains(m.Name) && m.Type is AtomicType).Select(m => new DiagramPin(m.Name, m.Type))]);
             default:
                 return null;
@@ -219,7 +219,7 @@ public sealed class MicroDiagram
         {
             if (wires.FirstOrDefault(wire => wire.To == node.Id && wire.ToPin == pin) is not { } wire)
             {
-                if (null != instance && node.IsBlock)
+                if (null != instance && null != InstanceType(node, controller)?.Find(pin))
                 {
                     return $"{instance}.{pin}";
                 }

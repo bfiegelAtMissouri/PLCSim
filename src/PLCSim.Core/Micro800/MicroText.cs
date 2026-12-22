@@ -32,6 +32,9 @@ internal sealed class MicroText : ICompiledText
     {
         /// <summary>The characters of a STRING expression.</summary>
         public Func<ScanContext, string>? Text { get; init; }
+
+        /// <summary>The variable or whole array given to a block that works on the variable itself (COP).</summary>
+        public string? Name { get; init; }
     }
 
     private readonly Step body;
@@ -525,7 +528,20 @@ internal sealed class MicroText : ICompiledText
 
         // Calls ---------------------------------------------------------------------------------------------------
 
-        private List<Term> Arguments()
+        /// <summary>A variable, or an array by its name, for an input that works on the variable itself. The verifier checks
+        /// it.</summary>
+        private Term Named(string what)
+        {
+            int line = Line;
+            if (next >= tokens.Count || Words.Contains(tokens[next].Upper) || !(char.IsAsciiLetter(tokens[next].Text[0]) || '_' == tokens[next].Text[0]))
+            {
+                throw Error($"{what} needs a variable or an array.");
+            }
+            return new Term(line, AtomicType.Bool, _ => default) { Name = tokens[next++].Text };
+        }
+
+        /// <summary>The inputs of a call. Those with a name in <paramref name="named"/> are variables, not values.</summary>
+        private List<Term> Arguments(IReadOnlyList<string?>? named = null)
         {
             Expect("(");
             var arguments = new List<Term>();
@@ -539,7 +555,7 @@ internal sealed class MicroText : ICompiledText
                 {
                     throw Error("Give the inputs in order, without their names: Wait(Go, T#3s).");
                 }
-                arguments.Add(Expression());
+                arguments.Add(named?.ElementAtOrDefault(arguments.Count) is { } what ? Named(what) : Expression());
             }
             while (Accept(","));
             Expect(")");
@@ -559,10 +575,10 @@ internal sealed class MicroText : ICompiledText
             {
                 throw new StructuredTextException(line, $"{name} is a {type.Name}, not an instance of a function block.");
             }
-            var arguments = Arguments();
-            Expect(";");
             if (definition is UserBlockInstruction user)
             {
+                var arguments = Arguments();
+                Expect(";");
                 var given = Match(line, name, arguments, [.. user.Inputs.Select(m => (m.Name, m.Type))]);
                 return context =>
                 {
@@ -575,20 +591,27 @@ internal sealed class MicroText : ICompiledText
             // rung, unless it has none that is a BOOL.
             bool enabled = definition.OperandLabels.Length > 1 && block.Members[0].Name == definition.OperandLabels[1];
             var inputs = definition.OperandLabels.Skip(1).Prepend(enabled ? "" : block.Members[0].Name).Where(label => label.Length > 0)
-                .Select(label => (label, block.Find(label)!.Type)).ToArray();
-            var element = new InstructionElement(block.Name, [instance.Text, .. definition.OperandLabels.Skip(1).Select(label => $"{instance.Text}.{label}")]);
+                .Select(label => (label, block.Find(label)?.Type ?? AtomicType.Bool)).ToArray();
+            var supplied = Arguments([.. inputs.Select(input => null == block.Find(input.label) ? $"{name}'s {input.label}" : null)]);
+            Expect(";");
+            var values = Match(line, name, supplied, inputs);
+            var element = new InstructionElement(block.Name, [instance.Text, .. definition.OperandLabels.Skip(1)
+                .Select(label => supplied[Array.FindIndex(inputs, input => input.label == label)].Name ?? $"{instance.Text}.{label}")]);
             if (Verifier.Check(element, program, controller) is { } problem)
             {
                 throw new StructuredTextException(line, problem);
             }
-            var values = Match(line, name, arguments, inputs);
-            var structures = arguments.Select((argument, i) => inputs[i].Type is StructType ? argument.Place : null).ToArray();
+            var structures = supplied.Select((argument, i) => inputs[i].Item2 is StructType ? argument.Place : null).ToArray();
             return context =>
             {
                 var numbers = values.Select(value => value(context)).ToArray();
                 var place = context.Resolve(instance);
                 for (int i = enabled ? 0 : 1; i < numbers.Length; ++i)
                 {
+                    if (null != supplied[i].Name)
+                    {
+                        continue;
+                    }
                     var into = place.Member(inputs[i].label)!.Value;
                     if (structures[i] is { } structure)
                     {

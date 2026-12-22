@@ -896,7 +896,7 @@ public static class MicroInstructionSet
         new MicroBlock(MicroTypes.Average, "Running Average", ["XIN", "N"], ["XOUT"], Average),
         new MicroBlock(MicroTypes.Derivate, "Rate of Change", ["XIN", "CYCLE"], ["XOUT"], Derivate),
         new MicroBlock(MicroTypes.Integral, "Integral over Time", ["R1", "XIN", "X0", "CYCLE"], ["XOUT"], Integral),
-        new MicroPid(), new MicroConvert(AtomicType.Bool), new MicroConvert(AtomicType.Sint), new MicroConvert(AtomicType.Usint), new MicroConvert(AtomicType.Int),
+        new MicroCopy(), new MicroPid(), new MicroConvert(AtomicType.Bool), new MicroConvert(AtomicType.Sint), new MicroConvert(AtomicType.Usint), new MicroConvert(AtomicType.Int),
         new MicroConvert(AtomicType.Uint), new MicroConvert(AtomicType.Dint), new MicroConvert(AtomicType.Udint), new MicroConvert(AtomicType.Lint),
         new MicroConvert(AtomicType.Real), new MicroConvert(AtomicType.Time), new MicroConvert(MicroTypes.String),
     }.Concat(MicroFunctions.All()).ToDictionary(instruction => instruction.Mnemonic, StringComparer.OrdinalIgnoreCase);

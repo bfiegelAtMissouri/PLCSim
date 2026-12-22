@@ -96,6 +96,9 @@ public static class MicroTypes
         ("N", AtomicType.Dint, 0, false), ("XOUT", AtomicType.Real, 0, false), ("Samples", AtomicType.Real, AverageSamples, true),
         ("Next", AtomicType.Dint, 0, true), ("Stored", AtomicType.Dint, 0, true), ("Size", AtomicType.Dint, 0, true)]);
 
+    public static readonly StructType Copy = Block("COP", ("Enable", AtomicType.Bool, false), ("SrcOffset", AtomicType.Uint, false), ("DestOffset", AtomicType.Uint, false),
+        ("Length", AtomicType.Uint, false), ("Swap", AtomicType.Bool, false), ("Sts", AtomicType.Uint, false));
+
     public static readonly StructType Derivate = Block("DERIVATE", ("RUN", AtomicType.Bool, false), ("XIN", AtomicType.Real, false),
         ("CYCLE", AtomicType.Time, false), ("XOUT", AtomicType.Real, false), ("Last", AtomicType.Real, true), ("Sampled", AtomicType.Lint, true), ("Started", AtomicType.Bool, true));
 
@@ -192,7 +195,7 @@ public static class MicroTypes
     public static IReadOnlyList<DataType> All { get; } =
     [
         AtomicType.Bool, AtomicType.Dint, AtomicType.Int, AtomicType.Uint, AtomicType.Udint, AtomicType.Sint, AtomicType.Usint, AtomicType.Lint,
-        AtomicType.Real, AtomicType.Time, String, Ton, Tof, Tp, Tonoff, Ctu, Ctd, Ctud, RTrig, FTrig, Sr, Rs, Scaler, Hyster, LimitAlarm, Average, Derivate, Integral,
+        AtomicType.Real, AtomicType.Time, String, Ton, Tof, Tp, Tonoff, Ctu, Ctd, Ctud, RTrig, FTrig, Sr, Rs, Scaler, Hyster, LimitAlarm, Average, Copy, Derivate, Integral,
         Pid, GainPid, AtParam, StackInt, Suspend, ImmediateInput, ImmediateOutput, RtcRead, RtcSet, Rtc, DoyData, TowData,
     ];
 

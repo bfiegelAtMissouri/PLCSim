@@ -220,6 +220,7 @@ public sealed class OperandEditor
             _ when "TIME" == type => "a time such as T#3s or T#500ms, or a TIME variable",
             OperandKind.Destination => $"a variable for the result (a {type}, or the type of the inputs)",
             _ when "STRING" == type => "characters in single quotes, such as 'Ready', or a STRING variable",
+            OperandKind.CopySource or OperandKind.CopyTarget => "a variable, an array element, or a whole array by its name",
             OperandKind.AnyTag => $"a {type} variable",
             _ when "REAL" == type => "a number such as 2.5, or a REAL variable",
             _ => "a number or a variable",
@@ -358,6 +359,7 @@ public sealed class OperandEditor
                     || (definition is Res && Res.Resets(target.Type))),
                 OperandKind.Array or OperandKind.AnyArray or OperandKind.ArrayTag => false,
                 OperandKind.AnyTag => !target.IsBit,
+                OperandKind.CopySource or OperandKind.CopyTarget => target.IsString || target.Type is AtomicType,
                 OperandKind.String => target.IsString,
                 OperandKind.SourceOrString => target.IsString || (target.Type is AtomicType && !target.IsBoolean),
                 OperandKind.Integer or OperandKind.IntegerTag => target.Type is AtomicType { IsInteger: true } && !target.IsBoolean,
@@ -373,7 +375,7 @@ public sealed class OperandEditor
         {
             if (tag.IsArray)
             {
-                if (OperandKind.ArrayTag == kind)
+                if (OperandKind.ArrayTag == kind || (kind is OperandKind.CopySource or OperandKind.CopyTarget && (tag.Type is AtomicType || tag.Ref.IsString)))
                 {
                     yield return tag.Name;
                 }
@@ -388,7 +390,7 @@ public sealed class OperandEditor
             {
                 continue;
             }
-            if (OperandKind.AnyTag == kind)
+            if (OperandKind.AnyTag == kind || (kind is OperandKind.CopySource or OperandKind.CopyTarget && (tag.Type is AtomicType || tag.Ref.IsString)))
             {
                 yield return tag.Name;
                 continue;
