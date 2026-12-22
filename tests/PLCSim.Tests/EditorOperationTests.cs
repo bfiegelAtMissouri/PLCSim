@@ -118,7 +118,7 @@ public class EditorOperationTests
         c.Advance(100_000);
         Assert.InRange(c.Tags.Find("N")!.Ref.GetInteger(), 190, 210);
 
-        Assert.Empty(edit.Finalize(c));
+        Assert.Empty(edit.Finalize(c, c.Programs[0]));
         c.Advance(1);
         c.Advance(1_000);
         Assert.True(c.Tags.Find("N")!.Ref.GetInteger() >= 1_000_000);
@@ -134,7 +134,7 @@ public class EditorOperationTests
         Assert.Empty(c.GoToRun());
         var edit = new OnlineEdit(routine);
         edit.Pending.Rungs.Add(Rung.Parse("OTE(Missing);"));
-        Assert.NotEmpty(edit.Finalize(c));
+        Assert.NotEmpty(edit.Finalize(c, c.Programs[0]));
         Assert.Equal("NOP();", Assert.Single(routine.Rungs).Text);
         c.Scan();
         Assert.Null(c.MajorFault);

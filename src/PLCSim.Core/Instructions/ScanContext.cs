@@ -49,6 +49,9 @@ public sealed class ScanContext
     /// <summary>Set by a true RET: the subroutine ends after this rung.</summary>
     internal bool Returning { get; set; }
 
+    /// <summary>Set by a Micro800's TND: the rest of the cycle's programs do not run.</summary>
+    internal bool EndingCycle { get; set; }
+
     /// <summary>Set by a true BRK: every routine up to the innermost FOR ends after its rung.</summary>
     internal bool Breaking { get; set; }
 

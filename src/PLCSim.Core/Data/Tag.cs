@@ -93,7 +93,7 @@ public sealed class Tag
     public string? SetInitial(string text)
     {
         string t = text.Trim();
-        if (Type is not AtomicType)
+        if (Type is not AtomicType && !Ref.IsString)
         {
             return 0 == t.Length ? null : $"A {Type.Name} has no initial value.";
         }

@@ -35,7 +35,8 @@ public static class TagEdit
                     if (kinds.ElementAtOrDefault(i) is not (OperandKind.Routine or OperandKind.Label or OperandKind.Choice
                         or OperandKind.Mode or OperandKind.SystemName) || i >= kinds.Length)
                     {
-                        element.OperandTexts[i] = use.Replace(element.OperandTexts[i], to);
+                        element.OperandTexts[i] = element.OperandTexts[i].Contains('\'', StringComparison.Ordinal)
+                            ? StructuredText.Parser.Rename(element.OperandTexts[i], use, to) : use.Replace(element.OperandTexts[i], to);
                     }
                 }
             }

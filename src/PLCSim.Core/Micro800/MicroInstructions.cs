@@ -80,6 +80,15 @@ public abstract class MicroInstruction(string mnemonic, string title, string box
             var has = place.IsBoolean ? AtomicType.Bool : place.Type;
             return ReferenceEquals(has, type) ? null : $"{operand.Text} is a {has.Name}, and this input or output needs a {type.Name} (an ANY_TO block converts)";
         }
+        if (MicroTypes.IsText(type) || null != operand.TextConstant)
+        {
+            return !MicroTypes.IsText(type) ? $"{operand.Text} is a STRING, and this input needs a {type.Name}"
+                : null != operand.TextConstant ? null : $"{operand.Text} must be written as characters in single quotes, such as 'Ready'";
+        }
+        if (type is not AtomicType)
+        {
+            return $"{operand.Text} is a number, and this input needs a {type.Name} variable";
+        }
         if (ReferenceEquals(type, AtomicType.Time))
         {
             return operand.IsTimeConstant ? null : $"{operand.Text} must be written as a time, such as T#3s or T#500ms";
@@ -402,7 +411,7 @@ public sealed class MicroScaler() : MicroInstruction("SCALER", "Scale a Value", 
 /// <param name="step">What it does, with the state of the rung before it; it returns the state after it.</param>
 public sealed class MicroBlock(StructType type, string title, string[] inputs, string[] outputs, Func<DataRef, ScanContext, bool, bool> step)
     : MicroInstruction(type.Name, title, type.Name, [("Instance", OperandKind.Structure), .. inputs.Select(name =>
-        (name, ReferenceEquals(type.Find(name)!.Type, AtomicType.Bool) ? OperandKind.BitSource : OperandKind.Source))])
+        (name, type.Find(name)!.Type is StructType ? OperandKind.AnyTag : ReferenceEquals(type.Find(name)!.Type, AtomicType.Bool) ? OperandKind.BitSource : OperandKind.Source))])
 {
     public override StructType StructureType => type;
     public override (string Label, string Member)[] ShownMembers { get; } = [.. outputs.Select(name => (name, name))];
@@ -415,10 +424,18 @@ public sealed class MicroBlock(StructType type, string title, string[] inputs, s
     protected override bool Run(ScanContext context, InstructionElement element, bool rungIn)
     {
         var block = context.Resolve(element.Operands[0]);
-        var values = element.Operands.Skip(1).Take(inputs.Length).Select(context.GetNumber).ToArray();
         for (int i = 0; i < inputs.Length; ++i)
         {
-            Put(block.Member(inputs[i])!.Value, values[i]);
+            var into = block.Member(inputs[i])!.Value;
+            var value = MicroNamedFunction.Read(context, element.Operands[i + 1]);
+            if (into.Type is StructType shape && !into.IsBoolean)
+            {
+                Array.Copy(value.Place.Buffer, value.Place.Offset, into.Buffer, into.Offset, shape.Size);
+            }
+            else
+            {
+                Put(into, value.Number);
+            }
         }
         return step(block, context, rungIn);
     }
@@ -546,8 +563,14 @@ public sealed class MicroFunction : MicroInstruction
     {
         if (rungIn)
         {
-            var inputs = element.Operands.SkipLast(1).Select(context.GetNumber).ToArray();
-            Store(context, element.Operands[^1], compute(inputs, context));
+            var into = context.Resolve(element.Operands[^1]);
+            if (into.IsString)
+            {
+                // MOV copies characters, and + joins them.
+                into.SetText(string.Concat(element.Operands.SkipLast(1).Select(operand => MicroNamedFunction.Read(context, operand).Text)));
+                return rungIn;
+            }
+            Put(into, compute(element.Operands.SkipLast(1).Select(context.GetNumber).ToArray(), context));
         }
         return rungIn;
     }
@@ -573,8 +596,12 @@ public sealed class MicroCompare(string mnemonic, string title, string box, Func
         {
             return false;
         }
-        var a = context.GetNumber(element.Operands[0]);
-        var b = context.GetNumber(element.Operands[1]);
+        var (first, second) = (MicroNamedFunction.Read(context, element.Operands[0]), MicroNamedFunction.Read(context, element.Operands[1]));
+        if (null != first.Text && null != second.Text)
+        {
+            return test(string.CompareOrdinal(first.Text, second.Text), 0);
+        }
+        var (a, b) = (first.Number, second.Number);
         // A REAL number in the program is held in single precision, as the variable it is compared with is.
         return a.IsReal || b.IsReal ? test((float)a.AsReal, (float)b.AsReal) : test(a.Integer.CompareTo(b.Integer), 0);
     }
@@ -582,10 +609,21 @@ public sealed class MicroCompare(string mnemonic, string title, string box, Func
 
 /// <summary>ANY_TO_DINT and the others: convert a value of another type. A TIME converts as milliseconds. A REAL loses its
 /// fraction, which the manual says of ANY_TO_TIME only (GAPS.md).</summary>
-public sealed class MicroConvert(AtomicType to) : MicroInstruction($"ANY_TO_{to.Name}", $"Convert to {to.Name}", $"ANY_TO_{to.Name}",
+public sealed class MicroConvert(DataType to) : MicroInstruction($"ANY_TO_{to.Name}", $"Convert to {to.Name}", $"ANY_TO_{to.Name}",
     ("i1", OperandKind.Source), ("o1", ReferenceEquals(to, AtomicType.Bool) ? OperandKind.Bit : OperandKind.Destination))
 {
-    public AtomicType To => to;
+    public DataType To => to;
+
+    /// <summary>The value converted. An integer too large keeps the bits that fit.</summary>
+    internal MicroValue Convert(MicroValue value, DataType from)
+    {
+        if (MicroTypes.IsText(to))
+        {
+            return MicroFunctions.ToText(value.Number, from);
+        }
+        var number = null != value.Text ? MicroFunctions.FromText(value.Text) : value.Number;
+        return ReferenceEquals(to, AtomicType.Bool) ? 0 != number.AsReal : new MicroValue(number);
+    }
 
     public override DataType VariableType(int operand) => 1 == operand ? to : ReferenceEquals(to, AtomicType.Real) ? AtomicType.Uint : AtomicType.Real;
 
@@ -596,15 +634,10 @@ public sealed class MicroConvert(AtomicType to) : MicroInstruction($"ANY_TO_{to.
     {
         if (rungIn)
         {
-            var value = context.GetNumber(element.Operands[0]);
-            if (ReferenceEquals(to, AtomicType.Bool))
-            {
-                context.Resolve(element.Operands[1]).SetBool(0 != value.AsReal);
-            }
-            else
-            {
-                Store(context, element.Operands[1], value);
-            }
+            var source = element.Operands[0];
+            var place = source.IsConstant ? default : context.Resolve(source);
+            var from = source.IsConstant ? source.IsTimeConstant ? AtomicType.Time : AtomicType.Dint : place.IsBoolean ? AtomicType.Bool : place.Type;
+            MicroNamedFunction.Write(context.Resolve(element.Operands[1]), Convert(MicroNamedFunction.Read(context, source), from));
         }
         return rungIn;
     }
@@ -800,12 +833,12 @@ public static class MicroInstructionSet
         new MicroCompare("EQ", "Equal", "=", (a, b) => a == b), new MicroCompare("NE", "Not Equal", "<>", (a, b) => a != b),
         new MicroCompare("LT", "Less Than", "<", (a, b) => a < b), new MicroCompare("LE", "Less Than or Equal", "<=", (a, b) => a <= b),
         new MicroCompare("GT", "Greater Than", ">", (a, b) => a > b), new MicroCompare("GE", "Greater Than or Equal", ">=", (a, b) => a >= b),
-        Arithmetic("ADD", "Addition", "+", NumbersAndTime, (a, b) => a + b, (a, b) => a + b),
+        Arithmetic("ADD", "Addition", "+", [.. NumbersAndTime, MicroTypes.String], (a, b) => a + b, (a, b) => a + b),
         Arithmetic("SUB", "Subtraction", "-", NumbersAndTime, (a, b) => a - b, (a, b) => a - b),
         Arithmetic("MUL", "Multiplication", "*", Numbers, (a, b) => a * b, (a, b) => a * b),
         Arithmetic("DIV", "Division", "/", Numbers, (a, b) => -1 == b ? -a : a / b, (a, b) => a / b),
         new MicroFunction("NEG", "Negate", "Neg", ["i1", "o1"], null, Signed, (v, _) => v[0].IsReal ? Number.FromReal(-v[0].Real) : Number.FromInteger(-v[0].Integer)),
-        new MicroFunction("MOVE", "Move", "MOV", ["i1", "o1"], null, [AtomicType.Bool, .. NumbersAndTime], (v, _) => v[0]),
+        new MicroFunction("MOVE", "Move", "MOV", ["i1", "o1"], null, [AtomicType.Bool, .. NumbersAndTime, MicroTypes.String], (v, _) => v[0]),
         OfReal("ABS", "Absolute Value", Math.Abs), OfReal("SQRT", "Square Root", v => v < 0 ? 0 : Math.Sqrt(v)),
         OfIntegers("MOD", "Remainder", ["IN", "Base"], v => v[1] <= 0 ? -1 : v[0] % v[1]),
         OfIntegers("LIMIT", "Limit", ["MIN", "IN", "MAX"], v => v[1] < v[0] ? v[0] : v[1] > v[2] ? v[2] : v[1]),
@@ -829,8 +862,8 @@ public static class MicroInstructionSet
         new MicroBlock(MicroTypes.Integral, "Integral over Time", ["R1", "XIN", "X0", "CYCLE"], ["XOUT"], Integral),
         new MicroPid(), new MicroConvert(AtomicType.Bool), new MicroConvert(AtomicType.Sint), new MicroConvert(AtomicType.Usint), new MicroConvert(AtomicType.Int),
         new MicroConvert(AtomicType.Uint), new MicroConvert(AtomicType.Dint), new MicroConvert(AtomicType.Udint), new MicroConvert(AtomicType.Lint),
-        new MicroConvert(AtomicType.Real), new MicroConvert(AtomicType.Time),
-    }.ToDictionary(instruction => instruction.Mnemonic, StringComparer.OrdinalIgnoreCase);
+        new MicroConvert(AtomicType.Real), new MicroConvert(AtomicType.Time), new MicroConvert(MicroTypes.String),
+    }.Concat(MicroFunctions.All()).ToDictionary(instruction => instruction.Mnemonic, StringComparer.OrdinalIgnoreCase);
 
     public static Instruction? Find(string mnemonic) => all.GetValueOrDefault(mnemonic);
 

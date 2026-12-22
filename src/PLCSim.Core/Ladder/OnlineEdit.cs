@@ -14,7 +14,8 @@ public sealed class OnlineEdit
     public OnlineEdit(Routine routine)
     {
         Original = routine;
-        Pending = new Routine(routine.Name);
+        Pending = new Routine(routine.Name, routine.Language) { Text = routine.Text, IsPending = true };
+        Pending.Diagram.CopyFrom(Micro800.MicroDiagram.FromXml(routine.Diagram.ToXml()));
         Pending.Rungs.AddRange(routine.Rungs.Select(rung => Rung.Parse(rung.Text, rung.Comment)));
     }
 
@@ -36,8 +37,20 @@ public sealed class OnlineEdit
     /// the rung that was running, so its instructions keep their state. Returns the errors that kept the edits from
     /// being finalized (the running routine is then as it was), or an empty list.
     /// </summary>
-    public List<string> Finalize(Controller controller)
+    public List<string> Finalize(Controller controller, Program program)
     {
+        if (RoutineLanguage.Ladder != Original.Language)
+        {
+            // Text and diagrams keep nothing but what is in variables, so the new one takes the old one's place whole.
+            var wrong = controller.VerifyText(program, Pending);
+            if (0 == wrong.Count)
+            {
+                Original.Text = Pending.Text;
+                Original.Diagram.CopyFrom(Pending.Diagram);
+                Original.Compiled = Pending.Compiled;
+            }
+            return [.. wrong.Select(error => $"{(RoutineLanguage.StructuredText == Original.Language ? "Line" : "Number")} {error.Line}: {error.Message}")];
+        }
         var before = Original.Rungs.ToList();
         var match = Match();
         var after = Pending.Rungs.Select(rung =>

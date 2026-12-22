@@ -49,14 +49,14 @@ public static class MicroRungText
             }
             var instruction = (InstructionElement)element;
             words.Add(written.GetValueOrDefault(instruction.Mnemonic, instruction.Mnemonic));
-            words.AddRange(instruction.OperandTexts.Select(operand => string.IsNullOrWhiteSpace(operand) ? "?" : operand.Replace(" ", "", StringComparison.Ordinal)));
+            words.AddRange(instruction.OperandTexts.Select(operand => string.IsNullOrWhiteSpace(operand) ? "?" : operand.StartsWith('\'') ? operand : operand.Replace(" ", "", StringComparison.Ordinal)));
             int count = Find(instruction.Mnemonic, controller) is { } definition ? definition.Operands.Length + definition.ShownMembers.Length : 0;
             words.AddRange(Enumerable.Repeat("?", Math.Max(0, count - instruction.OperandTexts.Count)));
         }
     }
 
     /// <summary>True for this text, false for PLCSim's own, which has parentheses.</summary>
-    public static bool IsThis(string text) => !text.Contains('(', StringComparison.Ordinal);
+    public static bool IsThis(string text) => !System.Text.RegularExpressions.Regex.Replace(text, @"'(?:\$.|[^'$])*'", "").Contains('(', StringComparison.Ordinal);
 
     /// <summary>Reads rungs, one on each line. A FormatException says what is wrong and where.</summary>
     public static List<Rung> Parse(string text, Controller? controller = null) => [.. text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0).Select(line => new Rung(ParseRung(line, controller)))];
@@ -65,7 +65,7 @@ public static class MicroRungText
     public static List<RungElement> ParseRung(string line, Controller? controller = null)
     {
         // SOR and EOR mark a rung's start and end in text from RSLogix 500.
-        var words = line.TrimEnd(';').Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Where(word => word is not ("SOR" or "EOR")).ToList();
+        var words = System.Text.RegularExpressions.Regex.Matches(line.TrimEnd(';'), @"'(?:\$.|[^'$])*'|\S+").Select(word => word.Value).Where(word => word is not ("SOR" or "EOR")).ToList();
         int next = 0;
         var series = Series(words, ref next, inBranch: false, controller);
         return next == words.Count ? series : throw new FormatException($"{words[next]} has no BST before it.");
@@ -172,9 +172,9 @@ public static class MicroRungText
                 try
                 {
                     var operand = Operand.Parse(text);
-                    var type = operand.IsTimeConstant ? AtomicType.Time : operand.IsRealConstant ? AtomicType.Real
+                    var type = null != operand.TextConstant ? MicroTypes.String : operand.IsTimeConstant ? AtomicType.Time : operand.IsRealConstant ? AtomicType.Real
                         : operand.IsConstant ? null : operand.Resolve(program.Tags, controller.Tags) is var place && place.IsBoolean ? AtomicType.Bool : place.Type;
-                    if (type is AtomicType)
+                    if (type is AtomicType || (null != type && MicroTypes.IsText(type)))
                     {
                         return type;
                     }

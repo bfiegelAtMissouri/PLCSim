@@ -129,6 +129,9 @@ public sealed class ControllerOrganizer : UserControl
     /// <summary>Raised when a user-defined block's variables are clicked, or New (null); true for a function.</summary>
     public event Action<Core.Micro800.MicroBlockDefinition?, bool>? BlockChosen;
 
+    /// <summary>Raised to choose when a Micro820 program runs.</summary>
+    public event Action<Core.Program>? WhenChosen;
+
     /// <summary>Raised to add a Micro820 program, to delete the open one, or to move it to run earlier.</summary>
     public event Action<string, RoutineLanguage>? ProgramAdded;
 
@@ -196,7 +199,9 @@ public sealed class ControllerOrganizer : UserControl
         var programs = Node("Programs");
         foreach (var program in controller.Programs)
         {
-            var node = Node(program.Name);
+            string when = program.Name == controller.FaultHandlerName ? " (on a fault)" : Controller.InterruptOf(program) is { } interrupt ? $" ({interrupt.Name}, {interrupt.PeriodMicroseconds / 1000} ms)" : "";
+            var node = Node(program.Name + when);
+            node.Items.Add(Node("When it runs", Panel(() => WhenChosen?.Invoke(program))));
             node.Items.Add(Node("Local Variables", () => TagsChosen?.Invoke(program)));
             foreach (var routine in program.Routines)
             {

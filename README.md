@@ -95,11 +95,12 @@ is not yet simulated or not yet checked.
   program: an empty one, an example, or one from a file. Its screw terminals are wired by hand, and wrong wiring has
   its real effect: without +DC24 and -DC24 it has no power, a relay output needs its common, and inputs 0 to 3 work
   only as sinking inputs. Click a controller to open its programs in the editor; several controllers can run at once.
-- Micro820 programs: ladder, structured text, and function block diagram (which can also be shown as structured text), several to a controller, run in order each cycle; user-defined
-  functions and function blocks; and variables with initial values, some retained without power. The instructions
-  include contacts and coils with edge and reverse forms, the timers and counters, comparisons, arithmetic,
-  trigonometry, bit operations, conversions, SCALER, alarms, AVERAGE, DERIVATE, INTEGRAL, and IPIDCONTROLLER, with
-  TIME values such as T#3s.
+- Micro820 programs: ladder, structured text, and function block diagram (which can also be shown as structured text),
+  several to a controller, run in order each cycle, in a timed interrupt, or on a fault, and edited in Program mode or
+  while the controller runs; user-defined functions and function blocks; and variables with initial values, some
+  retained without power. The instructions include contacts and coils with edge and reverse forms, the timers and
+  counters, comparisons, arithmetic, trigonometry, bit operations, strings, conversions, the clock, SCALER, alarms,
+  AVERAGE, DERIVATE, INTEGRAL, and IPIDCONTROLLER, with TIME values such as T#3s.
 - Micro820 rungs are shown in the text of Connected Components Workbench's LD Text Input, so a program can be copied
   from one and pasted into the other. Variables that pasted rungs name are made with the types their use needs.
 - New starts the lab station, an empty bench, a wired start/stop example, or a conveyor that sorts metal parts from

@@ -32,9 +32,21 @@ public sealed class Micro820Io
     private readonly Tag cycleTime = new(AtomicType.Time, 0, "__SYSVA_TCYCURRENT");
     private readonly Tag longestCycle = new(AtomicType.Time, 0, "__SYSVA_TCYMAXIMUM");
 
+    /// <summary>The number of selectable timed interrupts, STI0 and STI1.</summary>
+    public const int TimedInterrupts = 2;
+
+    /// <summary>The value of IRQ_STI0 or IRQ_STI1. The numbers are PLCSim's (GAPS.md); a program uses the words.</summary>
+    public static uint InterruptWord(int index) => 1u << index;
+
+    private readonly Tag[] interruptWords = [.. Enumerable.Range(0, TimedInterrupts).Select(i => new Tag(AtomicType.Udint, 0, $"IRQ_STI{i}"))];
+
     internal Micro820Io(TagScope tags)
     {
-        foreach (var tag in new[] { inputs, analogInputs, outputs, analogOutput, [firstScan, powerUp, cycles, cycleTime, longestCycle] }.SelectMany(t => t))
+        for (int i = 0; i < TimedInterrupts; ++i)
+        {
+            interruptWords[i].Ref.SetInteger(InterruptWord(i));
+        }
+        foreach (var tag in new[] { inputs, analogInputs, outputs, analogOutput, [firstScan, powerUp, cycles, cycleTime, longestCycle], interruptWords }.SelectMany(t => t))
         {
             tags.AddModuleTag(tag);
         }
@@ -57,7 +69,7 @@ public sealed class Micro820Io
 
     /// <summary>True for a variable a program cannot write: an input or a system variable.</summary>
     internal bool IsReadOnly(byte[] data) =>
-        inputs.Concat(analogInputs).Concat([firstScan, powerUp, cycles, cycleTime, longestCycle]).Any(tag => ReferenceEquals(tag.Data, data));
+        inputs.Concat(analogInputs).Concat(interruptWords).Concat([firstScan, powerUp, cycles, cycleTime, longestCycle]).Any(tag => ReferenceEquals(tag.Data, data));
 
     internal void ReadInputs()
     {

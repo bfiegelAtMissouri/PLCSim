@@ -134,6 +134,8 @@ public sealed class MicroDiagram
                 DiagramPin Pin(int i) => new(function.OperandLabels[i], function.TakesAnyType(i) ? null : function.VariableType(i));
                 int last = function.OperandLabels.Length - 1;
                 return (TakesMore(node.Kind) ? Several(null) : [.. Enumerable.Range(0, last).Select(Pin)], [Pin(last)]);
+            case MicroNamedFunction named:
+                return ([.. named.Inputs.Select(input => new DiagramPin(input.Name, input.Type))], [new DiagramPin("", named.Result)]);
             case MicroCompare:
                 return ([new DiagramPin("i1", null), new DiagramPin("i2", null)], [new DiagramPin("o1", AtomicType.Bool)]);
             case MicroConvert convert:
@@ -274,9 +276,11 @@ public sealed class MicroDiagram
             return text;
         }
         int depth = 0;
+        bool quoted = false;
         for (int i = 0; i < text.Length; ++i)
         {
-            depth += '(' == text[i] ? 1 : ')' == text[i] ? -1 : 0;
+            quoted ^= '\'' == text[i];
+            depth += quoted ? 0 : '(' == text[i] ? 1 : ')' == text[i] ? -1 : 0;
             if (0 == depth && i < text.Length - 1)
             {
                 return text;
@@ -293,7 +297,7 @@ public sealed class MicroDiagram
         {
             return "?" == node.Text ? null : $"{node.Text}.{pin}";
         }
-        bool Repeats(DiagramNode n, HashSet<DiagramNode> path) => path.Add(n) && !"RAND".Equals(n.Kind, StringComparison.OrdinalIgnoreCase)
+        bool Repeats(DiagramNode n, HashSet<DiagramNode> path) => path.Add(n) && n.Kind.ToUpperInvariant() is not ("RAND" or "TND" or "STIS" or "UID" or "UIE")
             && null == controller.UserTypes.FindBlock(n.Kind)
             && wires.Where(wire => wire.To == n.Id).Select(wire => Find(wire.From)!).Where(source => null == InstanceType(source, controller)).All(source => Repeats(source, [.. path]));
         if (DiagramNode.Output == node.Kind || !Repeats(node, []))

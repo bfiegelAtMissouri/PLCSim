@@ -154,7 +154,7 @@ internal sealed class Parser
         return result.ToString();
     }
 
-    private static int EndOfString(string t, int start, int line)
+    internal static int EndOfString(string t, int start, int line)
     {
         for (int i = start + 1; i < t.Length && '\n' != t[i]; ++i)
         {

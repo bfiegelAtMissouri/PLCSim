@@ -47,7 +47,7 @@ public sealed class MicroBlockDefinition
         {
             throw new FormatException($"A function has one output, with the function's own name: write Output {name} : REAL, or another type.");
         }
-        if (isFunction && Members.FirstOrDefault(m => m.Type is StructType) is { } instance)
+        if (isFunction && Members.FirstOrDefault(m => MicroTypes.IsInstance(m.Type)) is { } instance)
         {
             throw new FormatException($"{instance.Name} is a function block instance, which a function cannot have. Make a function block instead.");
         }

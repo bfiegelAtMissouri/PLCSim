@@ -223,7 +223,7 @@ public sealed class TagsView : UserControl
             return;
         }
         var now = new List<TagRow>();
-        foreach (var tag in Scope.Tags.Where(tag => !Scope.IsSystem(tag) || tag.Name.StartsWith("Local:", StringComparison.Ordinal) || tag.Name.StartsWith('_')))
+        foreach (var tag in Scope.Tags.Where(tag => !Scope.IsSystem(tag) || null != controller.Micro820 || tag.Name.StartsWith("Local:", StringComparison.Ordinal) || tag.Name.StartsWith('_')))
         {
             AddRows(now, tag);
         }

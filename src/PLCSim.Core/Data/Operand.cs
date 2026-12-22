@@ -162,6 +162,9 @@ public sealed class Operand
     /// <summary>True for a TIME written as T#3s, whose value is in milliseconds (Micro800 only).</summary>
     public bool IsTimeConstant { get; private init; }
 
+    /// <summary>The characters of a STRING written as 'text' (Micro800 only), or null.</summary>
+    public string? TextConstant { get; private init; }
+
     public bool IsConstant => Constant.HasValue;
 
     /// <summary>The tag name the reference starts with, or null for an immediate value.</summary>
@@ -222,6 +225,10 @@ public sealed class Operand
         if (Micro800.TimeText.TryParse(text, out long milliseconds))
         {
             return new Operand(text, milliseconds, false, []) { IsTimeConstant = true };
+        }
+        if (text.Length >= 2 && text.StartsWith('\'') && text.EndsWith('\''))
+        {
+            return new Operand(text, 0, false, []) { TextConstant = StringText.Unquote(text) };
         }
         var segments = new List<Segment>();
         int position = 0;

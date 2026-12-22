@@ -978,7 +978,7 @@ public sealed class StationView : Control
         // The status lights: run and fault, then a number for each input and output, lit as the real one lights it.
         double left = area.X + 10;
         bool faulted = ControllerMode.Faulted == controller.Mode;
-        foreach (var (text, row, on, brush) in new[] { ("RUN", 0, ControllerMode.Run == controller.Mode, LedGreen), ("FAULT", 1, faulted, LedRed) })
+        foreach (var (text, row, on, brush) in new[] { ("RUN", 0, ControllerMode.Run == controller.Mode && null == controller.Suspension, LedGreen), ("FAULT", 1, faulted, LedRed) })
         {
             dc.FillRectangle(powered && on ? brush : LedOff, new Rect(left, area.Y + 14 + 14 * row, 14, 8));
             var label = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font, 8, Brushes.Black);
@@ -1002,7 +1002,7 @@ public sealed class StationView : Control
         Label(micro.Label, center, area.Y + 60, Brushes.Black, 20, true);
         Label("Micro820  2080-LC20-20QWB", center, area.Y + 86, Brushes.DimGray, 11);
         string state = !powered ? "No power: wire +DC24 and -DC24 to the supply"
-            : faulted ? "Faulted" : ControllerMode.Run == controller.Mode ? "Running" : "Program mode";
+            : faulted ? "Faulted" : ControllerMode.Run == controller.Mode ? null != controller.Suspension ? $"Suspended by SUS {controller.Suspension}" : "Running" : "Program mode";
         Label(state, center, area.Y + 106, powered && !faulted ? Brushes.DarkGreen : Brushes.Firebrick, 12);
         Label(active ? "Its program is open" : "Click here to open its program", center, area.Y + 124, Brushes.DimGray, 10);
     }

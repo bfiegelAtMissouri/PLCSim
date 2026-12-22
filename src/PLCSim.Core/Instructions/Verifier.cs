@@ -181,11 +181,16 @@ internal static class Verifier
     {
         if (null == device.Micro820)
         {
-            return operand.IsTimeConstant ? "is a TIME value, which a Logix controller does not have; write milliseconds" : null;
+            return operand.IsTimeConstant ? "is a TIME value, which a Logix controller does not have; write milliseconds"
+                : null != operand.TextConstant ? "must be a tag, not characters in quotes" : null;
         }
         if (true == operand.BaseName?.Contains(':', StringComparison.Ordinal))
         {
             return $"The variable {operand.BaseName} does not exist.";
+        }
+        if (OperandKind.BitSource == kind && null != operand.TextConstant)
+        {
+            return "must be a BOOL variable, TRUE, or FALSE";
         }
         bool writes = OperandKind.Destination == kind || (OperandKind.Bit == kind && (definition.IsOutput || definition is Micro800.MicroConvert));
         if (!writes || operand.IsConstant)
@@ -382,7 +387,7 @@ internal static class Verifier
                 ? null
                 : $"must be a number or a STRING, not a {place.Type}",
             OperandKind.Source or OperandKind.Destination =>
-                place.IsBoolean || place.Type is AtomicType ? null : $"must be a number, not a {place.Type}",
+                place.IsBoolean || place.Type is AtomicType || (place.IsString && definition is Micro800.MicroInstruction) ? null : $"must be a number, not a {place.Type}",
             OperandKind.Parameter or OperandKind.ParameterTag => null,
             _ => null,
         };

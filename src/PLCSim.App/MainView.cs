@@ -78,6 +78,7 @@ public sealed class MainView : UserControl
     private readonly MicroProgramPanel microPanel = new();
     private readonly QuestionPanel questionPanel = new();
     private readonly MicroBlockPanel blockPanel = new();
+    private readonly MicroRunPanel runPanel = new();
     private readonly TextBlock stationNote = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0) };
     private readonly Button saveButton = new();
     private readonly StructuredTextView textView = new();
@@ -205,6 +206,8 @@ public sealed class MainView : UserControl
         organizer.LoadWanted += () => LoadMicroProgram(controller);
         organizer.BlockChosen += (block, function) => blockPanel.Show(controller, block, function);
         blockPanel.ProjectChanged += ProjectChanged;
+        organizer.WhenChosen += program => runPanel.Show(controller, program);
+        runPanel.ProjectChanged += ProjectChanged;
         organizer.ProgramAdded += AddMicroProgram;
         organizer.ProgramDeleted += DeleteMicroProgram;
         organizer.ProgramMovedUp += MoveMicroProgram;
@@ -219,8 +222,8 @@ public sealed class MainView : UserControl
         dataTypePanel.ProjectChanged += ProjectChanged;
         addOnPanel.ProjectChanged += ProjectChanged;
         organizer.AddOnChosen += definition => addOnPanel.Show(controller, definition);
-        textView.CheckProgramMode = CheckProgramMode;
-        diagramView.CheckProgramMode = CheckProgramMode;
+        textView.CheckProgramMode = CheckMayEdit;
+        diagramView.CheckProgramMode = CheckMayEdit;
         diagramView.Message += text => Tell(text);
         textView.Accepted += () => messageText.Text = "";
 
@@ -238,7 +241,7 @@ public sealed class MainView : UserControl
         editOnline.Click += (_, _) => StartOnlineEdits();
         finalizeEdits.Click += (_, _) => FinalizeOnlineEdits();
         cancelEdits.Click += (_, _) => CancelOnlineEdits();
-        ToolTip.SetTip(editOnline, "Edit a copy of this routine while the controller runs it (Studio 5000: Start Pending Rung Edits)");
+        ToolTip.SetTip(editOnline, "Edit a copy of this program while the controller runs it (Studio 5000: Start Pending Rung Edits; Micro820: Run Mode Change)");
         ToolTip.SetTip(finalizeEdits, "Put the pending edits in the running routine (Studio 5000: Finalize All Edits)");
         ToolTip.SetTip(cancelEdits, "Discard the pending edits");
         organizer.RoutineAdded += AddRoutine;
@@ -394,7 +397,7 @@ public sealed class MainView : UserControl
                 },
             },
         };
-        Content = new Panel { Children = { root, overlay, taskPanel, dataTypePanel, addOnPanel, microPanel, questionPanel, blockPanel } };
+        Content = new Panel { Children = { root, overlay, taskPanel, dataTypePanel, addOnPanel, microPanel, questionPanel, blockPanel, runPanel } };
 
         CrashLog.ProjectL5x = () => ProjectText();
         // A crash report shows in a panel that offers to send it; a crash that ended the last run shows once the
@@ -439,48 +442,68 @@ public sealed class MainView : UserControl
 
     private readonly Dictionary<Routine, OnlineEdit> onlineEdits = [];
 
+    /// <summary>The routine of the open tab, or null when the tab is a tag list.</summary>
+    private Routine? OpenRoutine => activeDocument?.Routine;
+
+    /// <summary>Whether the open routine can be edited while the controller runs: a program's ladder, and on a Micro820 also its
+    /// text, its diagrams, and the bodies of its blocks.</summary>
+    private bool CanEditOnline => ControllerMode.Run == controller.Mode && activeDocument is { Routine: { } open, Program.AddOn: null }
+        && (RoutineLanguage.Ladder == open.Language || null != controller.Micro820) && !onlineEdits.ContainsKey(open);
+
     /// <summary>Begins online edits of the open routine: the controller goes on running it while a copy is edited.</summary>
     private void StartOnlineEdits()
     {
-        if (activeDocument?.Routine is not { Language: RoutineLanguage.Ladder } || null != currentProgram.AddOn || onlineEdits.ContainsKey(currentRoutine))
+        if (!CanEditOnline || OpenRoutine is not { } open)
         {
             return;
         }
-        CrashLog.Note($"start online edits of {currentRoutine.Name}");
-        onlineEdits[currentRoutine] = new OnlineEdit(currentRoutine);
-        ShowEditedRungs();
-        messageText.Foreground = Brushes.DimGray;
-        messageText.Text = "Edits are pending: the controller runs the routine as it was until Finalize edits.";
+        CrashLog.Note($"start online edits of {open.Name}");
+        onlineEdits[open] = new OnlineEdit(open);
+        ShowEdited(open);
+        Tell("Edits are pending: the controller runs the program as it was until Finalize edits.");
     }
 
     private void FinalizeOnlineEdits()
     {
-        if (!onlineEdits.TryGetValue(currentRoutine, out var edit))
+        if (OpenRoutine is not { } open || !onlineEdits.TryGetValue(open, out var edit))
         {
             return;
         }
-        CrashLog.Note($"finalize online edits of {currentRoutine.Name}");
-        var errors = edit.Finalize(controller);
+        CrashLog.Note($"finalize online edits of {open.Name}");
+        var errors = edit.Finalize(controller, activeDocument!.Program!);
         if (errors.Count > 0)
         {
-            messageText.Foreground = Brushes.Firebrick;
-            messageText.Text = "The edits are not in the controller, because of errors:\n" + string.Join("\n", errors.Take(8));
+            Tell("The edits are not in the controller, because of errors:\n" + string.Join("\n", errors.Take(8)), Brushes.Firebrick);
             return;
         }
-        onlineEdits.Remove(currentRoutine);
-        ShowEditedRungs();
-        messageText.Foreground = Brushes.DarkGreen;
-        messageText.Text = ControllerMode.Run == controller.Mode ? "The controller is running the edited routine." : "The edits are in the routine.";
+        onlineEdits.Remove(open);
+        ShowEdited(open);
+        Tell(ControllerMode.Run == controller.Mode ? "The controller is running the edited program." : "The edits are in the program.", Brushes.DarkGreen);
     }
 
     private void CancelOnlineEdits()
     {
-        CrashLog.Note($"cancel online edits of {currentRoutine.Name}");
-        if (onlineEdits.Remove(currentRoutine))
+        if (OpenRoutine is { } open && onlineEdits.Remove(open))
+        {
+            CrashLog.Note($"cancel online edits of {open.Name}");
+            ShowEdited(open);
+        }
+    }
+
+    /// <summary>Shows the open routine, or its pending copy, in the editor of its language.</summary>
+    private void ShowEdited(Routine open)
+    {
+        if (RoutineLanguage.Ladder == open.Language)
         {
             ShowEditedRungs();
         }
+        else
+        {
+            OpenDocument(activeDocument!);
+        }
     }
+
+    private Routine PendingOr(Routine routine) => onlineEdits.TryGetValue(routine, out var edit) ? edit.Pending : routine;
 
     /// <summary>Shows the routine, or its pending copy, after online edits begin or end.</summary>
     private void ShowEditedRungs()
@@ -711,6 +734,7 @@ public sealed class MainView : UserControl
         questionPanel.Ask($"Delete {open.Name}?", "Its rungs or text and its local variables go with it.", "Delete", () =>
         {
             CrashLog.Note($"delete Micro820 program {open.Name}");
+            controller.Assign(open, null);
             controller.Programs.Remove(open);
             documents.RemoveAll(document => ReferenceEquals(document.Program, open));
             organizer.Show(Devices);
@@ -831,12 +855,12 @@ public sealed class MainView : UserControl
         {
             if (RoutineLanguage.StructuredText == routine.Language)
             {
-                textView.Show(controller, existing.Program!, routine);
+                textView.Show(controller, existing.Program!, PendingOr(routine));
                 documentHost.Content = textView;
             }
             else if (RoutineLanguage.FunctionBlockDiagram == routine.Language)
             {
-                diagramView.Show(controller, existing.Program!, routine);
+                diagramView.Show(controller, existing.Program!, PendingOr(routine));
                 documentHost.Content = diagramView;
             }
             else
@@ -1106,6 +1130,10 @@ public sealed class MainView : UserControl
             station.Solve();
             foreach (var device in Devices)
             {
+                if (null != device.Micro820 && !device.HasClock)
+                {
+                    device.SetClock(DateTimeOffset.Now, TimeZoneInfo.Local);
+                }
                 device.Advance(Math.Min(micro, 100_000));
             }
             station.Advance(Math.Min(micro, 100_000) / 1_000_000.0);
@@ -1198,7 +1226,7 @@ public sealed class MainView : UserControl
         };
         if (null != controller.Micro820)
         {
-            modeText.Text = !HasController ? "No controller" : controller.Name + ": " + (!controller.IsPowered ? "No Power" : controller.Mode.ToString());
+            modeText.Text = !HasController ? "No controller" : controller.Name + ": " + (!controller.IsPowered ? "No Power" : ControllerMode.Run == controller.Mode && null != controller.Suspension ? $"Suspended ({controller.Suspension})" : controller.Mode.ToString());
         }
         stationNote.Text = stationView.CircuitProblem ?? stationView.Pointed ?? "Click two jacks to add a lead. Right-click a lead or an added part to remove it. Turn a knob with the scroll wheel.";
         stationNote.Foreground = null == stationView.CircuitProblem ? Brushes.DimGray : Brushes.Red;
@@ -1227,8 +1255,8 @@ public sealed class MainView : UserControl
         rungPosition.Text = activeDocument?.Routine is null ? ""
             : selected == rungs ? $"Rung (End) of {rungs}"
             : selected >= 0 ? $"Rung {selected} of {rungs}" : $"{rungs} rung{(1 == rungs ? "" : "s")}";
-        bool pending = onlineEdits.ContainsKey(currentRoutine);
-        editOnline.IsVisible = ControllerMode.Run == controller.Mode && !pending && activeDocument is { Routine.Language: RoutineLanguage.Ladder, Program.AddOn: null, Device.Micro820: null };
+        bool pending = null != OpenRoutine && onlineEdits.ContainsKey(OpenRoutine);
+        editOnline.IsVisible = CanEditOnline;
         finalizeEdits.IsVisible = pending;
         cancelEdits.IsVisible = pending;
         editsText.Text = onlineEdits.Count > 0 ? "Edits Pending" : "No Edits";
@@ -1254,11 +1282,11 @@ public sealed class MainView : UserControl
     /// <summary>Whether the ladder may be edited: in Program mode, or in Run once online edits are begun.</summary>
     private bool CheckMayEdit()
     {
-        if (ControllerMode.Run == controller.Mode && !onlineEdits.ContainsKey(currentRoutine))
+        if (ControllerMode.Run == controller.Mode && !(OpenRoutine is { } open && onlineEdits.ContainsKey(open)))
         {
             messageText.Foreground = Brushes.Firebrick;
-            messageText.Text = null != controller.Micro820 ? "The controller is running: go to Program mode to edit."
-                : "The controller is running: click Edit online to edit this routine while it runs, or go to Program mode.";
+            messageText.Text = CanEditOnline ? "The controller is running: click Edit online to edit this while it runs, or go to Program mode."
+                : "The controller is running: go to Program mode to edit this.";
             return false;
         }
         return true;

@@ -28,7 +28,11 @@ internal sealed class MicroText : ICompiledText
     private delegate Flow Step(ScanContext context);
 
     /// <summary>An expression: its type, or null for a whole number that takes the type of what it is used with.</summary>
-    private sealed record Term(int Line, DataType? Type, Func<ScanContext, Number> Value, Number? Constant = null, Operand? Place = null);
+    private sealed record Term(int Line, DataType? Type, Func<ScanContext, Number> Value, Number? Constant = null, Operand? Place = null)
+    {
+        /// <summary>The characters of a STRING expression.</summary>
+        public Func<ScanContext, string>? Text { get; init; }
+    }
 
     private readonly Step body;
 
@@ -99,7 +103,7 @@ internal sealed class MicroText : ICompiledText
                 try
                 {
                     var value = term.Value(controller.Context);
-                    return ReferenceEquals(type, AtomicType.Bool) ? (0 != value.Integer ? "TRUE" : "FALSE") : ReferenceEquals(type, AtomicType.Time) ? TimeText.Format(value.Integer)
+                    return null != term.Text ? StringText.Quote(term.Text(controller.Context)) : ReferenceEquals(type, AtomicType.Bool) ? (0 != value.Integer ? "TRUE" : "FALSE") : ReferenceEquals(type, AtomicType.Time) ? TimeText.Format(value.Integer)
                         : value.IsReal ? ((float)value.Real).ToString("G5", CultureInfo.InvariantCulture) : value.Integer.ToString(CultureInfo.InvariantCulture);
                 }
                 catch (MajorFaultException)
@@ -187,6 +191,10 @@ internal sealed class MicroText : ICompiledText
                         throw new StructuredTextException(line, "A [ has no ].");
                     }
                 }
+                else if ('\'' == c)
+                {
+                    i = Parser.EndOfString(t, i, line);
+                }
                 else if (new[] { ":=", "<>", "<=", ">=", ".." }.Any(pair => t.AsSpan(i).StartsWith(pair)))
                 {
                     i += 2;
@@ -197,7 +205,7 @@ internal sealed class MicroText : ICompiledText
                 }
                 else
                 {
-                    throw new StructuredTextException(line, '\'' == c ? "PLCSim does not have STRING values for a Micro820 yet." : $"\"{c}\" is not allowed here.");
+                    throw new StructuredTextException(line, $"\"{c}\" is not allowed here.");
                 }
                 tokens.Add(new Token(t[start..i], line));
             }
@@ -276,9 +284,9 @@ internal sealed class MicroText : ICompiledText
                 {
                     context.Where = $"{where()} line {line}";
                     var flow = run(context);
-                    if (Flow.Next != flow)
+                    if (Flow.Next != flow || context.EndingCycle)
                     {
-                        return flow;
+                        return context.EndingCycle ? Flow.Return : flow;
                     }
                 }
                 return Flow.Next;
@@ -368,7 +376,19 @@ internal sealed class MicroText : ICompiledText
             int line = Line;
             var (target, type) = Variable(forWriting: true);
             Expect(":=");
-            var value = Take(Expression(), type, target.Text);
+            var term = Expression();
+            if (MicroTypes.IsText(type))
+            {
+                var characters = TakeText(term, target.Text);
+                Expect(";");
+                return context =>
+                {
+                    string text = characters(context);
+                    context.Resolve(target).SetText(text);
+                    return Flow.Next;
+                };
+            }
+            var value = Take(term, type, target.Text);
             Expect(";");
             return context =>
             {
@@ -530,7 +550,7 @@ internal sealed class MicroText : ICompiledText
         {
             int line = Line;
             string name = tokens[next].Text;
-            if (controller.FindInstruction(name) is MicroFunction { HasName: true } or MicroConvert or UserBlockInstruction { Definition.IsFunction: true })
+            if (controller.FindInstruction(name) is MicroFunction { HasName: true } or MicroNamedFunction or MicroConvert or UserBlockInstruction { Definition.IsFunction: true })
             {
                 throw Error($"{name} is a function: use its result, as in X := {name}(...);");
             }
@@ -591,7 +611,7 @@ internal sealed class MicroText : ICompiledText
         {
             ++next;
             var definition = controller.FindInstruction(name);
-            if (definition is not (MicroFunction { HasName: true } or MicroConvert or UserBlockInstruction))
+            if (definition is not (MicroFunction { HasName: true } or MicroNamedFunction or MicroConvert or UserBlockInstruction))
             {
                 throw new StructuredTextException(line, $"{name} is not a function{(null != Place(name) ? "; call a block on a line of its own, and then use its outputs, as in Wait.Q" : " PLCSim has for a Micro820")}.");
             }
@@ -604,9 +624,26 @@ internal sealed class MicroText : ICompiledText
                         throw new StructuredTextException(line, $"{name} takes 1 input.");
                     }
                     var from = arguments[0];
-                    return ReferenceEquals(from.Type, convert.To) ? throw new StructuredTextException(line, $"{name} is given a {convert.To.Name} already.")
-                        : from.Type is StructType ? throw new StructuredTextException(line, $"{name} needs a single value.")
-                        : new Term(line, convert.To, context => Fit(from.Value(context), convert.To));
+                    if (ReferenceEquals(from.Type, convert.To))
+                    {
+                        throw new StructuredTextException(line, $"{name} is given a {convert.To.Name} already.");
+                    }
+                    if (null == from.Text && from.Type is StructType)
+                    {
+                        throw new StructuredTextException(line, $"{name} needs a single value.");
+                    }
+                    MicroValue Converted(ScanContext context) => convert.Convert(null != from.Text ? from.Text(context) : new MicroValue(from.Value(context)), from.Type ?? AtomicType.Dint);
+                    return MicroTypes.IsText(convert.To) ? new Term(line, convert.To, _ => default) { Text = context => Converted(context).Text! }
+                        : new Term(line, convert.To, context => Fit(Converted(context).Number, convert.To));
+                case MicroNamedFunction named:
+                    if (arguments.Count != named.Inputs.Count)
+                    {
+                        Match(line, name, arguments, [.. named.Inputs]); // says what is wrong
+                    }
+                    var readers = arguments.Select((argument, i) => AnyValue(argument, named.Inputs[i].Type, $"{name}'s {named.Inputs[i].Name}")).ToArray();
+                    MicroValue Result(ScanContext context) => named.Compute([.. readers.Select(read => read(context))], context);
+                    return MicroTypes.IsText(named.Result) ? new Term(line, named.Result, _ => default) { Text = context => Result(context).Text! }
+                        : new Term(line, named.Result, context => Result(context).Number);
                 case UserBlockInstruction { Definition.IsFunction: true } user:
                     var given = Match(line, name, arguments, [.. user.Inputs.Select(m => (m.Name, m.Type))]);
                     return new Term(line, user.Definition.Members.First(m => MicroUsage.Output == m.Usage).Type, context =>
@@ -673,10 +710,21 @@ internal sealed class MicroText : ICompiledText
             {
                 int line = Line;
                 ++next;
-                var (type, a, b) = Same(line, op, left, inner());
-                if (type is StructType)
+                var other = inner();
+                var (type, a, b) = Same(line, op, left, other);
+                if (type is StructType && !MicroTypes.IsText(type))
                 {
                     throw new StructuredTextException(line, $"{op} does not compare function block instances.");
+                }
+                if (null != type && MicroTypes.IsText(type))
+                {
+                    var (p, q) = (left.Text!, other.Text!);
+                    left = new Term(line, AtomicType.Bool, context =>
+                    {
+                        int order = string.CompareOrdinal(p(context), q(context));
+                        return Number.FromInteger(op switch { "=" => 0 == order, "<>" => 0 != order, "<" => order < 0, "<=" => order <= 0, ">" => order > 0, _ => order >= 0 } ? 1 : 0);
+                    });
+                    continue;
                 }
                 left = new Term(line, AtomicType.Bool, context =>
                 {
@@ -698,7 +746,14 @@ internal sealed class MicroText : ICompiledText
             {
                 int line = Line;
                 ++next;
-                var (type, a, b) = Same(line, op, left, inner());
+                var other = inner();
+                var (type, a, b) = Same(line, op, left, other);
+                if ("+" == op && null != type && MicroTypes.IsText(type))
+                {
+                    var (p, q) = (left.Text!, other.Text!);
+                    left = new Term(line, type, _ => default) { Text = context => p(context) + q(context) };
+                    continue;
+                }
                 bool time = ReferenceEquals(type, AtomicType.Time);
                 if (ReferenceEquals(type, AtomicType.Bool) || type is StructType || (time && op is not ("+" or "-")) || ("MOD" == op && ReferenceEquals(type, AtomicType.Real)))
                 {
@@ -770,6 +825,12 @@ internal sealed class MicroText : ICompiledText
                 throw Error("The text ends where a value is expected.");
             }
             string text = tokens[next].Text;
+            if (text.StartsWith('\''))
+            {
+                ++next;
+                string characters = StringText.Unquote(text);
+                return new Term(line, MicroTypes.String, _ => default) { Text = _ => characters };
+            }
             if (Peek is "TRUE" or "FALSE")
             {
                 var flag = Number.FromInteger("TRUE" == Peek ? 1 : 0);
@@ -797,7 +858,10 @@ internal sealed class MicroText : ICompiledText
             {
                 var place = context.Resolve(operand);
                 return place.Type is StructType ? default : place.IsReal ? Number.FromReal(place.GetReal()) : Number.FromInteger(place.GetInteger());
-            }, Place: operand);
+            }, Place: operand)
+            {
+                Text = MicroTypes.IsText(type) ? context => context.Resolve(operand).GetText() ?? "" : null,
+            };
         }
 
         /// <summary>Both sides of an operator, which must have one type.</summary>
@@ -809,6 +873,22 @@ internal sealed class MicroText : ICompiledText
             }
             var type = a.Type ?? b.Type;
             return null == type ? (null, a.Value, b.Value) : (type, Take(a, type, op), Take(b, type, op));
+        }
+
+        /// <summary>An expression where a STRING is needed.</summary>
+        private static Func<ScanContext, string> TakeText(Term term, string what) =>
+            term.Text ?? throw new StructuredTextException(term.Line, $"{what} needs a STRING: write characters in single quotes, or use ANY_TO_STRING.");
+
+        /// <summary>An expression where a type of any sort is needed: a number, a STRING, or a structure.</summary>
+        private static Func<ScanContext, MicroValue> AnyValue(Term term, DataType type, string what)
+        {
+            if (MicroTypes.IsText(type))
+            {
+                var text = TakeText(term, what);
+                return context => text(context);
+            }
+            var number = Take(term, type, what);
+            return type is StructType && term.Place is { } place ? context => new MicroValue(default, null, context.Resolve(place)) : context => new MicroValue(number(context));
         }
 
         /// <summary>An expression where a type is needed.</summary>
@@ -884,7 +964,7 @@ internal sealed class MicroText : ICompiledText
             {
                 throw new StructuredTextException(line, $"{operand.Text} is an input or a system variable, which a program cannot write.");
             }
-            if (forWriting && place.Type is StructType && !place.IsBoolean)
+            if (forWriting && place.Type is StructType && !place.IsString && !place.IsBoolean)
             {
                 throw new StructuredTextException(line, $"{operand.Text} is a function block instance; call it, or set one of its members.");
             }

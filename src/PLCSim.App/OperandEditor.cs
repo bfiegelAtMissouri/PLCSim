@@ -218,6 +218,8 @@ public sealed class OperandEditor
             OperandKind.BitSource => "a BOOL variable, TRUE, or FALSE",
             _ when "TIME" == type => "a time such as T#3s or T#500ms, or a TIME variable",
             OperandKind.Destination => $"a variable for the result (a {type}, or the type of the inputs)",
+            _ when "STRING" == type => "characters in single quotes, such as 'Ready', or a STRING variable",
+            OperandKind.AnyTag => $"a {type} variable",
             _ when "REAL" == type => "a number such as 2.5, or a REAL variable",
             _ => "a number or a variable",
         });
@@ -447,7 +449,7 @@ public sealed class OperandEditor
                     }
                     break;
                 default:
-                    if (tag.Type is AtomicType && !place.IsBoolean)
+                    if ((tag.Type is AtomicType && !place.IsBoolean) || (place.IsString && definition is Core.Micro800.MicroInstruction))
                     {
                         yield return tag.Name;
                     }

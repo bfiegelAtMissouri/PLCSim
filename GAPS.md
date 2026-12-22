@@ -281,13 +281,25 @@ Workbench (CCW) and a controller.
 - User-defined blocks: whether a body can use global variables is not stated; PLCSim lets it. Their parameters are single
   values.
 - Arrays start at element 0; in CCW they start where the project says.
-- Function block diagrams: the order in which CCW runs blocks that do not wait for each other is not in the manual; PLCSim takes
-  the upper one first, then the one to the left. A diagram is copied to CCW as structured text, since CCW's diagrams have no text
-  form that Rockwell describes. Jumps, returns, and labels in a diagram are not simulated.
-- Not simulated: forces, changes while running, interrupts, the STRING, DATE, LREAL, BYTE,
-  WORD, DWORD, ULINT, and LWORD types, the remaining instructions of 2080-RM001 (COP, STACKINT, MUX, the string,
-  serial port, communication, high-speed counter, recipe, and data log ones), plug-in modules, the microSD card, and
-  communication. Names follow Logix's limit of 40 characters, not CCW's 128.
+- Function block diagrams: the order in which CCW runs blocks that do not wait for each other is not in the manual;
+  PLCSim takes the upper one first, then the one to the left. A diagram is copied to CCW as structured text, since
+  CCW's diagrams have no text form that Rockwell describes. Jumps, returns, and labels in a diagram are not simulated.
+- STRING variables hold 80 characters, and more are left out; in CCW a project chooses the size of each. The manual
+  shows ANY_TO_STRING of a short time only (0s13 for 13 ms); PLCSim writes longer ones the same way, as 1m2s3, and a
+  REAL with at least one decimal place. A string that is not a number converts to 0. Whether CCW's rung text takes
+  characters in quotes is not known.
+- The clock starts at the computer's time. DOY includes its Off day, TOW ends at its Off time, and Sunday is day 0;
+  the manual gives only the ranges. TDF of times in the wrong order wraps around. TND lets its rung or statement
+  finish, and SUS lets the cycle write its outputs before the controller stops.
+- Timed interrupts: PLCSim runs them between cycles, not in the middle of one, and does not count lost ones, so UIC
+  and UIF are left out. The numbers behind IRQ_STI0 and IRQ_STI1 are PLCSim's; the manual says to use the words. The
+  user fault routine runs once, and cannot clear the fault.
+- Edits while running (CCW's Run Mode Change): PLCSim goes from pending to running in one step, without Test Logic and
+  Accept, and has no limit on their size.
+- Not simulated: forces, input and high-speed counter interrupts, the DATE, LREAL, BYTE, WORD, DWORD, ULINT, and LWORD
+  types, the remaining instructions of 2080-RM001 (COP, SYS_INFO, and the serial port, communication, high-speed
+  counter, recipe, and data log ones), plug-in modules, the microSD card, and communication. Names follow Logix's
+  limit of 40 characters, not CCW's 128.
 - The other Micro820 models (with transistor outputs or AC inputs) and the 2080-L20E that replaces this one are not
   offered.
 - Voltages are ideal: a potentiometer's middle keeps its voltage whatever is connected to it, and a second supply

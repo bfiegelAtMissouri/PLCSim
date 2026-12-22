@@ -81,6 +81,26 @@ public sealed class ControllerTask(string name, TaskKind kind)
     /// <summary>When a periodic task runs next.</summary>
     internal long NextRun { get; set; }
 
+    /// <summary>For a Micro800 timed interrupt, true after UID until UIE.</summary>
+    internal bool IsMasked { get; set; }
+
+    /// <summary>For a Micro800 timed interrupt, the period STIS gave it, 0 when STIS stopped it, or null.</summary>
+    private long? setPoint;
+
+    internal bool IsStopped => 0 == setPoint;
+
+    /// <summary>The time from one run to the next.</summary>
+    internal long Interval => Math.Max(1, setPoint ?? PeriodMicroseconds);
+
+    internal void StartEvery(long microseconds, long now)
+    {
+        setPoint = microseconds;
+        NextRun = now + Interval;
+    }
+
+    /// <summary>Puts a timed interrupt back to how the project sets it.</summary>
+    internal void Restart() => (IsMasked, setPoint) = (false, null);
+
     /// <summary>Clears the maximum scan time, as the Reset button in Studio 5000's task properties does.</summary>
     public void ResetMaxScanTime() => MaxScanMicroseconds = 0;
 }

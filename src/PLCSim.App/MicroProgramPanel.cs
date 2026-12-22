@@ -199,3 +199,61 @@ public sealed class MicroBlockPanel : ProjectPanel
         Changed();
     }
 }
+
+/// <summary>Chooses when a Micro820 program runs: each cycle, in one of the two timed interrupts, or on a fault.</summary>
+public sealed class MicroRunPanel : ProjectPanel
+{
+    private readonly ComboBox when;
+    private readonly TextBox period;
+    private Core.Program? program;
+
+    public MicroRunPanel()
+        : this(new ComboBox { ItemsSource = new[] { "Each cycle", "Timed interrupt STI0", "Timed interrupt STI1", "On a fault (user fault routine)" }, Width = 260 },
+            new TextBox { PlaceholderText = "1 to 65535", Width = 110 }, new Button { Content = "Cancel" }, new Button { Content = "OK" })
+    {
+    }
+
+    private MicroRunPanel(ComboBox when, TextBox period, Button cancel, Button ok)
+        : base(Line(when, new TextBlock { Text = "every" }, period, new TextBlock { Text = "ms" }), new TextBlock
+        {
+            Text = "Programs that run each cycle run in the order of the list. A timed interrupt runs its program at its own interval, which suits a PID loop. "
+                + "The user fault routine runs once, just before a fault stops the controller.",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Brushes.DimGray,
+        }, Line(cancel, ok))
+    {
+        (this.when, this.period) = (when, period);
+        when.SelectionChanged += (_, _) => period.IsEnabled = when.SelectedIndex is 1 or 2;
+        cancel.Click += (_, _) => IsVisible = false;
+        ok.Click += (_, _) => Accept();
+    }
+
+    public void Show(Controller controller, Core.Program shown)
+    {
+        program = shown;
+        Open(controller, $"When {shown.Name} runs");
+        var interrupt = Core.Controller.InterruptOf(shown);
+        when.SelectedIndex = shown.Name == controller.FaultHandlerName ? 3 : null == interrupt ? 0 : interrupt == controller.TimedInterrupt(0) ? 1 : 2;
+        period.Text = ((interrupt?.PeriodMicroseconds ?? 100_000) / 1000).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private void Accept()
+    {
+        if (null == program || !MayChange())
+        {
+            return;
+        }
+        int? interrupt = when.SelectedIndex is 1 or 2 ? when.SelectedIndex - 1 : null;
+        try
+        {
+            Controller.Assign(program, interrupt, int.TryParse(period.Text, out int milliseconds) ? milliseconds : 0, onFault: 3 == when.SelectedIndex);
+            CrashLog.Note($"run {program.Name}: {when.SelectedItem} {period.Text}");
+            IsVisible = false;
+            Changed();
+        }
+        catch (ArgumentException exception)
+        {
+            Problem.Text = exception.Message;
+        }
+    }
+}

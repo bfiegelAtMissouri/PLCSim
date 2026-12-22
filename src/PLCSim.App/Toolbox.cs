@@ -106,9 +106,11 @@ public sealed class Toolbox : UserControl
             ("OTE", "Direct Coil"), ("REV_COIL", "Reverse Coil"), ("OTL", "Set Coil"), ("OTU", "Reset Coil"),
             ("P_COIL", "Pulse Rising Edge Coil"), ("N_COIL", "Pulse Falling Edge Coil"),
         ]),
-        ("Timers", [("TON", "On-Delay Timer"), ("TOF", "Off-Delay Timer"), ("TP", "Pulse Timer"), ("TONOFF", "On-Delay and Off-Delay")]),
+        ("Timers", [("TON", "On-Delay Timer"), ("TOF", "Off-Delay Timer"), ("TP", "Pulse Timer"), ("TONOFF", "On-Delay and Off-Delay"), ("TDF", "Time Difference"),
+            ("DOY", "Days of the Year"), ("TOW", "Times of the Week")]),
         ("Counters", [("CTU", "Count Up"), ("CTD", "Count Down"), ("CTUD", "Count Up and Down")]),
-        ("Boolean", [("R_TRIG", "Rising Edge"), ("F_TRIG", "Falling Edge"), ("SR", "Set Dominant"), ("RS", "Reset Dominant")]),
+        ("Boolean", [("R_TRIG", "Rising Edge"), ("F_TRIG", "Falling Edge"), ("SR", "Set Dominant"), ("RS", "Reset Dominant"), ("MUX4B", "One of 4 BOOLs"),
+            ("MUX8B", "One of 8 BOOLs"), ("TTABLE", "Truth Table")]),
         ("Compare",
         [
             ("EQ", "Equal"), ("NE", "Not Equal"), ("LT", "Less Than"), ("LE", "Less or Equal"), ("GT", "Greater Than"), ("GE", "Greater or Equal"),
@@ -129,12 +131,20 @@ public sealed class Toolbox : UserControl
         ("Process Control",
         [
             ("DERIVATE", "Rate of Change"), ("HYSTER", "Hysteresis"), ("INTEGRAL", "Integral over Time"), ("IPIDCONTROLLER", "PID Controller"), ("LIMIT", "Limit"), ("SCALER", "Scale a Value"),
+            ("STACKINT", "Stack of Integers"), ("TND", "End This Cycle"), ("SUS", "Suspend"),
         ]),
         ("Alarm", [("LIM_ALRM", "Limit Alarm")]),
+        ("String",
+        [
+            ("ASCII", "Code of a Character"), ("CHAR", "Character of a Code"), ("DELETE", "Delete Characters"), ("FIND", "Find Characters"), ("INSERT", "Insert Characters"),
+            ("LEFT", "Left Part"), ("MID", "Middle Part"), ("MLEN", "Length"), ("REPLACE", "Replace Characters"), ("RIGHT", "Right Part"),
+        ]),
+        ("Input/Output", [("IIM", "Read Inputs Now"), ("IOM", "Write Outputs Now"), ("RTC_READ", "Read the Clock"), ("RTC_SET", "Set the Clock")]),
+        ("Interrupt", [("STIS", "Start a Timed Interrupt"), ("UID", "Disable an Interrupt"), ("UIE", "Enable an Interrupt")]),
         ("Data Conversion",
         [
             ("ANY_TO_BOOL", "To BOOL"), ("ANY_TO_DINT", "To DINT"), ("ANY_TO_INT", "To INT"), ("ANY_TO_LINT", "To LINT"), ("ANY_TO_REAL", "To REAL"),
-            ("ANY_TO_SINT", "To SINT"), ("ANY_TO_TIME", "To TIME"), ("ANY_TO_UDINT", "To UDINT"), ("ANY_TO_UINT", "To UINT"), ("ANY_TO_USINT", "To USINT"),
+            ("ANY_TO_SINT", "To SINT"), ("ANY_TO_STRING", "To STRING"), ("ANY_TO_TIME", "To TIME"), ("ANY_TO_UDINT", "To UDINT"), ("ANY_TO_UINT", "To UINT"), ("ANY_TO_USINT", "To USINT"),
         ]),
         ("Program Control", [("JMP", "Jump"), ("LBL", "Label")]),
     ];
@@ -296,7 +306,7 @@ public sealed class Toolbox : UserControl
         "P_COIL" => "(P)",
         "N_COIL" => "(N)",
         "IPIDCONTROLLER" => "PID",
-        "DERIVATE" or "INTEGRAL" or "LIM_ALRM" or "AVERAGE" => key[..5],
+        "DERIVATE" or "INTEGRAL" or "LIM_ALRM" or "AVERAGE" or "STACKINT" or "REPLACE" or "RTC_READ" or "RTC_SET" => key.Length > 7 && key.StartsWith("RTC_", StringComparison.Ordinal) ? "RTC_R" : key[..5],
         _ when key.StartsWith("ANY_TO_", StringComparison.Ordinal) => "ANY_TO",
         _ => Core.Micro800.MicroInstructionSet.Find(key)?.BoxTitle ?? "[ ]", // one of the project's own
     };

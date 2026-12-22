@@ -20,6 +20,7 @@ GRT Level 100 OTE High
 XIC A ADD Level 1 Level
 XIC A MOV Level Copy
 XIC A R_TRIG Edge_1 OTE B
+XIC A MOV 'Motor on' Message
 ```
 
 6. Put a **pulse rising edge contact** and a **reverse coil** on a rung with the Toolbox. Photograph the text CCW shows for it:
@@ -50,3 +51,7 @@ Safety: nothing here needs an output wired. Leave the output terminals empty.
 | M8 | Turn the power off and on in Run: does it run again? Which variables kept their values? | It runs; only retained ones |
 | M9 | A knob on input 0 and +DC10, turned slowly up: the voltage where `_IO_EM_DI_00` turns on | Only at 24 V |
 | M10 | A TONOFF whose rung goes off halfway through PT: its ET | T#0s |
+| M11 | `S := ANY_TO_STRING(T#1h2m3s4ms);` and `ANY_TO_STRING(2.5)` | `1h2m3s4` and `2.5` |
+| M12 | `N := ANY_TO_DINT('abc');` | 0 |
+| M13 | A program in STI0 every 20 ms that counts: after 10 s, its count | 500 |
+| M14 | TND with an OTE after it on the rung: does the coil turn on? | Yes |

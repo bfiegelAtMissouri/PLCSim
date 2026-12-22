@@ -220,6 +220,207 @@ public sealed class MicroTextTests
         Assert.Contains(c.Verify(), error => error.Contains("400", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("S := DELETE(INSERT('ABCD', 'EFGH', 5), 4, 3);", "ABGH")]
+    [InlineData("S := 'ABCD' + 'EFGH'; X := FIND(S, 'CDEF');", "ABCDEFGH", 3)]
+    [InlineData("S := INSERT('Mr JONES', 'Frank ', 4);", "Mr Frank JONES")]
+    [InlineData("S := RIGHT('12345678', 4) + LEFT('12345678', 4);", "56781234")]
+    [InlineData("S := MID('abcdefgh', 2, 4); X := MLEN(S);", "de", 2)]
+    [InlineData("S := REPLACE('Mr X JONES', 'Frank', 1, 4);", "Mr Frank JONES")]
+    [InlineData("S := CHAR(3 + 48); X := ASCII('A', 1);", "3", 65)]
+    [InlineData("S := INSERT('AB', 'C', 0); X := ASCII('A', 2);", "", 0)]
+    [InlineData("S := ANY_TO_STRING(T#13ms) + ANY_TO_STRING(TRUE) + ANY_TO_STRING(125); X := ANY_TO_DINT('0198');", "0s13TRUE125", 198)]
+    [InlineData("S := 'It$'s (a) test'; IF S = 'It$'s (a) test' AND S <> 'B' AND 'A' < 'B' THEN X := 1; END_IF; // 'x", "It's (a) test", 1)]
+    [InlineData("IF ANY_TO_BOOL('FALSE') THEN X := 1; ELSE X := 2; END_IF;", "", 2)]
+    public void StringsAreWorkedOn(string text, string expected, long number = 0)
+    {
+        var c = Run("S STRING, X DINT", text);
+        Assert.Equal((expected, number), (At(c, "S").GetText(), Value(c, "X")));
+    }
+
+    [Fact]
+    public void StringsWorkOnRungsAndInRungText()
+    {
+        var c = MicroProjects.Create("X");
+        var rungs = MicroRungText.Parse("MOV 'On (1, 2)' State\nEQU State 'On (1, 2)' OTE Same\nADD State '!' Longer\nLEFT Longer 2 Short\nMLEN Longer Size\nANY_TO_STRING Size Digits");
+        MicroRungText.AddMissing(c, c.Programs[0], rungs);
+        c.Programs[0].Routines[0].Rungs.Clear();
+        c.Programs[0].Routines[0].Rungs.AddRange(rungs.Select(rung => Rung.Parse(rung.Text)));
+        Assert.Equal("MOV 'On (1, 2)' State", MicroRungText.Format([rungs[0]]));
+        Assert.Empty(c.GoToRun());
+        c.Scan();
+        Assert.Equal(("On (1, 2)!", "On", "10"), (At(c, "Longer").GetText(), At(c, "Short").GetText(), At(c, "Digits").GetText()));
+        Assert.True(At(c, "Same").GetBool());
+        Assert.Null(c.Tags.Find("Short")!.SetInitial("'Hello'"));
+        Assert.Equal("'Hello'", L5xFile.Load(L5xFile.Save(c)).Tags.Find("Short")!.Initial);
+        TagEdit.Rename(c, null, "State", "On");
+        Assert.Equal("MOVE('On (1, 2)',On);", c.Programs[0].Routines[0].Rungs[0].Text);
+    }
+
+    [Theory]
+    [InlineData("X := 'A';", "STRING")]
+    [InlineData("S := 5;", "single quotes")]
+    [InlineData("S := 'A' - 'B';", "does not work")]
+    [InlineData("S := LEFT(5, 2);", "single quotes")]
+    [InlineData("S := 'A;", "closing quote")]
+    [InlineData("X := MLEN('A', 2);", "takes 1 input")]
+    public void StringMistakesAreExplained(string text, string expected) => Assert.Contains(expected, string.Join("|", Make("S STRING, X DINT", text).Verify()), StringComparison.Ordinal);
+
+    [Fact]
+    public void ChoicesAndTablesGiveTheirBit()
+    {
+        var c = Run("A BOOL, B BOOL, C BOOL, N USINT", "N := 2; A := MUX4B(N, FALSE, FALSE, TRUE, FALSE); B := MUX8B(9, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE); C := TTABLE(16#0080, TRUE, TRUE, TRUE, FALSE);");
+        Assert.Equal((true, false, true), (At(c, "A").GetBool(), At(c, "B").GetBool(), At(c, "C").GetBool()));
+    }
+
+    [Fact]
+    public void TndEndsTheCycleAndSusStopsTheController()
+    {
+        var c = Make("X DINT, Y DINT, Stop BOOL, Halt BOOL, S SUS, Ok BOOL", "S(Halt, 7); X := X + 1; Ok := TND(Stop); Y := Y + 1;");
+        Add(c, "Second", "Y := Y + 100;");
+        Assert.Empty(c.GoToRun());
+        c.Scan();
+        At(c, "Stop").SetBool(true);
+        c.Scan();
+        Assert.Equal((2, 101), (Value(c, "X"), Value(c, "Y")));
+        At(c, "Halt").SetBool(true);
+        c.Advance(5000);
+        Assert.Equal((7, 2, ControllerMode.Run), (c.Suspension, Value(c, "X"), c.Mode));
+        c.GoToProgram();
+        At(c, "Halt").SetBool(false);
+        Assert.Empty(c.GoToRun());
+        Assert.Null(c.Suspension);
+    }
+
+    [Fact]
+    public void AStackKeepsWhatIsPushed()
+    {
+        var c = Run("Push BOOL, Pop BOOL, V DINT, S STACKINT", "S(Push, Pop, FALSE, V, 3);");
+        foreach (int value in new[] { 10, 20 })
+        {
+            At(c, "V").SetInteger(value);
+            At(c, "Push").SetBool(true);
+            c.Scan();
+            At(c, "Push").SetBool(false);
+            c.Scan();
+        }
+        Assert.Equal(20, Value(c, "S.OUT"));
+        At(c, "Pop").SetBool(true);
+        c.Scan();
+        c.Scan();
+        Assert.Equal((10, false), (Value(c, "S.OUT"), At(c, "S.EMPTY").GetBool()));
+    }
+
+    [Fact]
+    public void TheClockIsReadSetAndCompared()
+    {
+        var c = Run("Read RTC_READ, Set RTC_SET, Data RTC, D DOYDATA, NoDay DOYDATA, W TOWDATA, NoTime TOWDATA, Summer BOOL, Work BOOL, Go BOOL",
+            "Set(Go, TRUE, Data); Read(TRUE); Summer := DOY(D, NoDay, NoDay, NoDay); Work := TOW(W, NoTime, NoTime, NoTime);");
+        foreach (var (name, value) in new[] { ("Data.Year", 2027), ("Data.Month", 7), ("Data.Day", 4), ("Data.Hour", 22), ("Data.Minute", 30), ("D.Enable", 1), ("D.MonthOn", 6),
+            ("D.DayOn", 21), ("D.MonthOff", 9), ("D.DayOff", 21), ("W.Enable", 1), ("W.HourOn", 22), ("W.HourOff", 6), ("Go", 1) })
+        {
+            At(c, name).SetInteger(value);
+        }
+        c.Scan();
+        Assert.Equal((2027, 22, 0, 1), (Value(c, "Read.RTCData.Year"), Value(c, "Read.RTCData.Hour"), Value(c, "Read.RTCData.DayOfWeek"), Value(c, "Set.Sts"))); // a Sunday
+        Assert.True(At(c, "Summer").GetBool() && At(c, "Work").GetBool());
+        At(c, "Data.Hour").SetInteger(6);
+        At(c, "Data.Month").SetInteger(12);
+        c.Scan();
+        Assert.False(At(c, "Summer").GetBool() || At(c, "Work").GetBool());
+        At(c, "Data.Day").SetInteger(32);
+        c.Scan();
+        Assert.Equal(2, Value(c, "Set.Sts"));
+        At(c, "D.MonthOn").SetInteger(13);
+        c.Scan();
+        Assert.Equal(ControllerMode.Faulted, c.Mode);
+    }
+
+    [Fact]
+    public void ATimedInterruptRunsAtItsIntervalApartFromTheCycle()
+    {
+        var c = Make("N DINT, Cycles DINT, Off BOOL, On BOOL, Fast BOOL, Ok BOOL", "Cycles := Cycles + 1; Ok := UID(Off, IRQ_STI0); Ok := UIE(On, IRQ_STI0); Ok := STIS(Fast, IRQ_STI0, 5);");
+        Add(c, "Timed", "N := N + 1; _IO_EM_DO_00 := TRUE;");
+        c.Assign(c.Programs[1], 0, 20);
+        Assert.Throws<ArgumentException>(() => c.Assign(c.Programs[0], 0, 20));
+        c = L5xFile.Load(L5xFile.Save(c), out var notes);
+        Assert.Empty(notes);
+        Assert.Null(Controller.InterruptOf(c.Programs[0])); // also after a project is opened
+        Assert.Equal(20_000, Controller.InterruptOf(c.Programs[1])!.PeriodMicroseconds);
+        Assert.Empty(c.GoToRun());
+        c.Advance(99_500);
+        Assert.Equal(4, Value(c, "N"));
+        Assert.InRange(Value(c, "Cycles"), 99, 101);
+        At(c, "Off").SetBool(true);
+        c.Advance(100_000);
+        Assert.InRange(Value(c, "N"), 4, 5);
+        long before = Value(c, "N");
+        At(c, "Off").SetBool(false);
+        At(c, "On").SetBool(true);
+        At(c, "Fast").SetBool(true);
+        c.Advance(1000);
+        At(c, "Fast").SetBool(false);
+        c.Advance(50_000);
+        Assert.InRange(Value(c, "N") - before, 9, 11);
+        c.GoToProgram();
+        c.Assign(c.Programs[1], null);
+        Assert.Null(c.TimedInterrupt(0));
+    }
+
+    [Fact]
+    public void TheUserFaultRoutineRunsOnceAndTheFaultStands()
+    {
+        var c = Make("X DINT, Zero DINT, Seen DINT", "X := 5 / Zero;");
+        Add(c, "OnFault", "Seen := Seen + 1;");
+        c.Assign(c.Programs[1], null, onFault: true);
+        c = L5xFile.Load(L5xFile.Save(c));
+        Assert.Empty(c.GoToRun());
+        c.Advance(5000);
+        Assert.Equal((ControllerMode.Faulted, 1), (c.Mode, Value(c, "Seen")));
+    }
+
+    [Fact]
+    public void ImmediateIoWorksInTheMiddleOfACycle()
+    {
+        var c = Make("I IIM, O IOM, Before BOOL, After BOOL", "Before := _IO_EM_DI_04; _IO_EM_DO_01 := TRUE; O(TRUE, 0, 0); I(TRUE, 1, 0);");
+        Assert.Empty(c.GoToRun());
+        c.Scan();
+        Assert.Equal((1, 2), (Value(c, "O.Sts"), Value(c, "I.Sts")));
+        Assert.True(c.Micro820!.FieldOutputs[1]);
+    }
+
+    [Fact]
+    public void TextAndDiagramsAreEditedWhileTheControllerRuns()
+    {
+        var c = Run("X DINT, B BOOL", "X := X + 1;");
+        var program = c.Programs[0];
+        var edit = new OnlineEdit(program.Routines[0]);
+        edit.Pending.Text = "X := X + 'a';";
+        c.Scan();
+        Assert.NotEmpty(edit.Finalize(c, program));
+        c.Scan();
+        Assert.Equal(3, Value(c, "X"));
+        edit.Pending.Text = "X := X + 100;";
+        Assert.Empty(edit.Finalize(c, program));
+        c.Scan();
+        Assert.Equal((103, ControllerMode.Run), (Value(c, "X"), c.Mode));
+
+        c.GoToProgram();
+        var drawn = MicroProjects.AddProgram(c, "Drawn", RoutineLanguage.FunctionBlockDiagram);
+        Assert.Empty(c.GoToRun());
+        edit = new OnlineEdit(drawn.Routines[0]);
+        var from = edit.Pending.Diagram.Add(DiagramNode.Input, 0, 0);
+        var to = edit.Pending.Diagram.Add(DiagramNode.Output, 0, 0);
+        (from.Text, to.Text) = ("TRUE", "B");
+        Assert.NotEmpty(c.VerifyText(drawn, edit.Pending));
+        edit.Pending.Diagram.Connect(from.Id, "", to.Id, "");
+        c.Scan();
+        Assert.False(At(c, "B").GetBool());
+        Assert.Empty(edit.Finalize(c, drawn));
+        c.Scan();
+        Assert.True(At(c, "B").GetBool());
+    }
+
     [Fact]
     public void ThePidBringsATankToItsSetPoint()
     {

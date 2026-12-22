@@ -179,6 +179,12 @@ public static class RungText
                 throw new FormatException($"{mnemonic}( has no closing parenthesis.");
             }
             char c = t[position++];
+            if ('\'' == c && EndOfQuote(t, position) is var end and > 0)
+            {
+                current.Append(t, position - 1, end - position + 1);
+                position = end;
+                continue;
+            }
             if (0 == depth && ')' == c)
             {
                 break;
@@ -204,6 +210,24 @@ public static class RungText
             operands.Add(current.ToString().Trim());
         }
         return new InstructionElement(mnemonic, operands);
+    }
+
+    /// <summary>The position after the quote that ends characters in single quotes, or -1 when none does. A dollar sign takes
+    /// the character after it along.</summary>
+    private static int EndOfQuote(string t, int position)
+    {
+        for (; position < t.Length; ++position)
+        {
+            if ('$' == t[position])
+            {
+                ++position;
+            }
+            else if ('\'' == t[position])
+            {
+                return position + 1;
+            }
+        }
+        return -1;
     }
 
     private static void SkipSpace(string t, ref int position)
@@ -232,9 +256,16 @@ public static class RungText
         var rungs = new List<string>();
         var current = new StringBuilder();
         int depth = 0;
-        foreach (char c in text)
+        for (int i = 0; i < text.Length; ++i)
         {
+            char c = text[i];
             current.Append(c);
+            if ('\'' == c && depth > 0 && EndOfQuote(text, i + 1) is var end and > 0)
+            {
+                current.Append(text, i + 1, end - i - 1);
+                i = end - 1;
+                continue;
+            }
             if ('(' == c || '[' == c)
             {
                 ++depth;

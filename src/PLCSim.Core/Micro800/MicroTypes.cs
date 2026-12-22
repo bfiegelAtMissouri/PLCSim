@@ -140,16 +140,57 @@ public static class MicroTypes
         ("ATWarnings", AtomicType.Dint, false), ("OutGains", GainPid, false), ("Lagged", AtomicType.Real, true), ("Reset", AtomicType.Real, true),
         ("WasInitialize", AtomicType.Bool, true), ("Sampled", AtomicType.Lint, true), ("Started", AtomicType.Bool, true));
 
+    /// <summary>The most characters a STRING holds. CCW lets a project choose it for each variable (GAPS.md).</summary>
+    public const int StringCapacity = 80;
+
+    public static readonly StructType String = new("STRING", 4 + StringCapacity,
+        [new Member("LEN", AtomicType.Dint, 0), new Member("DATA", AtomicType.Sint, 4, Length: StringCapacity)]) { StringSize = StringCapacity };
+
+    public static bool IsText(DataType type) => type is StructType { StringSize: > 0 };
+
+    /// <summary>The date and time RTC_READ gives and RTC_SET takes.</summary>
+    public static readonly StructType Rtc = Block("RTC", [.. new[] { "Year", "Month", "Day", "Hour", "Minute", "Second", "DayOfWeek" }.Select(n => (n, (DataType)AtomicType.Uint, false))]);
+
+    public static readonly StructType DoyData = Block("DOYDATA", ("Enable", AtomicType.Bool, false), ("YearlyCenturial", AtomicType.Bool, false),
+        ("YearOn", AtomicType.Uint, false), ("MonthOn", AtomicType.Usint, false), ("DayOn", AtomicType.Usint, false), ("YearOff", AtomicType.Uint, false),
+        ("MonthOff", AtomicType.Usint, false), ("DayOff", AtomicType.Usint, false));
+
+    public static readonly StructType TowData = Block("TOWDATA", ("Enable", AtomicType.Bool, false), ("DailyWeekly", AtomicType.Bool, false),
+        ("DayOn", AtomicType.Usint, false), ("HourOn", AtomicType.Usint, false), ("MinOn", AtomicType.Usint, false), ("DayOff", AtomicType.Usint, false),
+        ("HourOff", AtomicType.Usint, false), ("MinOff", AtomicType.Usint, false));
+
+    public static readonly StructType RtcRead = Block("RTC_READ", ("Enable", AtomicType.Bool, false), ("RTCData", Rtc, false), ("RTCPresent", AtomicType.Bool, false),
+        ("RTCEnabled", AtomicType.Bool, false), ("RTCBatLow", AtomicType.Bool, false));
+
+    public static readonly StructType RtcSet = Block("RTC_SET", ("Enable", AtomicType.Bool, false), ("RTCEnable", AtomicType.Bool, false), ("RTCData", Rtc, false),
+        ("RTCPresent", AtomicType.Bool, false), ("RTCEnabled", AtomicType.Bool, false), ("RTCBatLow", AtomicType.Bool, false), ("Sts", AtomicType.Usint, false));
+
+    public static readonly StructType ImmediateInput = Block("IIM", ("Enable", AtomicType.Bool, false), ("InputType", AtomicType.Usint, false),
+        ("InputSlot", AtomicType.Usint, false), ("Sts", AtomicType.Usint, false));
+
+    public static readonly StructType ImmediateOutput = Block("IOM", ("Enable", AtomicType.Bool, false), ("OutputType", AtomicType.Usint, false),
+        ("OutputSlot", AtomicType.Usint, false), ("Sts", AtomicType.Usint, false));
+
+    public static readonly StructType Suspend = Block("SUS", ("Enable", AtomicType.Bool, false), ("SusID", AtomicType.Uint, false));
+
+    /// <summary>The most values STACKINT holds.</summary>
+    public const int StackSize = 128;
+
+    public static readonly StructType StackInt = Layout("STACKINT", [("PUSH", AtomicType.Bool, 0, false), ("POP", AtomicType.Bool, 0, false), ("R1", AtomicType.Bool, 0, false),
+        ("IN", AtomicType.Dint, 0, false), ("N", AtomicType.Dint, 0, false), ("EMPTY", AtomicType.Bool, 0, false), ("OFLO", AtomicType.Bool, 0, false),
+        ("OUT", AtomicType.Dint, 0, false), ("Values", AtomicType.Dint, StackSize, true), ("Count", AtomicType.Dint, 0, true), ("WasPop", AtomicType.Bool, 0, true)]);
+
     /// <summary>True for the type of a function block's instances, which are cleared at power-up and by a download; false for
     /// a type that holds a program's own data.</summary>
-    public static bool IsInstance(DataType type) => type is StructType && !ReferenceEquals(type, GainPid) && !ReferenceEquals(type, AtParam);
+    public static bool IsInstance(DataType type) => type is StructType && !IsText(type) && type != GainPid && type != AtParam && type != Rtc
+        && type != DoyData && type != TowData;
 
     /// <summary>Every type, in the order a list of them shows.</summary>
     public static IReadOnlyList<DataType> All { get; } =
     [
         AtomicType.Bool, AtomicType.Dint, AtomicType.Int, AtomicType.Uint, AtomicType.Udint, AtomicType.Sint, AtomicType.Usint, AtomicType.Lint,
-        AtomicType.Real, AtomicType.Time, Ton, Tof, Tp, Tonoff, Ctu, Ctd, Ctud, RTrig, FTrig, Sr, Rs, Scaler, Hyster, LimitAlarm, Average, Derivate, Integral,
-        Pid, GainPid, AtParam,
+        AtomicType.Real, AtomicType.Time, String, Ton, Tof, Tp, Tonoff, Ctu, Ctd, Ctud, RTrig, FTrig, Sr, Rs, Scaler, Hyster, LimitAlarm, Average, Derivate, Integral,
+        Pid, GainPid, AtParam, StackInt, Suspend, ImmediateInput, ImmediateOutput, RtcRead, RtcSet, Rtc, DoyData, TowData,
     ];
 
     public static DataType? Find(string name) => All.FirstOrDefault(type => string.Equals(type.Name, name, StringComparison.OrdinalIgnoreCase));

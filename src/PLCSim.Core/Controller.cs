@@ -36,6 +36,9 @@ public sealed class Routine(string name, RoutineLanguage language = RoutineLangu
     internal StructuredText.ICompiledText? Compiled { get; set; }
 
     public List<Rung> Rungs { get; } = [];
+
+    /// <summary>True for a copy that holds online edits, which the controller does not run.</summary>
+    internal bool IsPending { get; init; }
 }
 
 /// <summary>A program: its own tags, its routines, and the routine the task runs (the main routine).</summary>
@@ -386,7 +389,7 @@ public sealed class Controller
         var errors = new List<(int, string)>();
         if (RoutineLanguage.FunctionBlockDiagram == routine.Language)
         {
-            if (ControllerMode.Run != Mode || null == routine.Compiled)
+            if (ControllerMode.Run != Mode || null == routine.Compiled || routine.IsPending)
             {
                 routine.Compiled = routine.Diagram.Compile(program, this, errors, out string source);
                 routine.Text = source;
@@ -482,8 +485,10 @@ public sealed class Controller
         Micro820?.Start();
         Mode = ControllerMode.Run;
         Status.FirstScan = true;
+        Suspension = null;
         foreach (var task in Tasks)
         {
+            task.Restart();
             task.ScanCount = 0;
             task.NextRun = Now + Math.Max(1, task.PeriodMicroseconds);
         }
@@ -635,7 +640,7 @@ public sealed class Controller
             }
             foreach (var task in Tasks.Where(task => IsTimed(task) && task.NextRun <= Now).OrderBy(task => task.Priority).ToList())
             {
-                task.NextRun = Now + Math.Max(1, task.PeriodMicroseconds);
+                task.NextRun = Now + task.Interval;
                 if (TaskKind.Event == task.Kind)
                 {
                     task.Status |= 2;
@@ -656,7 +661,60 @@ public sealed class Controller
 
     /// <summary>True for a periodic task, and for an event task that also runs when nothing has triggered it for a
     /// time.</summary>
-    private static bool IsTimed(ControllerTask task) => TaskKind.Periodic == task.Kind || (TaskKind.Event == task.Kind && task.HasTimeout);
+    private static bool IsTimed(ControllerTask task) => (TaskKind.Periodic == task.Kind && !task.IsStopped) || (TaskKind.Event == task.Kind && task.HasTimeout);
+
+    /// <summary>The number of the SUS that suspended a Micro800, which then stays in Run and does nothing; or null.</summary>
+    public long? Suspension { get; private set; }
+
+    internal void Suspend(long id) => Suspension = id;
+
+    /// <summary>Whether a Micro800's clock is running (RTC_SET).</summary>
+    public bool IsClockEnabled { get; internal set; } = true;
+
+    /// <summary>True once the clock has been set.</summary>
+    public bool HasClock => 0 != WallClockOffset;
+
+    /// <summary>The timed interrupt a Micro800 program runs in, or null for one that runs each cycle or on a fault.</summary>
+    public static ControllerTask? InterruptOf(Program program) => program.Task is { Kind: TaskKind.Periodic } task ? task : null;
+
+    private static string InterruptName(int index) => $"STI{index}";
+
+    /// <summary>A Micro800's timed interrupt, or null when no program is assigned to it.</summary>
+    public ControllerTask? TimedInterrupt(int index) => Tasks.FirstOrDefault(task => task.Name == InterruptName(index));
+
+    /// <summary>
+    /// Sets when a Micro800 program runs: each cycle, in a timed interrupt once each period, or once just before the controller
+    /// faults (the user fault routine). An interrupt has one program (2080-UM005, Execution).
+    /// </summary>
+    public void Assign(Program program, int? interrupt, long milliseconds = 0, bool onFault = false)
+    {
+        if (interrupt is { } taken && Programs.FirstOrDefault(p => p != program && null != p.Task && p.Task == TimedInterrupt(taken)) is { } other)
+        {
+            throw new ArgumentException($"{InterruptName(taken)} runs {other.Name} already.");
+        }
+        if (null != interrupt && milliseconds is < 1 or > 65_535)
+        {
+            throw new ArgumentException("A timed interrupt runs every 1 to 65535 ms.");
+        }
+        if (onFault && null != FaultHandlerName && FaultHandlerName != program.Name)
+        {
+            throw new ArgumentException($"{FaultHandlerName} is the user fault routine already.");
+        }
+        FaultHandlerName = onFault ? program.Name : FaultHandlerName == program.Name ? null : FaultHandlerName;
+        program.Scheduled = !onFault;
+        program.Task = null;
+        if (interrupt is { } index)
+        {
+            if (TimedInterrupt(index) is not { } task)
+            {
+                task = new ControllerTask(InterruptName(index), TaskKind.Periodic) { Priority = ControllerTask.FirstPriority + index };
+                Tasks.Add(task);
+            }
+            task.PeriodMicroseconds = milliseconds * 1000;
+            program.Task = task;
+        }
+        Tasks.RemoveAll(t => TaskKind.Periodic == t.Kind && Programs.All(p => p.Task != t));
+    }
 
     /// <summary>Runs one scan of the continuous task now: each program's main routine, in order.</summary>
     public void Scan()
@@ -670,7 +728,7 @@ public sealed class Controller
     /// <summary>Runs a task's programs once now, and then any event tasks they triggered.</summary>
     public void Scan(ControllerTask task)
     {
-        if (ControllerMode.Run != Mode || task.Inhibited)
+        if (ControllerMode.Run != Mode || task.Inhibited || task.IsMasked || null != Suspension)
         {
             return;
         }
@@ -684,6 +742,10 @@ public sealed class Controller
         }
         catch (MajorFaultException exception)
         {
+            if (null != Micro820)
+            {
+                Clears(exception); // runs the user fault routine, which cannot clear the fault
+            }
             Fault(exception.Fault);
             return;
         }
@@ -719,9 +781,12 @@ public sealed class Controller
         task.ScanStart = Now;
         // S:MINOR stays set until the end of the scan it was set in (1756-PM014, Minor Faults), so it can be read after it.
         Status.MinorFault = false;
-        Micro820?.ReadInputs();
-        Micro820?.BeginCycle(0 == task.ScanCount, powerUpScan);
-        powerUpScan = false;
+        // A Micro800's timed interrupt runs its programs only; reading inputs and writing outputs belong to the cycle.
+        var cycle = TaskKind.Continuous == task.Kind ? Micro820 : null;
+        Context.EndingCycle = false;
+        cycle?.ReadInputs();
+        cycle?.BeginCycle(0 == task.ScanCount, powerUpScan);
+        powerUpScan &= null == cycle;
         var running = Programs.Where(program => !program.Disabled && ReferenceEquals(task, TaskOf(program))).ToList();
         foreach (var program in running)
         {
@@ -735,10 +800,14 @@ public sealed class Controller
                 program.LastScanMicroseconds = ScanMicroseconds / running.Count;
                 program.MaxScanMicroseconds = Math.Max(program.MaxScanMicroseconds, program.LastScanMicroseconds);
             }
+            if (Context.EndingCycle)
+            {
+                break;
+            }
         }
         ++task.ScanCount;
-        Micro820?.WriteOutputs();
-        Micro820?.EndCycle(ScanMicroseconds);
+        cycle?.WriteOutputs();
+        cycle?.EndCycle(ScanMicroseconds);
         task.LastScanMicroseconds = ScanMicroseconds;
         task.MaxScanMicroseconds = Math.Max(task.MaxScanMicroseconds, task.LastScanMicroseconds);
         Status.FirstScan = false;
@@ -913,7 +982,7 @@ public sealed class Controller
             CountRung();
             Context.Where = $"{program.Name}/{routine.Name} rung {i}";
             RunSeries(routine.Rungs[i].Elements, !Context.McrOverride);
-            if (Context.Returning || Context.Breaking)
+            if (Context.Returning || Context.Breaking || Context.EndingCycle)
             {
                 Context.PendingJump = null;
                 return;
