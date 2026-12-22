@@ -68,6 +68,20 @@ public sealed class Rung(IEnumerable<RungElement> elements, string comment = "")
     /// <summary>A rung whose text PLCSim cannot read.</summary>
     internal static Rung Unreadable(string text, string comment, string problem) => new([], comment) { unreadable = text, Problem = problem };
 
+    /// <summary>Reads a rung back from its own text, as Undo and online edits do. One that PLCSim could not read when its file was
+    /// opened stays as it was.</summary>
+    public static Rung Read(string text, string comment = "")
+    {
+        try
+        {
+            return Parse(text, comment);
+        }
+        catch (FormatException exception)
+        {
+            return Unreadable(text, comment, exception.Message);
+        }
+    }
+
     public static Rung Parse(string text, string comment = "") => new(RungText.Parse(text), comment);
 
     /// <summary>Every instruction on the rung, left to right and top to bottom.</summary>

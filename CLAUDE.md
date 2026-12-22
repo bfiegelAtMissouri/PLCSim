@@ -113,6 +113,11 @@ Execution model worth knowing before touching the core:
   instructions up with `Controller.FindInstruction`, not `InstructionSet.Find`, so Add-On Instructions are found.
 - A major fault is caught at one place (the filters in `RunSeries` and `CompiledText.Run`): rethrowing it at every
   nested call overflows the stack.
+- Checking a program uses `Operand.ResolveToCheck`, where an index held in a tag may have any value; running it uses
+  `ScanContext.Resolve`, which turns an index out of range into a major fault. A loop in an instruction whose length is not
+  bounded by an array must call `Controller.CountRung`.
+- Undo, copying, online edits, and files rebuild rungs from their text: an operand that does not read back
+  (`LadderEdit.MayHold`) must not get into a rung.
 - Array elements come from `DataRef.ElementOf` (a BOOL array's are bits of DINTs) and know where their array ends
   (`DataRef.End`); do not compute element offsets by hand.
 - Pseudo-operands (a timer's preset and accumulator in the rung) are copied into the tag only when entered in the
@@ -127,6 +132,8 @@ dotnet build PLCSim.sln
 dotnet test --project tests/PLCSim.Tests
 dotnet run --project src/PLCSim.Desktop
 dotnet run --project tools/Screenshot -- /tmp/plcsim-shots   # renders PNGs of the window offscreen
+# "walk" follows docs/GUIDE.md with clicks and typing, "mistakes" does what students get wrong, "monkey 7" clicks at random
+# (seed 7); each exits with the number of things that went wrong. Run them after any change to the editor or the guide.
 # "logix", "micro", or "micro2" after the folder renders one part: build tools/Screenshot, then run the three at once
 tools/make_release.sh 2026.1214.0830 out                     # the four release zips
 dotnet publish src/PLCSim.Browser -c Release -o out/web      # the browser site, in out/web/wwwroot

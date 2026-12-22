@@ -25,7 +25,7 @@ public sealed class Tag
         {
             throw new ArgumentException("An array has one, two, or three dimensions, each of 1 or more elements.", nameof(dimensions));
         }
-        if (dimensions.Aggregate(1L, (total, d) => total * d) * Math.Max(1, type.Size) > MaximumBytes)
+        if (Elements(dimensions) * Math.Max(1, type.Size) > MaximumBytes)
         {
             throw new ArgumentException($"{name} would take more than {MaximumBytes / 1_000_000} MB.", nameof(dimensions));
         }
@@ -42,8 +42,7 @@ public sealed class Tag
         Name = name;
         Type = type;
         Dimensions = dimensions;
-        long length = dimensions.Aggregate(1L, (total, d) => total * Math.Max(0, d));
-        Length = 0 == dimensions.Count ? 0 : (int)Math.Min(length, MaximumBytes);
+        Length = 0 == dimensions.Count ? 0 : (int)Elements(dimensions);
         Data = new byte[Math.Min(DataType.ArraySize(type, Length), MaximumBytes)];
         if (type is StructType { Defaults: { } defaults })
         {
@@ -56,6 +55,10 @@ public sealed class Tag
 
     /// <summary>The largest tag PLCSim makes. The lab controller's whole user memory is smaller than this.</summary>
     private const int MaximumBytes = 2_000_000;
+
+    /// <summary>The number of elements, or just more than any tag may have: the product of three sizes can be too large for a
+    /// number.</summary>
+    private static long Elements(IReadOnlyList<int> dimensions) => dimensions.Aggregate(1L, (total, d) => Math.Min(total * Math.Max(0, d), MaximumBytes + 1L));
 
     public string Name { get; internal set; }
 

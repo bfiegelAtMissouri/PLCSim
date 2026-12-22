@@ -39,7 +39,7 @@ public sealed class MicroProgramPanel : ProjectPanel
                     Choose(program);
                 }
             }
-            catch (Exception exception) when (exception is FormatException or System.Xml.XmlException or Core.Data.OperandException or ArgumentException)
+            catch (Exception exception) when (exception is not OutOfMemoryException)
             {
                 Problem.Text = $"That file cannot be used: {exception.Message}.";
             }

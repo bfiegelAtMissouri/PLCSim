@@ -101,6 +101,7 @@ public sealed class CompareBits(bool updatesReference) : Instruction
         DataRef Bit(DataRef array, long position) => array with { Offset = array.Offset + 4 * (int)(position / 32), Bit = (int)(position % 32) };
         while (true)
         {
+            context.Controller.CountRung();
             long position = C("POS").GetInteger();
             long limit = Math.Min(Bits(source), Bits(reference));
             if (position > limit || (position == limit && position < length))

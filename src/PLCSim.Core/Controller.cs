@@ -444,9 +444,9 @@ public sealed class Controller
     /// </summary>
     public void ApplyRungValues(Program program, Rung rung) => Verifier.ApplyPseudoOperands(this, program, rung.Instructions);
 
-    /// <summary>The same for one instruction, after its preset or accumulated value is entered in the rung.</summary>
-    public void ApplyInstructionValues(Program program, InstructionElement element) =>
-        Verifier.ApplyPseudoOperands(this, program, [element]);
+    /// <summary>The same after one operand is entered in the editor, in a rung that may not be done yet
+    /// (<see cref="Verifier.ApplyEntered"/>).</summary>
+    public void ApplyEntered(Program program, InstructionElement element, int index, string before) => Verifier.ApplyEntered(this, program, element, index, before);
 
     /// <summary>Goes to Run: verifies, prescans every routine, and starts scanning with S:FS set for the first scan.
     /// Returns the verification errors (the mode does not change when there are any).</summary>
@@ -942,12 +942,12 @@ public sealed class Controller
 
     private int rungsThisScan;
 
-    /// <summary>Counts a rung (or one pass of a FOR) toward the most a scan may run.</summary>
+    /// <summary>Counts a rung (or one pass of a FOR, an array loop, or a bit comparison) toward the most a scan may run.</summary>
     internal void CountRung()
     {
         if (++rungsThisScan > RungLimitPerScan)
         {
-            throw Watchdog($"the scan ran more than {RungLimitPerScan:N0} rungs (a JMP, JSR, or FOR loop?)");
+            throw Watchdog($"the scan ran more than {RungLimitPerScan:N0} rungs or steps of a loop (a JMP, JSR, FOR, or FAL that goes on too long?)");
         }
     }
 

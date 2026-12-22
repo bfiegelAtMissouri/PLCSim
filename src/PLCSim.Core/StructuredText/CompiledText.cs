@@ -171,13 +171,7 @@ internal sealed class CompiledText : ICompiledText
         {
             try
             {
-                return operand.Resolve(program.Tags, controller.VisibleTo(program));
-            }
-            catch (OperandException exception) when (0 != exception.FaultType)
-            {
-                // An index out of range now may be in range when the routine runs; the element's type is what matters here.
-                return Operand.Parse(System.Text.RegularExpressions.Regex.Replace(operand.Text, @"\[[^\[\]]*(\[[^\[\]]*\][^\[\]]*)*\]",
-                    index => "[" + string.Join(',', index.Value.Split(',').Select(_ => "0")) + "]")).Resolve(program.Tags, controller.VisibleTo(program));
+                return operand.ResolveToCheck(program.Tags, controller.VisibleTo(program));
             }
             catch (OperandException exception)
             {

@@ -230,7 +230,7 @@ public static class LadderEdit
         int count = last - first + 1;
         if (copy)
         {
-            var copies = rungs.GetRange(first, count).Select(rung => Rung.Parse(rung.Text, rung.Comment)).ToList();
+            var copies = rungs.GetRange(first, count).Select(rung => Rung.Read(rung.Text, rung.Comment)).ToList();
             rungs.InsertRange(to, copies);
             return to;
         }
@@ -259,6 +259,22 @@ public static class LadderEdit
             }
         }
         return null;
+    }
+
+    /// <summary>True when an instruction with this operand reads back the same from its rung text. Undo, copying, and saving go
+    /// through the text, so an operand such as "Start)" or "Start,Stop" must not get into a rung.</summary>
+    public static bool MayHold(InstructionElement element, int index, string text)
+    {
+        var trial = new InstructionElement(element.Mnemonic, element.OperandTexts);
+        SetOperand(trial, index, text);
+        try
+        {
+            return RungText.Parse(RungText.FormatElements([trial])) is [InstructionElement same] && same.OperandTexts.SequenceEqual(trial.OperandTexts);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Replaces one operand of an instruction.</summary>

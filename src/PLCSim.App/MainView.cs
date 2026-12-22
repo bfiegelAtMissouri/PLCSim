@@ -125,7 +125,12 @@ public sealed class MainView : UserControl
                 Tell("There is no controller on the bench yet: click Add part, then Micro820 controller.", Brushes.Firebrick);
                 return;
             }
-            Report(controller.GoToRun());
+            var errors = controller.GoToRun();
+            Report(errors);
+            if (0 == errors.Count && OpenRoutine is { } shown && textView.HasDraft(PendingOr(shown)))
+            {
+                Tell("The text you changed is not in the controller yet. Go to Program mode, click Accept text, and then click Run.", Brushes.Firebrick);
+            }
         };
         programButton.Click += (_, _) =>
         {
@@ -137,16 +142,16 @@ public sealed class MainView : UserControl
             CrashLog.Note("clear faults");
             controller.ClearFaults();
         };
-        open.Click += async (_, _) => await OpenAsync();
+        open.Click += (_, _) => AskToDiscard(async () => await OpenAsync());
         save.Click += async (_, _) => await SaveAsync();
         newProject.Flyout = new MenuFlyout
         {
             Items =
             {
-                Choice("CompactLogix lab station", () => Show(NewProject(), "Untitled.L5X")),
-                Choice("Empty bench", () => ShowBench("Untitled.plcsim")),
-                Choice("Micro820 bench, wired example", () => ShowBench("Micro820-example.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateExampleBench()))),
-                Choice("Micro820 sorting conveyor", () => ShowBench("Micro820-sorting.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateSortingBench()))),
+                Choice("CompactLogix lab station", () => AskToDiscard(() => Show(NewProject(), "Untitled.L5X"))),
+                Choice("Empty bench", () => AskToDiscard(() => ShowBench("Untitled.plcsim"))),
+                Choice("Micro820 bench, wired example", () => AskToDiscard(() => ShowBench("Micro820-example.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateExampleBench())))),
+                Choice("Micro820 sorting conveyor", () => AskToDiscard(() => ShowBench("Micro820-sorting.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateSortingBench())))),
             },
         };
         ToolTip.SetTip(newProject, "Start over with the lab station, an empty bench, or a wired example");
@@ -185,6 +190,7 @@ public sealed class MainView : UserControl
             messageText.Foreground = brush;
             messageText.Text = text;
         };
+        tagsView.ValueSet += () => valuesSet = true;
         tagsView.TagsChanged += rungsChanged =>
         {
             if (rungsChanged)
@@ -470,6 +476,11 @@ public sealed class MainView : UserControl
             return;
         }
         CrashLog.Note($"finalize online edits of {open.Name}");
+        if (textView.HasDraft(edit.Pending))
+        {
+            Tell("Click Accept text first: the text you changed is not in the edits yet.", Brushes.Firebrick);
+            return;
+        }
         var errors = edit.Finalize(controller, activeDocument!.Program!);
         if (errors.Count > 0)
         {
@@ -584,6 +595,62 @@ public sealed class MainView : UserControl
     /// <summary>The project as it is saved.</summary>
     private string ProjectText() => null == labController ? L5xFile.SaveBench(station) : L5xFile.Save(labController, station);
 
+    /// <summary>What the project held when it was opened or last saved (<see cref="State"/>).</summary>
+    private string savedState = "";
+
+    /// <summary>True when a tag was given a value since then, which <see cref="State"/> leaves out.</summary>
+    private bool valuesSet;
+
+    /// <summary>The project as text without its tags' values, which a running program changes by itself.</summary>
+    private string State() => string.Join("\n", station.Micro820s.Select(micro => L5xFile.Save(micro.Controller)).Prepend(ProjectText())
+        .Select(text => System.Text.RegularExpressions.Regex.Replace(text, @"<Data\b[^>]*?(/>|>.*?</Data>)|<\?PLCSim-program .*?\?>", "", System.Text.RegularExpressions.RegexOptions.Singleline)));
+
+    private void MarkSaved() => (savedState, valuesSet) = (State(), false);
+
+    /// <summary>Whether the project holds work that is in no file.</summary>
+    private bool HasUnsavedWork => valuesSet || onlineEdits.Count > 0 || HasDrafts || State() != savedState;
+
+    /// <summary>Whether text was typed in one of the project's routines and not accepted.</summary>
+    private bool HasDrafts
+    {
+        get
+        {
+            textView.KeepOnly(Devices.SelectMany(device => device.Programs.Concat(device.UserTypes.AddOns.Select(addOn => addOn.Body)).Concat(device.UserTypes.Blocks.Select(block => block.Body)))
+                .SelectMany(program => program.Routines).Concat(onlineEdits.Values.Select(edit => edit.Pending)).ToHashSet());
+            return textView.HasDrafts;
+        }
+    }
+
+    /// <summary>Does something that replaces the project, after asking when that would lose work.</summary>
+    private void AskToDiscard(Action go)
+    {
+        if (!HasUnsavedWork)
+        {
+            go();
+            return;
+        }
+        questionPanel.Ask("Go on without saving?", $"{fileName} has changes that are not saved, and they would be lost. To keep them, click Cancel and then {saveButton.Content}",
+            "Go on without saving", go);
+    }
+
+    /// <summary>Whether the window may close now. If work would be lost, asks first, and runs <paramref name="close"/> when the
+    /// answer is to go on.</summary>
+    public bool MayClose(Action close)
+    {
+        if (!HasUnsavedWork)
+        {
+            return true;
+        }
+        AskToDiscard(() =>
+        {
+            MarkSaved();
+            textView.Clear();
+            onlineEdits.Clear();
+            close();
+        });
+        return false;
+    }
+
     private void Show(Controller next, string name, string? l5x = null)
     {
         CrashLog.Note($"show project {name}, {next.Programs.Count} programs");
@@ -613,6 +680,7 @@ public sealed class MainView : UserControl
         station = stationNow;
         fileName = name;
         onlineEdits.Clear();
+        textView.Clear();
         documents.Clear();
         activeDocument = null;
         stationView.Station = station;
@@ -620,6 +688,7 @@ public sealed class MainView : UserControl
         Tell("");
         saveButton.Content = null == lab ? "Save bench..." : "Save L5X...";
         ShowFirstController();
+        MarkSaved();
         return notes;
     }
 
@@ -1169,6 +1238,7 @@ public sealed class MainView : UserControl
         {
             OpenText(kept.Value.L5x, kept.Value.FileName);
             keptL5x = fileName + "\n" + kept.Value.L5x;
+            savedState = ""; // kept in the browser, but perhaps in no file
             messageText.Foreground = Brushes.DimGray;
             messageText.Text = $"Your work from your last visit ({fileName}) is open again; this browser keeps it as you "
                 + "work. Save L5X keeps a copy on your computer, and New starts over.";
@@ -1210,6 +1280,7 @@ public sealed class MainView : UserControl
             ShowBench(name);
             ((Core.Station.Micro820Terminals)stationView.AddPart(Core.Station.PartKind.Micro820).Part).Load(loaded);
             ShowFirstController();
+            MarkSaved();
             return warnings;
         }
         Show(loaded, name, text);
@@ -1308,7 +1379,7 @@ public sealed class MainView : UserControl
     private void Restore(List<(string Text, string Comment)> snapshot)
     {
         Routine.Rungs.Clear();
-        Routine.Rungs.AddRange(snapshot.Select(entry => Rung.Parse(entry.Text, entry.Comment)));
+        Routine.Rungs.AddRange(snapshot.Select(entry => Rung.Read(entry.Text, entry.Comment)));
         ladder.EditCursor = null;
         ladder.SelectedRung = Math.Min(ladder.SelectedRung, Routine.Rungs.Count - 1);
         AfterEdit();
@@ -1508,19 +1579,30 @@ public sealed class MainView : UserControl
         {
             return;
         }
-        BeginEdit();
-        if (null != create)
+        if (!LadderEdit.MayHold(element, index, text))
         {
-            controller.Tags.Add(new Core.Data.Tag(create.Name, create.Type, create.Dimensions));
+            Tell($"{text.Trim()} cannot be an operand of {element.Mnemonic}. Enter one tag name or number.", Brushes.Firebrick);
+            return;
         }
+        Core.Data.Tag? created = null;
+        try
+        {
+            created = null == create ? null : new Core.Data.Tag(create.Name, create.Type, create.Dimensions);
+        }
+        catch (ArgumentException exception)
+        {
+            Tell(exception.Message, Brushes.Firebrick);
+            return;
+        }
+        BeginEdit();
+        if (null != created)
+        {
+            controller.Tags.Add(created);
+        }
+        string before = element.OperandTexts.ElementAtOrDefault(index) ?? "?";
         LadderEdit.SetOperand(element, index, text);
         // A pseudo-operand entered in the rung (a timer's preset, a sequencer's position) goes into its structure.
-        var definition = controller.FindInstruction(element.Mnemonic);
-        if (null != definition && definition.AllPseudoOperands.Any(set => set.Members.Any(m => m.Operand == index))
-            && ladder.EditCursor?.Rung is { } rung && 0 == controller.VerifyRung(Program, rung, Routine).Count)
-        {
-            controller.ApplyInstructionValues(Program, element);
-        }
+        controller.ApplyEntered(Program, element, index, before);
         AfterEdit();
         ladder.Focus();
     }
@@ -1757,7 +1839,7 @@ public sealed class MainView : UserControl
             if (null != controller.Micro820 ? !own || null != copiedRungs : text.EndsWith(';'))
             {
                 var rungs = text == copiedText && null != copiedRungs
-                    ? copiedRungs.Select(entry => Rung.Parse(entry.Text, entry.Comment)).ToList()
+                    ? copiedRungs.Select(entry => Rung.Read(entry.Text, entry.Comment)).ToList()
                     : ParseRungs(text);
                 var made = AddMissingVariables(rungs);
                 BeginEdit();
@@ -1890,12 +1972,14 @@ public sealed class MainView : UserControl
 
     private async Task OpenAsync()
     {
-        if (await PickAsync(ProjectType) is not { } picked)
-        {
-            return;
-        }
+        string name = "the file";
         try
         {
+            if (await PickAsync(ProjectType) is not { } picked)
+            {
+                return;
+            }
+            name = picked.Name;
             var warnings = OpenText(picked.Text, picked.Name);
             if (warnings.Count > 0)
             {
@@ -1904,9 +1988,11 @@ public sealed class MainView : UserControl
                     + (null == labController ? "" : "\n\nSave L5X keeps these parts of the file as they are."));
             }
         }
-        catch (Exception exception) when (exception is FormatException or System.Xml.XmlException or OperandException or ArgumentException)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            Tell($"Could not open {picked.Name}: {exception.Message}", Brushes.Firebrick);
+            // A damaged file, or one that another program holds.
+            CrashLog.Note($"could not open {name}: {exception}");
+            Tell($"Could not open {name}: {exception.Message}", Brushes.Firebrick);
         }
     }
 
@@ -1927,13 +2013,34 @@ public sealed class MainView : UserControl
         {
             return null;
         }
-        await using var stream = await file.OpenWriteAsync();
-        await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(text);
+        try
+        {
+            await using var stream = await file.OpenWriteAsync();
+            await using var writer = new StreamWriter(stream);
+            await writer.WriteAsync(text);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            CrashLog.Note($"could not save {file.Name}: {exception}");
+            Tell($"Could not save {file.Name}: {exception.Message} Your work is still open here: save it under another name or in another folder.", Brushes.Firebrick);
+            return null;
+        }
         CrashLog.Note($"saved {file.Name}");
+        Tell($"Saved {file.Name}.", Brushes.DarkGreen);
         return file.Name;
     }
 
-    private async Task SaveAsync() =>
-        fileName = await SaveFileAsync(fileName, null == labController ? BenchType : L5xType, ProjectText()) ?? fileName;
+    private async Task SaveAsync()
+    {
+        string state = State();
+        if (await SaveFileAsync(fileName, null == labController ? BenchType : L5xType, ProjectText()) is not { } saved)
+        {
+            return;
+        }
+        (fileName, savedState, valuesSet) = (saved, state, false);
+        if (HasDrafts || onlineEdits.Count > 0)
+        {
+            Tell($"Saved {saved}, without the {(HasDrafts ? "text you have not accepted (Accept text)" : "online edits that are pending (Finalize edits)")}.", Brushes.Firebrick);
+        }
+    }
 }

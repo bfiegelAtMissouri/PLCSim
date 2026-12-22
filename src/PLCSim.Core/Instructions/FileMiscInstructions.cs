@@ -29,7 +29,7 @@ public sealed class SizeInElements : Instruction
         {
             return false;
         }
-        element.Operands[0].Resolve(context.Program?.Tags, context.Controller.Tags, out var dimensions);
+        context.Resolve(element.Operands[0], out var dimensions);
         int count = dimensions[(int)element.Operands[1].Constant!.Value];
         var size = context.Resolve(element.Operands[2]);
         if (size.IsReal)

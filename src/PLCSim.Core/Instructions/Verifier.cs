@@ -163,13 +163,13 @@ internal static class Verifier
         }
         if (definition.DimensionOperand is var (array, varied) && array >= 0)
         {
-            operands[array].Resolve(program, controller, out var dimensions);
+            operands[array].ResolveToCheck(program, controller, out var dimensions);
             if (operands[varied].Constant is not { } dimension || dimension < 0 || dimension >= dimensions.Count)
             {
                 return $"{element.Mnemonic}'s Dimension to Vary must be {(1 == dimensions.Count ? "0" : $"0 to {dimensions.Count - 1}")} for {element.OperandTexts[array]}.";
             }
         }
-        string? problem2 = definition.CheckOperands(operands, operand => operand.Resolve(program, controller));
+        string? problem2 = definition.CheckOperands(operands, operand => operand.ResolveToCheck(program, controller));
         if (null != problem2)
         {
             return problem2;
@@ -203,7 +203,7 @@ internal static class Verifier
         }
         try
         {
-            return device.Micro820.IsReadOnly(operand.Resolve(program, device.Tags).Buffer) ? "is an input or a system variable, which a program cannot write" : null;
+            return device.Micro820.IsReadOnly(operand.ResolveToCheck(program, device.Tags).Buffer) ? "is an input or a system variable, which a program cannot write" : null;
         }
         catch (OperandException)
         {
@@ -298,7 +298,7 @@ internal static class Verifier
         {
             try
             {
-                return !operand.IsConstant && operand.Resolve(program, controller).IsString;
+                return !operand.IsConstant && operand.ResolveToCheck(program, controller).IsString;
             }
             catch (OperandException)
             {
@@ -353,12 +353,7 @@ internal static class Verifier
         DataRef place;
         try
         {
-            place = operand.Resolve(program, controller);
-        }
-        catch (OperandException exception) when (0 != exception.FaultType)
-        {
-            // An index that is out of range now may be in range when the rung runs.
-            return null;
+            place = operand.ResolveToCheck(program, controller);
         }
         catch (OperandException exception)
         {
@@ -405,7 +400,7 @@ internal static class Verifier
         var operand = Operand.Parse(text);
         try
         {
-            place = operand.Resolve(program, controller, out dimensions);
+            place = operand.ResolveToCheck(program, controller, out dimensions);
             isWholeArray = false;
             return operand;
         }
@@ -416,7 +411,7 @@ internal static class Verifier
             {
                 throw;
             }
-            place = first.Resolve(program, controller, out dimensions);
+            place = first.ResolveToCheck(program, controller, out dimensions);
             isWholeArray = true;
             return first;
         }
@@ -430,7 +425,7 @@ internal static class Verifier
             try
             {
                 var element = Operand.Parse(text.Trim() + first);
-                element.Resolve(program, controller);
+                element.ResolveToCheck(program, controller);
                 return element;
             }
             catch (OperandException)
@@ -439,6 +434,47 @@ internal static class Verifier
             }
         }
         return Operand.Parse(text);
+    }
+
+    /// <summary>
+    /// Copies the values of an instruction's pseudo-operands after one operand is entered in the editor. The rest of the rung may
+    /// not be done yet. A value (a timer's preset) goes into the structure as soon as there is one: a structure entered where
+    /// there was none takes the values entered before it. Another structure in its place brings its own values.
+    /// </summary>
+    /// <param name="before">The operand's text before it was entered.</param>
+    public static void ApplyEntered(Controller controller, Program program, InstructionElement element, int index, string before)
+    {
+        foreach (var (structureIndex, members) in controller.FindInstruction(element.Mnemonic)?.AllPseudoOperands ?? [])
+        {
+            if (structureIndex < 0 || (index != structureIndex && !members.Any(m => m.Operand == index)) || element.OperandTexts.Count <= members.Max(m => m.Operand))
+            {
+                continue;
+            }
+            DataRef structure;
+            try
+            {
+                structure = Operand.Parse(element.OperandTexts[structureIndex]).Resolve(program.Tags, controller.Tags);
+            }
+            catch (OperandException)
+            {
+                continue; // no structure yet
+            }
+            foreach (var (operand, member) in members)
+            {
+                if (structure.Member(member) is not { } place || (index != structureIndex && index != operand))
+                {
+                    continue;
+                }
+                if (index == structureIndex && "?" != before)
+                {
+                    element.OperandTexts[operand] = place.Format();
+                }
+                else if (Operand.TryParseNumber(element.OperandTexts[operand], out _, out _) && Operand.Parse(element.OperandTexts[operand]).Constant is { } value)
+                {
+                    place.SetInteger((long)value);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -456,7 +492,15 @@ internal static class Verifier
                 {
                     continue;
                 }
-                var structure = element.Operands[structureIndex].Resolve(program.Tags, controller.Tags);
+                DataRef structure;
+                try
+                {
+                    structure = element.Operands[structureIndex].Resolve(program.Tags, controller.Tags);
+                }
+                catch (OperandException)
+                {
+                    continue; // an element whose index is out of range now
+                }
                 foreach (var (operand, member) in members)
                 {
                     structure.Member(member)!.Value.SetInteger((long)element.Operands[operand].Constant!.Value);

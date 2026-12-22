@@ -133,8 +133,9 @@ are not yet confirmed and need a measurement:
   run) before ending the routine. The reference says only that the rest of the routine is not scanned. A true JMP ends
   its rung at once on a lab 1769-L16ER (lab check T10), so RET and TND may too; lab checks T21 and T22 measure it.
 - A runaway JMP loop or JSR recursion: a controller's task watchdog (500 ms by default) ends it with major fault type
-  6, code 1. PLCSim does not time instructions, so it gives the same fault after 1,000,000 rungs in one scan or 200
-  nested subroutine calls. What a controller does when nested calls exhaust its memory has not been checked.
+  6, code 1. PLCSim does not time instructions, so it gives the same fault after 1,000,000 rungs or passes of a loop
+  (FOR, FAL, FSC, FBC, DDT) in one scan or 200 nested subroutine calls. What a controller does when nested calls exhaust
+  its memory has not been checked.
 - A subroutine with no RET, called by a JSR with return parameters: PLCSim leaves the return parameters unchanged.
   The reference faults a RET with too few return parameters but does not say what happens with no RET at all.
 - JSR, SBR, and RET parameters of different types: Rockwell does not say what they give.
@@ -198,6 +199,8 @@ are not yet confirmed and need a measurement:
 - An alarm tag of an opened file: PLCSim reads the settings whose names it knows and saves the file's own alarm data with
   those settings as they are now, times excepted. An alarm tag made in PLCSim is saved in a form only PLCSim reads,
   since no Studio 5000 export of one has been seen. Export a project with an ALMD and an ALMA to settle it.
+- SIZE with an index out of range (`Values[Index]`) gives major fault type 4, code 20, as other instructions do, though the
+  size does not depend on the index. Check it on a controller.
 - FBC and DDT follow the flow charts of 1756-RM018, with one fault more: a Length past the end of the Source or
   Reference array gives major fault type 4, code 20. Check on a controller what a Length past the array does.
 - FOR and BRK: PLCSim finishes the rung that holds a true BRK before leaving the routine, as for RET and TND. A Step

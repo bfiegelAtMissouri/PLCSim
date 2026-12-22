@@ -37,6 +37,10 @@ public sealed class StructuredTextView : UserControl
     private Core.Program? program;
     private Routine? routine;
 
+    /// <summary>Text typed in the routines and not accepted yet, so that it is still there when a routine's tab is opened
+    /// again.</summary>
+    private readonly Dictionary<Routine, string> drafts = [];
+
     public StructuredTextView()
     {
         accept.Click += (_, _) => Accept();
@@ -79,12 +83,68 @@ public sealed class StructuredTextView : UserControl
     public void Show(Controller controller, Core.Program program, Routine routine)
     {
         bool same = ReferenceEquals(this.routine, routine);
+        KeepDraft();
         (this.controller, this.program, this.routine) = (controller, program, routine);
         if (!same || routine.Text == Entered)
         {
             Load();
         }
+        if (!same && drafts.TryGetValue(routine, out string? draft))
+        {
+            text.Text = draft;
+        }
         ShowState();
+    }
+
+    /// <summary>Whether any text has been typed and not accepted.</summary>
+    public bool HasDrafts
+    {
+        get
+        {
+            KeepDraft();
+            return drafts.Count > 0;
+        }
+    }
+
+    /// <summary>Whether a routine's text has been typed and not accepted.</summary>
+    public bool HasDraft(Routine open) => HasDrafts && drafts.ContainsKey(open);
+
+    /// <summary>Forgets what was typed in routines the project no longer has, or in online edits that were cancelled.</summary>
+    public void KeepOnly(ISet<Routine> open)
+    {
+        KeepDraft();
+        foreach (var gone in drafts.Keys.Where(draft => !open.Contains(draft)).ToList())
+        {
+            drafts.Remove(gone);
+        }
+        if (null != routine && !open.Contains(routine))
+        {
+            routine = null;
+        }
+    }
+
+    /// <summary>Forgets what was typed and not accepted, when another project is opened.</summary>
+    public void Clear()
+    {
+        routine = null;
+        drafts.Clear();
+        text.Text = "";
+    }
+
+    private void KeepDraft()
+    {
+        if (null == routine)
+        {
+            return;
+        }
+        if (Entered == routine.Text.ReplaceLineEndings("\n"))
+        {
+            drafts.Remove(routine);
+        }
+        else
+        {
+            drafts[routine] = Entered;
+        }
     }
 
     private string Entered => (text.Text ?? "").ReplaceLineEndings("\n");

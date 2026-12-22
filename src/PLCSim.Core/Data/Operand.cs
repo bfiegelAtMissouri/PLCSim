@@ -191,6 +191,9 @@ public sealed class Operand
             }
         }
 
+        /// <summary>True for an index written as a number, not a tag or an expression.</summary>
+        public bool IsNumber => true == Value?.IsConstant;
+
         public long Resolve(TagScope? program, TagScope controller) => null != Expression
             ? Expression.EvaluateIndex(operand => Number(operand, program, controller))
             : Number(Value!, program, controller);
@@ -355,9 +358,9 @@ public sealed class Operand
                 value = Convert.ToInt64(t[(hash + 1)..], radix);
                 return true;
             }
-            catch (FormatException)
+            catch (Exception exception) when (exception is FormatException or OverflowException or ArgumentException)
             {
-                return false;
+                return false; // not digits of that base, or more of them than any data type holds
             }
         }
         if (long.TryParse(t, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long integer))
@@ -376,6 +379,31 @@ public sealed class Operand
     /// <summary>Finds the place a tag reference names, looking in the program's tags first and then the
     /// controller's, as Logix does.</summary>
     public DataRef Resolve(TagScope? program, TagScope controller) => Resolve(program, controller, out _);
+
+    /// <summary>True while a program is checked rather than run.</summary>
+    [ThreadStatic]
+    private static bool isChecking;
+
+    /// <summary>
+    /// Finds a place of the type the reference names, to check a program before it runs. The value a tag has now says nothing about
+    /// the value it will have, so an index held in a tag counts as 0 when it is out of range now. An index written as a number
+    /// must be in the array.
+    /// </summary>
+    public DataRef ResolveToCheck(TagScope? program, TagScope controller, out IReadOnlyList<int> dimensions)
+    {
+        bool before = isChecking;
+        isChecking = true;
+        try
+        {
+            return Resolve(program, controller, out dimensions);
+        }
+        finally
+        {
+            isChecking = before;
+        }
+    }
+
+    public DataRef ResolveToCheck(TagScope? program, TagScope controller) => ResolveToCheck(program, controller, out _);
 
     /// <summary>The same, with the dimensions of the array the reference ends in an element of (empty when it does
     /// not).</summary>
@@ -434,9 +462,13 @@ public sealed class Operand
                     throw new OperandException($"{Text}: {(place.IsBoolean ? "a BOOL" : place.Type.Name)} has no bits to address.");
                 }
                 long bit = segment.BitIndex?.Resolve(program, controller) ?? segment.Bit;
+                if (isChecking && null != segment.BitIndex && (bit < 0 || bit >= atomic.Bits))
+                {
+                    bit = 0;
+                }
                 if (bit < 0 || bit >= atomic.Bits)
                 {
-                    string message = $"{Text}: a {atomic} has bits 0 to {atomic.Bits - 1}, not {bit}.";
+                    string message = $"{Text}: {(atomic.Name.StartsWith('I') ? "an" : "a")} {atomic} has bits 0 to {atomic.Bits - 1}, not {bit}.";
                     throw null == segment.BitIndex ? new OperandException(message) : new OperandException(message, 4, 20);
                 }
                 place = place with { Bit = (int)bit };
@@ -476,6 +508,10 @@ public sealed class Operand
         for (int d = 0; d < indexes.Length; ++d)
         {
             long i = indexes[d].Resolve(program, controller);
+            if (isChecking && (i < 0 || i >= dimensions[d]))
+            {
+                i = indexes[d].IsNumber ? throw new OperandException($"The array index {i} is outside 0 to {dimensions[d] - 1}.") : 0;
+            }
             if (i < 0 || i >= dimensions[d])
             {
                 // Major fault type 4, code 20: array subscript too large or negative.

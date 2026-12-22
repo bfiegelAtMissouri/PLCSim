@@ -35,6 +35,14 @@ public partial class App : Application
                     Height = 940,
                     Content = view,
                 };
+                // Closing the window asks first when work would be lost; the computer shutting down does not wait.
+                desktop.MainWindow.Closing += (_, e) =>
+                {
+                    if (WindowCloseReason.OSShutdown != e.CloseReason && !view.MayClose(desktop.MainWindow.Close))
+                    {
+                        e.Cancel = true;
+                    }
+                };
                 break;
             case ISingleViewApplicationLifetime singleView:
                 singleView.MainView = view;

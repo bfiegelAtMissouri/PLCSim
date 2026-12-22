@@ -108,6 +108,7 @@ is not yet simulated or not yet checked.
   from one and pasted into the other. Variables that pasted rungs name are made with the types their use needs.
 - New starts the lab station, an empty bench, a wired start/stop example, or a conveyor that sorts metal parts from
   plastic ones. A bench is saved with its parts, wires, and programs in a .plcsim file, which only PLCSim reads.
+- New, Open, and closing the window ask first when the project has changes that are not saved.
 - The browser version keeps the open project in the browser's storage as it changes, and opens it again on the next
   visit, so a reload or a closed tab does not lose work. Save L5X still makes a file to take to Studio 5000.
 - An unexpected error does not close PLCSim: the controller goes to Program mode and a panel shows a report with the

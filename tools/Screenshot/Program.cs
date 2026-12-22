@@ -19,7 +19,7 @@ using Avalonia.VisualTree;
 // Instruction with structured text, parts and a Micro820 added to the lab station, an empty bench, and a bench with a wired
 // Micro820, strings, a timed interrupt, and edits while it runs. Add steps here to check new UI.
 string folder = args.Length > 0 ? args[0] : "screenshots";
-// "logix", "micro", and "micro2" each render one part, so that copies of the tool can run at the same time; without it, all.
+// "walk" follows the student guide with clicks and typing (Walkthrough.cs), "mistakes" does what they get wrong, and "monkey" with a number clicks and types at random. "logix", "micro", and "micro2" each render one part, so that copies of the tool can run at the same time; without it, all.
 string part = args.Length > 1 ? args[1] : "";
 Directory.CreateDirectory(folder);
 // Crash reports from the harness go beside the pictures, not to the user's log folder.
@@ -73,6 +73,11 @@ void Pick(string button, string choice)
     var menu = (MenuFlyout)window.GetVisualDescendants().OfType<Button>().First(b => button == b.Content as string).Flyout!;
     menu.Items.OfType<MenuItem>().First(item => choice == item.Header as string).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
     Pump(300);
+    if ("New" == button && window.GetVisualDescendants().OfType<Button>().Any(b => "Go on without saving" == b.Content as string && b.IsEffectivelyVisible))
+    {
+        Click("Go on without saving");
+        Pump(300);
+    }
 }
 
 Point StationPoint(double x, double y, double width)
@@ -94,6 +99,16 @@ void Tree(string header)
 {
     window.GetVisualDescendants().OfType<TreeViewItem>().Last(item => header == item.Header as string).IsSelected = true;
     Pump(300);
+}
+
+if (part is "walk" or "mistakes")
+{
+    return new Walkthrough(window, view, Pump, Save).Run("mistakes" == part);
+}
+
+if ("monkey" == part)
+{
+    return new Walkthrough(window, view, Pump, Save).Monkey(args.Length > 2 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 1, 45);
 }
 
 if (part is "" or "logix")
@@ -718,3 +733,4 @@ if (part is "" or "micro2")
     Pump(200);
     Save("48-strings.png");
 }
+return 0;

@@ -137,6 +137,7 @@ public abstract class ArrayLoop : Instruction
         long end = 0 == mode ? length : Math.Min(length, position + Math.Abs((long)mode));
         while (true)
         {
+            context.Controller.CountRung(); // a mistaken Length can be in the billions
             pos.SetInteger(position);
             bool stop = Step(context, element, control);
             if (stop || position + 1 >= end)

@@ -182,6 +182,9 @@ public sealed class TagsView : UserControl
     /// changed to follow it.</summary>
     public event Action<bool>? TagsChanged;
 
+    /// <summary>Raised when a value was entered in the grid's fields.</summary>
+    public event Action? ValueSet;
+
     /// <summary>Asks whether the project may be edited in ways only Program mode allows (delete, rename, retype).</summary>
     public Func<bool>? CheckProgramMode { get; set; }
 
@@ -528,6 +531,10 @@ public sealed class TagsView : UserControl
         CrashLog.Note($"set {place} to {value.Text}");
         var target = SelectedPlace(out string? problem);
         problem ??= target?.SetFromText(value.Text ?? "");
+        if (null == problem)
+        {
+            ValueSet?.Invoke();
+        }
         Message?.Invoke(problem ?? $"{place} is {target?.Format()}.", null == problem ? Green : Red);
         Refresh();
     }

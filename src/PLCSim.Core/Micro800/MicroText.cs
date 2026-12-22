@@ -945,16 +945,7 @@ internal sealed class MicroText : ICompiledText
                 {
                     throw new OperandException($"{operand.Text} is not a variable.");
                 }
-                try
-                {
-                    place = operand.Resolve(program.Tags, controller.Tags);
-                }
-                catch (OperandException exception) when (0 != exception.FaultType)
-                {
-                    // An index out of range now may be in range when the program runs; only the type matters here.
-                    place = Operand.Parse(System.Text.RegularExpressions.Regex.Replace(operand.Text, @"\[[^\[\]]*(\[[^\[\]]*\][^\[\]]*)*\]", index =>
-                        "[" + string.Join(',', index.Value.Split(',').Select(_ => "0")) + "]")).Resolve(program.Tags, controller.Tags);
-                }
+                place = operand.ResolveToCheck(program.Tags, controller.Tags);
             }
             catch (OperandException exception)
             {

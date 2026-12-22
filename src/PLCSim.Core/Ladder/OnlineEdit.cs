@@ -16,7 +16,7 @@ public sealed class OnlineEdit
         Original = routine;
         Pending = new Routine(routine.Name, routine.Language) { Text = routine.Text, IsPending = true };
         Pending.Diagram.CopyFrom(Micro800.MicroDiagram.FromXml(routine.Diagram.ToXml()));
-        Pending.Rungs.AddRange(routine.Rungs.Select(rung => Rung.Parse(rung.Text, rung.Comment)));
+        Pending.Rungs.AddRange(routine.Rungs.Select(rung => Rung.Read(rung.Text, rung.Comment)));
     }
 
     /// <summary>The routine the controller runs.</summary>

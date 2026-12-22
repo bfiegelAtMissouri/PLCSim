@@ -182,7 +182,7 @@ after it.
 | You made a mistake | Ctrl+Z undoes a change to a rung (Cmd+Z on a Mac). |
 | PLCSim shows a crash report | Choose **Report on GitHub**, or copy the report and send it to your instructor. |
 
-Save your work before you close PLCSim.
+PLCSim asks before it closes or opens another project if you have changes that are not saved.
 
 ## How far to trust it
 

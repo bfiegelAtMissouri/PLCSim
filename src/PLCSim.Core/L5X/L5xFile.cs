@@ -343,7 +343,8 @@ public static class L5xFile
                     continue;
                 }
                 var dimensions = ((string?)element.Attribute("Dimensions") ?? "").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)
-                    .Select(d => int.Parse(d, CultureInfo.InvariantCulture)).ToArray();
+                    .Select(d => int.TryParse(d, NumberStyles.None, CultureInfo.InvariantCulture, out int size) ? size
+                        : throw new FormatException($"{name} has the dimension {d}, which is not a size PLCSim can hold")).ToArray();
                 var tag = scope.Add(new Tag(name, type, dimensions));
                 tag.Description = ((string?)element.Element("Description") ?? "").Trim();
                 tag.SetInitial((string?)element.Attribute("Initial") ?? "");
