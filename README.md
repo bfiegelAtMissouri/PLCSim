@@ -9,6 +9,8 @@ logic before using Studio 5000 and the real controller in the lab; it does not r
 
 PLCSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic).
 
+Students: start with the [student guide](docs/GUIDE.md).
+
 ## Goal
 
 A program that runs in PLCSim behaves as it would on the real controller. Rockwell does not publish the controller's
