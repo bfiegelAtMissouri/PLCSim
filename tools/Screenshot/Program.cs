@@ -230,6 +230,37 @@ if (part is "" or "logix")
     Pump(300);
     Save("12-pid-fifo.png");
 
+    // The alarm, bit comparison, and data transition boxes, removed again before the next step.
+    tags.Add(new PLCSim.Core.Data.Tag("HighLevel", PLCSim.Core.Data.StructType.Predefined("ALARM_DIGITAL")!));
+    tags.Add(new PLCSim.Core.Data.Tag("LevelAlarm", PLCSim.Core.Data.StructType.Predefined("ALARM_ANALOG")!));
+    foreach (string control in new[] { "Compare", "Found" })
+    {
+        tags.Add(new PLCSim.Core.Data.Tag(control, PLCSim.Core.Data.StructType.Control));
+    }
+    foreach (string array in new[] { "Inputs", "Expected", "Changes" })
+    {
+        tags.Add(new PLCSim.Core.Data.Tag(array, PLCSim.Core.Data.AtomicType.Dint, 2));
+    }
+    int beforeAlarms = ladder.Routine!.Rungs.Count;
+    ladder.SelectedRung = beforeAlarms - 1;
+    foreach (var (name, first, second) in new[]
+    {
+        ("50-alarms.png", "XIC(Start)ALMD(HighLevel,0,0,0,0,500,0);", "ALMA(LevelAlarm,Level,0,0,0);"),
+        ("49-special.png", "XIC(Start)DDT(Inputs[0],Expected[0],Changes[0],Compare,40,0,Found,2,0);", "DTR(Pattern,16#0FFF,Expected[1])OTE(Motor);"),
+    })
+    {
+        rungText.Text = first;
+        Click("Insert as new rung");
+        rungText.Text = second;
+        Click("Insert as new rung");
+        ladderScroll.Offset = new Vector(0, ladderScroll.Extent.Height);
+        Pump(300);
+        Save(name);
+    }
+    ladder.Routine!.Rungs.RemoveRange(beforeAlarms, ladder.Routine.Rungs.Count - beforeAlarms);
+    ladder.SelectedRung = beforeAlarms - 1;
+    Pump(200);
+
     // An MCR zone with a swap of bytes, an average, a sort, and a size, removed again before the next step.
     tags.Add(new PLCSim.Core.Data.Tag("Readings", PLCSim.Core.Data.AtomicType.Dint, 4));
     tags.Add(new PLCSim.Core.Data.Tag("Mean", PLCSim.Core.Data.AtomicType.Real));

@@ -362,7 +362,12 @@ public static class L5xFile
                         L5kText.Read(tag, values);
                     }
                     DecoratedData.Read(tag, decorated);
-                    if (null != l5kData)
+                    if (data.FirstOrDefault(d => AlarmFormat == (string?)d.Attribute("Format")) is { } alarm)
+                    {
+                        ReadAlarm(tag, alarm);
+                        tag.FileData = ([.. tag.Data], data);
+                    }
+                    else if (null != l5kData)
                     {
                         // The L5K form has the local tags too. It is used only when its parameters agree with the ones the
                         // file gives by name; otherwise the file's data is kept to write back while the tag is unchanged.
@@ -641,6 +646,34 @@ public static class L5xFile
         new XElement("Tags", WriteTags(program.Tags)),
         new XElement("Routines", program.Routines.Select(WriteRoutine)));
 
+    /// <summary>The form Studio 5000 gives an alarm tag's settings in: attributes named for the parameters.</summary>
+    private const string AlarmFormat = "Alarm";
+
+    private static void ReadAlarm(Tag tag, XElement alarm)
+    {
+        foreach (var attribute in alarm.Elements().FirstOrDefault()?.Attributes() ?? [])
+        {
+            if (tag.Ref.Member(attribute.Name.LocalName) is { } place && !ReferenceEquals(place.Type, AtomicType.Lint))
+            {
+                place.SetFromText(attribute.Value switch { "true" => "1", "false" => "0", var other => other });
+            }
+        }
+    }
+
+    /// <summary>A file's own alarm data, with the settings as they are now.</summary>
+    private static XElement WriteAlarm(Tag tag, XElement original)
+    {
+        var alarm = new XElement(original);
+        foreach (var attribute in alarm.Elements().FirstOrDefault()?.Attributes() ?? [])
+        {
+            if (tag.Ref.Member(attribute.Name.LocalName) is { } place && !ReferenceEquals(place.Type, AtomicType.Lint))
+            {
+                attribute.Value = place.IsBoolean ? (place.GetBool() ? "true" : "false") : place.IsReal ? place.GetReal().ToString("R", CultureInfo.InvariantCulture) : place.Format();
+            }
+        }
+        return alarm;
+    }
+
     private static XElement WriteRoutine(Routine routine) => new("Routine",
         new XAttribute("Name", routine.Name),
         new XAttribute("Type", routine.Language switch { RoutineLanguage.StructuredText => "ST", RoutineLanguage.FunctionBlockDiagram => "FBD", _ => "RLL" }),
@@ -672,6 +705,7 @@ public static class L5xFile
             string.IsNullOrEmpty(tag.Description) ? null : new XElement("Description", new XCData(tag.Description)),
             DecoratedData.IsNeededFor(tag.Type)
                 ? tag.FileData is { } file && file.Read.AsSpan().SequenceEqual(tag.Data) ? file.Data.Select(data => new XElement(data))
+                    : tag.FileData?.Data.FirstOrDefault(d => AlarmFormat == (string?)d.Attribute("Format")) is { } alarm ? WriteAlarm(tag, alarm)
                     : DecoratedData.IsLayoutKnown(tag.Type)
                         ? new[] { new XElement("Data", new XAttribute("Format", "L5K"), new XCData(L5kText.Write(tag))), DecoratedData.Write(tag) }
                         : DecoratedData.Write(tag)

@@ -182,10 +182,24 @@ are not yet confirmed and need a measurement:
   not stated. Check RealTag := 7 / 2 * 1.0 on a controller (PLCSim gives 3.0). The order of operations (comparisons
   before AND, NOT after negation) is Rockwell's published table for structured text. The math status flags do not
   change. These instructions have a structured text form: COP, CPS, SIZE, SRT, JSR, SBR, RET, TND, EVENT, GSV, SSV, IOT,
-  UID, UIE, PID, SWPB, the ASCII string instructions, TONR, TOFR, RTOR, CTUD, OSRI, OSFI, and Add-On Instructions; the
-  others that Studio 5000 has (such as ALMD, MSG, BTDT, MVMT, and the process control instructions) are not simulated.
+  UID, UIE, PID, SWPB, the ASCII string instructions, TONR, TOFR, RTOR, CTUD, OSRI, OSFI, BTDT, MVMT, ALMD, ALMA, and
+  Add-On Instructions; the others that Studio 5000 has (such as MSG and the process control instructions) are not
+  simulated.
 - TOFR: PLCSim times only after TimerEnable has been set and cleared. 1756-RM018 says .ACC is not changed on the first
-  scan but not whether the timer then runs. The layout of FBD_TIMER, FBD_COUNTER, and FBD_ONESHOT is PLCSim's.
+  scan but not whether the timer then runs. The layout of FBD_TIMER, FBD_COUNTER, FBD_ONESHOT, FBD_BIT_FIELD_DISTRIBUTE,
+  and FBD_MASKED_MOVE is PLCSim's. BTDT with a bit number or a length out of range copies only Target, which has not
+  been checked.
+- ALMD and ALMA follow 1756-RM018. The layout of ALARM_DIGITAL and ALARM_ANALOG and the members PLCSim hides in them are
+  PLCSim's. 1756-RM018 gives the count of the rising rate alarm two names; PLCSim uses ROCPosAlarmCount. To check on a
+  controller: which bits of Status an ALMA sets for limits that are equal, whether an alarm that is unshelved when its
+  time runs out changes UnshelveTime, and what the first scan after prescan does with a ProgAck that is already set
+  (PLCSim waits for it to go off and on). Alarm messages, classes, the alarm log, and the alarm properties window are
+  not simulated.
+- An alarm tag of an opened file: PLCSim reads the settings whose names it knows and saves the file's own alarm data with
+  those settings as they are now, times excepted. An alarm tag made in PLCSim is saved in a form only PLCSim reads,
+  since no Studio 5000 export of one has been seen. Export a project with an ALMD and an ALMA to settle it.
+- FBC and DDT follow the flow charts of 1756-RM018, with one fault more: a Length past the end of the Source or
+  Reference array gives major fault type 4, code 20. Check on a controller what a Length past the array does.
 - FOR and BRK: PLCSim finishes the rung that holds a true BRK before leaving the routine, as for RET and TND. A Step
   Size of 0 never ends, and gives the watchdog fault.
 - GSV and SSV reach these objects and attributes: CST (CurrentValue), FaultLog (MajorEvents, MajorFaultBits,
@@ -371,15 +385,17 @@ Workbench (CCW) and a controller.
   The Style, Force Mask, External Access, and Constant columns, sorting, filtering, and program parameters are not
   there. Changing a tag's type keeps the values that fit, which has not been compared with Studio 5000.
 - PLCSim's Toolbox lists its instructions in the categories, order, and names of Studio 5000 version 38's Toolbox for
-  the 1769-L16ER (lab photos). Version 38 also offers these, which PLCSim does not simulate yet: Alarms (ALMA, ALMD),
-  HMI (HMIBC), Input/Output (MSG), Program Control (EOT, SFP, SFR), Special (DTR, DDT, FBC), and
-  the Equipment Phase, Equipment Sequence, and Motion categories, which need equipment phases or motion axes the lab
+  the 1769-L16ER (lab photos). Version 38 also offers these, which PLCSim leaves out: HMI (HMIBC), which needs
+  an operator panel of a kind the lab station does not have; Input/Output (MSG), which needs a second controller on a
+  network; Program Control (EOT, SFP, SFR), which serve sequential function charts, a language PLCSim lacks; and the
+  Equipment Phase, Equipment Sequence, and Motion categories, which need equipment phases or motion axes the lab
   station does not have. In the photo of Move/Logical a tooltip hides most of XOR's name; PLCSim shows "Bitwise
   Exclusive OR". A tooltip hides part of FSC's name in the photo of File/Misc.; PLCSim shows "File Search and Compare".
 - The AVE, STD, and SRT boxes show .EN, .DN, and .ER at their right, and their second row reads "Dim. To Vary", as
   does SIZE's; MCR, TND, UID, and UIE are drawn as boxes with no operands. Compare with Studio 5000's boxes.
 - The BSL, BSR, SQO, and SQL boxes show .EN and .DN at their right; FFL and LFL show .EN, .DN, and .EM, and FFU and
-  LFU .EU, .DN, and .EM. Compare with Studio 5000's boxes.
+  LFU .EU, .DN, and .EM. FBC and DDT show .EN, .DN, .FD, .IN, and .ER, ALMD .InAlarm and .Acked, and ALMA its four levels.
+  Compare with Studio 5000's boxes.
 - JSR, SBR, and RET parameters are added and removed in the rung text; the instruction box shows them but cannot add
   one. The box shows the input count as a row; compare with Studio 5000's JSR box, which may not show it.
 - Crash reports: whether the browser version's report of a crash that ends the app reaches the browser's storage

@@ -830,8 +830,7 @@ public sealed class LadderView : Control
         string text = element.OperandTexts[index];
         // Pseudo-operands (a timer's preset and accumulator, a sequencer's length and position) show the structure's
         // live values.
-        var (structureIndex, members) = Find(element.Mnemonic)?.PseudoOperands ?? (-1, []);
-        foreach (var (operand, memberName) in members)
+        foreach (var (structureIndex, operand, memberName) in (Find(element.Mnemonic)?.AllPseudoOperands ?? []).SelectMany(set => set.Members.Select(m => (set.Structure, m.Operand, m.Member))))
         {
             if (operand == index && structureIndex < element.OperandTexts.Count)
             {
@@ -970,6 +969,9 @@ public sealed class LadderView : Control
         "BSL" or "BSR" or "SQO" or "SQL" => ["EN", "DN"],
         "FFL" or "LFL" => ["EN", "DN", "EM"],
         "AVE" or "STD" or "SRT" or "FAL" or "FSC" => ["EN", "DN", "ER"],
+        "FBC" or "DDT" => ["EN", "DN", "FD", "IN", "ER"],
+        "ALMD" => ["InAlarm", "Acked"],
+        "ALMA" => ["HHInAlarm", "HInAlarm", "LInAlarm", "LLInAlarm"],
         "FFU" or "LFU" => ["EU", "DN", "EM"],
         _ => [],
     };

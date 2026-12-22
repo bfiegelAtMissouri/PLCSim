@@ -33,6 +33,8 @@ public static class InstructionSet
         new FunctionTimer("TONR", "Timer On Delay with Reset", offDelay: false, retentive: false),
         new FunctionTimer("TOFR", "Timer Off Delay with Reset", offDelay: true, retentive: false),
         new FunctionTimer("RTOR", "Retentive Timer On with Reset", offDelay: false, retentive: true), new FunctionCounter(),
+        new DataTransition(), new CompareBits(updatesReference: false), new CompareBits(updatesReference: true), new DigitalAlarm(), new AnalogAlarm(),
+        new MoveWithTarget(bitField: true), new MoveWithTarget(bitField: false),
         new FunctionOneShot(falling: false), new FunctionOneShot(falling: true),
     }.Concat(RealFunction.All()).ToDictionary(instruction => instruction.Mnemonic, StringComparer.OrdinalIgnoreCase);
 

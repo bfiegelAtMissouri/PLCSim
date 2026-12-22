@@ -32,6 +32,10 @@ internal static class Verifier
                 ? "JSR takes a routine name and the number of input parameters, as in JSR(Routine,0)."
                 : $"JSR's second operand is the number of input parameters, 0 to {element.OperandTexts.Count - 2}.";
         }
+        if (definition.CheckForm(element.OperandTexts.Count, inStructuredText) is { } form)
+        {
+            return form;
+        }
         var kinds = definition.OperandsFor(element.OperandTexts);
         if (element.OperandTexts.Count != kinds.Length)
         {
@@ -52,7 +56,7 @@ internal static class Verifier
                 continue;
             }
             // A pseudo-operand not yet entered (a new timer's preset) counts as 0, as the structure's member is.
-            if (OperandKind.Immediate == kinds[i] && "?" == text.Trim() && definition.PseudoOperands.Members.Any(m => m.Operand == i))
+            if (OperandKind.Immediate == kinds[i] && "?" == text.Trim() && definition.AllPseudoOperands.Any(set => set.Members.Any(m => m.Operand == i)))
             {
                 operands[i] = Operand.Parse("0");
                 continue;
@@ -446,15 +450,17 @@ internal static class Verifier
     {
         foreach (var element in elements)
         {
-            var (structureIndex, members) = element.Definition?.PseudoOperands ?? (-1, []);
-            if (structureIndex < 0 || element.Operands.Length <= members.Max(m => m.Operand))
+            foreach (var (structureIndex, members) in element.Definition?.AllPseudoOperands ?? [])
             {
-                continue;
-            }
-            var structure = element.Operands[structureIndex].Resolve(program.Tags, controller.Tags);
-            foreach (var (operand, member) in members)
-            {
-                structure.Member(member)!.Value.SetInteger((long)element.Operands[operand].Constant!.Value);
+                if (structureIndex < 0 || element.Operands.Length <= members.Max(m => m.Operand))
+                {
+                    continue;
+                }
+                var structure = element.Operands[structureIndex].Resolve(program.Tags, controller.Tags);
+                foreach (var (operand, member) in members)
+                {
+                    structure.Member(member)!.Value.SetInteger((long)element.Operands[operand].Constant!.Value);
+                }
             }
         }
     }

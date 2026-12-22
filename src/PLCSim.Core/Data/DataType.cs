@@ -250,6 +250,10 @@ public sealed class StructType : DataType
         "STRING" => String,
         "FBD_TIMER" => Instructions.FunctionTypes.Timer,
         "FBD_COUNTER" => Instructions.FunctionTypes.Counter,
+        "ALARM_DIGITAL" => Instructions.AlarmTypes.Digital,
+        "ALARM_ANALOG" => Instructions.AlarmTypes.Analog,
+        "FBD_BIT_FIELD_DISTRIBUTE" => Instructions.FunctionTypes.BitField,
+        "FBD_MASKED_MOVE" => Instructions.FunctionTypes.MaskedMove,
         "FBD_ONESHOT" => Instructions.FunctionTypes.OneShot,
         _ => null,
     };

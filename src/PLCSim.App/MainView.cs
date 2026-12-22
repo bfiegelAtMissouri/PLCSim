@@ -1516,7 +1516,7 @@ public sealed class MainView : UserControl
         LadderEdit.SetOperand(element, index, text);
         // A pseudo-operand entered in the rung (a timer's preset, a sequencer's position) goes into its structure.
         var definition = controller.FindInstruction(element.Mnemonic);
-        if (null != definition && definition.PseudoOperands.Members.Any(m => m.Operand == index)
+        if (null != definition && definition.AllPseudoOperands.Any(set => set.Members.Any(m => m.Operand == index))
             && ladder.EditCursor?.Rung is { } rung && 0 == controller.VerifyRung(Program, rung, Routine).Count)
         {
             controller.ApplyInstructionValues(Program, element);

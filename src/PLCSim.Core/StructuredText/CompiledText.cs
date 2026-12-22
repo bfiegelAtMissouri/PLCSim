@@ -32,6 +32,7 @@ internal sealed class CompiledText : ICompiledText
     [
         "COP", "CPS", "SIZE", "SRT", "JSR", "SBR", "RET", "TND", "EVENT", "GSV", "SSV", "IOT", "UID", "UIE", "PID", "SWPB", "CONCAT", "DELETE", "FIND",
         "INSERT", "MID", "DTOS", "RTOS", "STOD", "STOR", "UPPER", "LOWER", "TONR", "TOFR", "RTOR", "CTUD", "OSRI", "OSFI",
+        "ALMA", "ALMD", "BTDT", "MVMT",
     ];
 
     private readonly IReadOnlyList<Statement> statements;

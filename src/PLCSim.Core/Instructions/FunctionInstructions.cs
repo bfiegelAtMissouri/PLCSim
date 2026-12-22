@@ -36,6 +36,15 @@ public static class FunctionTypes
         new("Remainder", AtomicType.Dint, 24, Hidden: true),
     ], Enabled) { WritesMembers = true, HasKnownLayout = false };
 
+    private static StructType Move(string name, params string[] inputs) => AlarmTypes.Layout(name,
+        [("EnableIn", AtomicType.Bool, false), .. inputs.Select(input => (input, (DataType)AtomicType.Dint, false)), ("EnableOut", AtomicType.Bool, false), ("Dest", AtomicType.Dint, false)], Enabled);
+
+    /// <summary>FBD_BIT_FIELD_DISTRIBUTE, for BTDT.</summary>
+    public static readonly StructType BitField = Move("FBD_BIT_FIELD_DISTRIBUTE", "Source", "SourceBit", "Length", "DestBit", "Target");
+
+    /// <summary>FBD_MASKED_MOVE, for MVMT.</summary>
+    public static readonly StructType MaskedMove = Move("FBD_MASKED_MOVE", "Source", "Mask", "Target");
+
     /// <summary>FBD_COUNTER, for CTUD.</summary>
     public static readonly StructType Counter = new("FBD_COUNTER", 12,
     [

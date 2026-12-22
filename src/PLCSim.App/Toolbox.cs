@@ -25,6 +25,7 @@ public sealed class Toolbox : UserControl
     [
         ("Common", [("Rung", "Rung"), ("Branch", "Branch"), ("Leg", "Branch Level")]),
         ("Advanced Math", [("LOG", "Log Base 10"), ("LN", "Natural Log"), ("EXPT", "X To Power Of Y")]),
+        ("Alarms", [("ALMA", "Analog Alarm"), ("ALMD", "Digital Alarm")]),
         ("ASCII Conversion",
         [
             ("DTOS", "DINT to String"), ("LOWER", "Lower Case"), ("RTOS", "Real to String"), ("STOD", "String To DINT"),
@@ -83,7 +84,7 @@ public sealed class Toolbox : UserControl
             ("UIE", "User Interrupt Enable"),
         ]),
         ("Sequencer", [("SQI", "Sequencer Input"), ("SQL", "Sequencer Load"), ("SQO", "Sequencer Output")]),
-        ("Special", [("PID", "PID")]),
+        ("Special", [("DTR", "Data Transition"), ("DDT", "Diagnostic Detect"), ("FBC", "File Bit Comparison"), ("PID", "PID")]),
         ("Timer/Counter",
         [
             ("CTD", "Count Down"), ("CTU", "Count Up"), ("RES", "Reset"), ("RTO", "Retentive Timer On Delay"),

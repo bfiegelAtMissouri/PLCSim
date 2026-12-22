@@ -35,11 +35,12 @@ is not yet simulated or not yet checked.
   (CPT, ADD, SUB, MUL, DIV, MOD, ABS, NEG, SQRT), advanced math (LOG, LN, EXPT), trigonometry (SIN, COS, TAN, ASIN,
   ACOS, ATAN), move and logical (MOVE, MVM, BTD, CLR, AND, OR, XOR, NOT, SWPB), math conversion (DEG, RAD, TRUNC,
   TO_BCD, BCD_TO), file (COP, CPS, FLL, FAL, FSC, SIZE, AVE, STD, SRT), bit shift (BSL, BSR), FIFO and LIFO (FFL, FFU,
-  LFL, LFU), sequencer (SQI, SQO, SQL), PID with its PID data type, program control (JSR, SBR, RET, JMP, LBL, MCR, TND,
-  UID, UIE, FOR, BRK, EVENT), system values (GSV, SSV), immediate output (IOT), ASCII strings (CONCAT, DELETE, FIND,
-  INSERT, MID, DTOS, RTOS, STOD, STOR, UPPER, LOWER) with the STRING data type, NOP, and AFI. CPT and CMP take
-  expressions with Logix's operators, functions, and order of operation. Rungs written with the earlier names (EQU, GRT,
-  MOV, SQR, XPY, and the others) are read under the new names, as Studio 5000 converts them.
+  LFL, LFU), sequencer (SQI, SQO, SQL), PID with its PID data type, alarms (ALMD, ALMA), changes and differences between
+  bits (DTR, FBC, DDT), program control (JSR, SBR, RET, JMP, LBL, MCR, TND, UID, UIE, FOR, BRK, EVENT), system values
+  (GSV, SSV), immediate output (IOT), ASCII strings (CONCAT, DELETE, FIND, INSERT, MID, DTOS, RTOS, STOD, STOR, UPPER,
+  LOWER) with the STRING data type, NOP, and AFI. CPT and CMP take expressions with Logix's operators, functions, and
+  order of operation. Rungs written with the earlier names (EQU, GRT, MOV, SQR, XPY, and the others) are read under the
+  new names, as Studio 5000 converts them.
 - A window arranged so that what students learn carries over to Studio 5000: a Controller Organizer (tags, tasks,
   programs, routines, and the I/O configuration) at the left, the open routines and tag lists as tabs in the middle, a
   Toolbox at the right, the controller's status lights and mode at the top, and a status bar with the rung position at
@@ -47,7 +48,7 @@ is not yet simulated or not yet checked.
 - A graphical ladder editor. Rungs have their numbers in a margin, outputs against the right rail, alias tags with the
   I/O point they stand for in angle brackets, instruction boxes with their status bits (EN, DN) at the right, and an
   (End) marker. In Run, the rails turn green and each true instruction and status bit is marked with green bars. The
-  Toolbox lists the instructions by category (Common, Advanced Math, ASCII Conversion, ASCII String, Bit, Compare,
+  Toolbox lists the instructions by category (Common, Advanced Math, Alarms, ASCII Conversion, ASCII String, Bit, Compare,
   Compute/Math, File/Misc., File/Shift, For/Break, Input/Output, Math Conversions, Move/Logical, Program Control,
   Sequencer, Special, Timer/Counter, Trigonometry) with a search box; click an instruction, a branch, or a place on a
   wire to select it, then click a Toolbox entry to insert there. Click an operand to type a tag name or number, or
@@ -70,7 +71,7 @@ is not yet simulated or not yet checked.
   things PLCSim cannot run yet (Function Block Diagram and Sequential Function Chart routines, for example); they are
   listed when the file opens, and saving the project keeps them as they were.
 - Structured text routines (assignments, IF, CASE, FOR, WHILE, REPEAT, and instructions, with TONR, TOFR, RTOR, CTUD,
-  OSRI, and OSFI), which ladder can call and which can call ladder, with verify errors by line.
+  OSRI, OSFI, BTDT, and MVMT), which ladder can call and which can call ladder, with verify errors by line.
 - Add-On Instructions: make one from its parameters and local tags, write its logic in ladder or structured text, and
   use it from the Toolbox. Each use keeps its own local tags, and the Prescan and EnableInFalse routines run as Rockwell
   documents.

@@ -35,14 +35,15 @@ public sealed class OperandEditor
     private Func<IEnumerable<string>>? candidates;
 
     /// <summary>The data types a new tag can have.</summary>
-    public static readonly string[] BuiltInTypeNames = ["BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER", "CONTROL", "PID", "STRING"];
+    public static readonly string[] BuiltInTypeNames = ["BOOL", "DINT", "INT", "SINT", "REAL", "TIMER", "COUNTER", "CONTROL", "PID", "STRING", "ALARM_DIGITAL", "ALARM_ANALOG"];
 
     /// <summary>The data types a new tag in a project can have, then its user-defined ones and
     /// Add-On Instructions, and last the structures of structured text's timers, counters, and one-shots.</summary>
     public static List<string> TypeNames(Controller? controller) => null != controller?.Micro820
         ? [.. Core.Micro800.MicroTypes.All.Select(type => type.Name)]
         : [.. BuiltInTypeNames, .. controller?.UserTypes.All.Select(type => type.Name) ?? [],
-            .. controller?.UserTypes.AddOns.Select(addOn => addOn.Name) ?? [], "FBD_TIMER", "FBD_COUNTER", "FBD_ONESHOT"];
+            .. controller?.UserTypes.AddOns.Select(addOn => addOn.Name) ?? [], "FBD_TIMER", "FBD_COUNTER", "FBD_ONESHOT",
+            "FBD_BIT_FIELD_DISTRIBUTE", "FBD_MASKED_MOVE"];
 
     /// <summary>Reads array dimensions such as 10 or 4,5: an empty list for no text, or null when they are not
     /// valid.</summary>

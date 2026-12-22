@@ -134,6 +134,13 @@ public abstract class Instruction
     /// </summary>
     public virtual (int Structure, (int Operand, string Member)[] Members) PseudoOperands => (-1, []);
 
+    /// <summary>All of an instruction's pseudo-operands, for one that has two structures (FBC and DDT).</summary>
+    public virtual IEnumerable<(int Structure, (int Operand, string Member)[] Members)> AllPseudoOperands => [PseudoOperands];
+
+    /// <summary>For an instruction whose operands differ between ladder and structured text (ALMD): what is wrong with their
+    /// number, or null.</summary>
+    public virtual string? CheckForm(int operands, bool inStructuredText) => null;
+
     /// <summary>A further check of an instruction's operands once each has the right kind (a bit number within its
     /// tag's bits), or null when they are valid. <paramref name="resolve"/> gives the place a tag operand names.</summary>
     public virtual string? CheckOperands(IReadOnlyList<Operand> operands, Func<Operand, DataRef> resolve) => null;
