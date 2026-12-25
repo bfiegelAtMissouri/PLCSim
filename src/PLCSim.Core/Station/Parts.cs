@@ -85,11 +85,14 @@ public sealed class Light : Part
 
     public Terminal Minus { get; }
 
-    public bool Lit { get; private set; }
+    public bool Lit => Brightness > 0;
+
+    /// <summary>The share of the time it has power, 0 to 1, which the eye sees as brightness.</summary>
+    public double Brightness { get; private set; }
 
     public override bool Update(Station station)
     {
-        Lit = Potential.Plus24 == station.PotentialOf(Plus) && Potential.Zero == station.PotentialOf(Minus);
+        Brightness = Potential.Zero == station.PotentialOf(Minus) ? station.ShareOn(Plus) : 0;
         return false;
     }
 }

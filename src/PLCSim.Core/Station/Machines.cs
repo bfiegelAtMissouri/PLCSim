@@ -90,18 +90,28 @@ public sealed class DcMotor : Part
     }
 
     /// <summary>1 forward, -1 in reverse, 0 while it stands.</summary>
-    public int Direction { get; private set; }
+    public int Direction => Math.Sign(Speed);
+
+    /// <summary>The speed as a share of full speed, negative in reverse. An output that switches fast sets it by the share of
+    /// the time it is on.</summary>
+    public double Speed { get; private set; }
 
     /// <summary>The shaft's angle in degrees.</summary>
     public double Angle { get; private set; }
 
-    public override void Advance(double seconds) => Angle = (Angle + Direction * DegreesPerSecond * seconds) % 360;
+    public override void Advance(double seconds) => Angle = (Angle + Speed * DegreesPerSecond * seconds) % 360;
 
     public override bool Update(Station station)
     {
-        Direction = DirectionOf(station.PotentialOf(Terminal("M+")), station.PotentialOf(Terminal("M-")));
+        Speed = DriveOf(station, Terminal("M+"), Terminal("M-"));
         return false;
     }
+
+    /// <summary>How hard two jacks drive a motor, -1 to 1, negative in reverse.</summary>
+    internal static double DriveOf(Station station, Terminal plus, Terminal minus) =>
+        null != station.PulsesAt(plus) && Potential.Zero == station.PotentialOf(minus) ? station.ShareOn(plus)
+            : null != station.PulsesAt(minus) && Potential.Zero == station.PotentialOf(plus) ? -station.ShareOn(minus)
+            : DirectionOf(station.PotentialOf(plus), station.PotentialOf(minus));
 
     /// <summary>The way a motor turns with these potentials on its two jacks.</summary>
     internal static int DirectionOf(Potential plus, Potential minus) => (plus, minus) switch
@@ -257,7 +267,10 @@ public sealed class HeaterBlock(string id, string label) : PoweredPart(id, label
     /// <summary>The block's temperature in degrees Celsius.</summary>
     public double Celsius { get; private set; } = Room;
 
-    public bool Heating { get; private set; }
+    public bool Heating => heat > 0;
+
+    /// <summary>The share of the time HEAT is on, 0 to 1, for an output that switches fast.</summary>
+    private double heat;
 
     public bool FanOn { get; private set; }
 
@@ -266,11 +279,18 @@ public sealed class HeaterBlock(string id, string label) : PoweredPart(id, label
 
     protected override (string, double)? AnalogOutput => ("TEMP", Celsius / 10);
 
-    protected override void ReadInputs(Func<string, bool> isOn, Func<string, double?> volts) => (Heating, FanOn) = (isOn("HEAT"), isOn("FAN"));
+    protected override void ReadInputs(Func<string, bool> isOn, Func<string, double?> volts) => FanOn = isOn("FAN");
+
+    public override bool Update(Station station)
+    {
+        bool changed = base.Update(station);
+        heat = HasPower ? station.ShareOn(Terminal("HEAT")) : 0;
+        return changed;
+    }
 
     public override void Advance(double seconds)
     {
-        double settles = Room + (Heating ? FanOn ? 25 : 70 : 0);
+        double settles = Room + heat * (FanOn ? 25 : 70);
         Celsius += (settles - Celsius) * (1 - Math.Exp(-seconds / (FanOn ? 8 : 20)));
         FanAngle = (FanAngle + (FanOn ? 500 * seconds : 0)) % 360;
     }

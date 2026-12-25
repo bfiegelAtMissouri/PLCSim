@@ -9,7 +9,7 @@ It simulates two controllers. Use the part of this guide for the one in your cou
 | Controller | In PLCSim | The lab's software |
 | --- | --- | --- |
 | CompactLogix 1769-L16ER-BB1B | The lab station, already wired | Studio 5000 Logix Designer |
-| Micro820 2080-LC20-20QWB | A bench that you wire yourself | Connected Components Workbench (CCW) |
+| Micro820 2080-LC20-20QWB or 20QBB | A bench that you wire yourself | Connected Components Workbench (CCW) |
 
 ## Start PLCSim
 
@@ -110,6 +110,39 @@ XIC(Local:1:I.Data.0)XIC(Local:1:I.Data.1)OTE(Local:1:O.Data.2);
 
 The square brackets make a branch: two paths side by side. To draw one, use Branch in the Toolbox.
 </details>
+
+### Count a fast encoder
+
+An encoder on a motor makes pulses that a program can count to know how far the motor has turned. A fast one makes them
+quicker than the controller reads its inputs. A counter module counts them by itself, and the program reads the count.
+
+1. Click **New**, then **CompactLogix lab station**.
+2. Click **Add part**, **Counter modules**, and **1734-IK, for the CompactLogix**. The module, CT4, goes in slot 4, so its tags
+   are `Local:4:I` and `Local:4:O`.
+3. Click **Add part**, **Encoders, stepper, and servo**, and **Motor with fast encoder**.
+4. Click **Settings...** on CT4. Choose **Encoder X4** and the **5 kHz** filter, and click **OK**. The default filter, 50 Hz,
+   would not let such fast pulses through.
+5. Add these leads.
+
+| From | To | Why |
+| --- | --- | --- |
+| Terminal strip 24 V | ME1, 24V | Power for the encoder |
+| Terminal strip 0 V | ME1, 0V | Power for the encoder |
+| ME1, A | CT4, A | The encoder's first signal |
+| ME1, B | CT4, B | Its second, which tells the direction |
+| ME1, 0V | CT4, Aret | The return of A |
+| CT4, Aret | CT4, Bret | The return of B |
+| Terminal strip 24 V | ME1, M+ | The motor runs |
+| ME1, 0V | ME1, M- | The motor's return |
+
+6. Enter these two rungs, and click **Run**. DI 4 sets the count to 0, and DO 0 comes on after 20 turns of 1000 counts.
+
+```logix
+GE(Local:4:I.PresentData,20000)OTE(Local:1:O.Data.0);
+XIC(Local:1:I.Data.4)OTE(Local:4:O.Control.0);
+```
+
+Studio 5000 may have other names for the members `PresentData` and `Control`, which nobody has checked yet.
 
 ### Take your work to the lab
 
@@ -228,6 +261,18 @@ is; it counts the steps. So it must first find a place it knows, called home.
 
 Try this: change the two timers from `T#50ms` to `T#20ms`. The slide moves faster, and the count is still right. The outputs
 of this Micro820 are relays, which would wear out if they stepped a real motor all day. Real machines use transistor outputs.
+
+### Hold a motor's speed
+
+1. Click **New**, then **Micro820 motor speed control**, and then **Run**.
+2. Turn the switch SS1 on. The motor speeds up to what the knob asks for. Turn the knob with the scroll wheel, and the motor
+   follows.
+3. Click **Load off** on the motor to put a load on it. It slows down, and the program brings it back to its speed. The meter
+   shows that it takes more voltage now.
+
+Output 6 of this Micro820 switches on and off 1000 times each second. The longer it is on each time, the faster the motor turns.
+This is called pulse width modulation (PWM). The module PLC1-1 is a high-speed counter that measures the speed from the
+encoder.
 
 ### Go further
 

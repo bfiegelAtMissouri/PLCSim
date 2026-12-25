@@ -1,0 +1,31 @@
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="38.03" TargetName="StartWarning" TargetType="Controller" ContainsContext="false">
+  <Controller Use="Target" Name="StartWarning" ProcessorType="1769-L16ER-BB1B" MajorRev="38" MinorRev="11">
+    <Tags>
+      <Tag Name="StartButton" TagType="Alias" AliasFor="Local:1:I.Data.2" />
+      <Tag Name="StopButton" TagType="Alias" AliasFor="Local:1:I.Data.3" />
+      <Tag Name="Conveyor" TagType="Alias" AliasFor="Local:1:O.Data.0" />
+      <Tag Name="WarningLight" TagType="Alias" AliasFor="Local:1:O.Data.5" />
+    </Tags>
+    <Programs>
+      <Program Name="MainProgram" MainRoutineName="MainRoutine">
+        <Tags />
+        <Routines>
+          <Routine Name="MainRoutine" Type="RLL">
+            <RLLContent>
+              <Rung Number="0" Type="N">
+                <Text><![CDATA[;]]></Text>
+              </Rung>
+            </RLLContent>
+          </Routine>
+        </Routines>
+      </Program>
+    </Programs>
+    <Tasks>
+      <Task Name="MainTask" Type="CONTINUOUS" Priority="10" Watchdog="500" DisableUpdateOutputs="false" InhibitTask="false">
+        <ScheduledPrograms>
+          <ScheduledProgram Name="MainProgram" />
+        </ScheduledPrograms>
+      </Task>
+    </Tasks>
+  </Controller>
+</RSLogix5000Content>

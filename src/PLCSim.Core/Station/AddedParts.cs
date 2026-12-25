@@ -57,7 +57,8 @@ public sealed class Voltmeter : Part
 
     public override bool Update(Station station)
     {
-        Reading = station.VoltsAt(Plus) - station.VoltsAt(Minus);
+        // Of a signal that switches fast, a meter shows the average.
+        Reading = (station.PulsesAt(Plus) is { } train ? 24 * train.Width : station.VoltsAt(Plus)) - station.VoltsAt(Minus);
         return false;
     }
 }
@@ -72,16 +73,34 @@ public sealed class Voltmeter : Part
 /// <param name="Height">The height it takes in the drawing.</param>
 public sealed record PartKind(string Key, string Group, string Name, string Prefix, Func<string, Part> Create, double Width = 92, double Height = 106)
 {
+    /// <summary>The name a new one gets, when that is not the first free number.</summary>
+    internal Func<Station, string?>? NextName { get; init; }
+
+    /// <summary>Why one cannot be added to a station, or null when it can.</summary>
+    public Func<Station, string?> WhyNot { get; internal init; } = _ => null;
+
+    /// <summary>Whether it is a controller, with a program that is given when it is added.</summary>
+    public bool IsController => ReferenceEquals(this, Micro820) || ReferenceEquals(this, Micro820Transistor);
+
     private const string Switches = "Buttons and switches", Lights = "Lights and buzzer", Meters = "Knob, meters, and digits", Relays = "Relays and terminals",
-        Sensors = "Sensors", Motion = "Encoders, stepper, and servo", Machines = "Motors and machines", Modules = "Lab station modules";
+        Sensors = "Sensors", Motion = "Encoders, stepper, and servo", Machines = "Motors and machines", Modules = "Lab station modules",
+        Counters = "Counter modules";
 
     /// <summary>A Micro820 controller. It has a program of its own, given when it is added.</summary>
     public static readonly PartKind Micro820 = new("Micro820", "", "Micro820 controller...", "PLC", id => new Micro820Terminals(id), 520, 190);
+
+    /// <summary>The Micro820 with transistor outputs, one of which can switch at up to 5 kHz.</summary>
+    public static readonly PartKind Micro820Transistor = new("Micro820QBB", "", "Micro820, transistor outputs...", "PLC",
+        id => new Micro820Terminals(id, ControllerModel.Micro820Transistor), 520, 190);
+
+    /// <summary>The kind of part that has a model of controller.</summary>
+    public static PartKind For(ControllerModel model) => ReferenceEquals(ControllerModel.Micro820Transistor, model) ? Micro820Transistor : Micro820;
 
     /// <summary>The parts, in the order of the menu.</summary>
     public static IReadOnlyList<PartKind> All { get; } =
     [
         Micro820,
+        Micro820Transistor,
         new("ButtonOpen", Switches, "Pushbutton, normally open", "PB", id => new Switch(id, id, SwitchKind.Pushbutton, false, JackColor.Yellow)),
         new("ButtonClosed", Switches, "Pushbutton, normally closed", "PB", id => new Switch(id, id, SwitchKind.Pushbutton, true, JackColor.Yellow)),
         new("EmergencyStop", Switches, "Emergency stop", "ES", id => new Switch(id, id, SwitchKind.EmergencyStop, true, JackColor.Yellow)),
@@ -111,6 +130,7 @@ public sealed record PartKind(string Key, string Group, string Name, string Pref
         new("Distance", Sensors, "Distance sensor, 0 to 10 V", "DS", id => new DistanceSensor(id, id) { Knob = 0.5 }, 170, 116),
         new("Encoder", Motion, "Encoder with handwheel", "EN", id => new HandEncoder(id, id), 180, 130),
         new("EncoderMotor", Motion, "Motor with encoder", "ME", id => new EncoderMotor(id, id), 220, 126),
+        new("FastEncoderMotor", Motion, "Motor with fast encoder", "ME", id => new EncoderMotor(id, id, isFast: true), 220, 126),
         new("Stepper", Motion, "Stepper motor with slide", "SM", id => new StepperSlide(id, id), 290, 130),
         new("Servo", Motion, "Servo motor with arm", "SV", id => new ServoArm(id, id) { Knob = 0.5 }, 230, 146),
         new("Motor", Machines, "Motor, 24 V", "M", id => new DcMotor(id, id), 92, 126),
@@ -124,6 +144,10 @@ public sealed record PartKind(string Key, string Group, string Name, string Pref
         new("ButtonsAndLights", Modules, "Pushbuttons and lights", "BL", DeviceModule.ButtonsAndLights, 200, 260),
         new("SwitchBox", Modules, "Switch and light box", "BX", DeviceModule.SwitchAndLightBox, 370, 196),
         new("RelayPanel", Modules, "DC relay panel", "RP", DeviceModule.RelayPanel, 170, 226),
+        new("Counter1734", Counters, "1734-IK, for the CompactLogix", CounterTerminals.Prefix, id => new CounterTerminals(id), 190, 176)
+            { NextName = CounterTerminals.NextName, WhyNot = CounterTerminals.WhyNot },
+        new("CounterPlugIn", Counters, "2080-MOT-HSC plug-in, for a Micro820", "PLC", id => new HighSpeedCounterTerminals(id), 220, 136)
+            { NextName = HighSpeedCounterTerminals.NextName, WhyNot = HighSpeedCounterTerminals.WhyNot },
     ];
 
     private static PartKind LightOf(LightColor color) =>

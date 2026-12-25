@@ -91,6 +91,12 @@ public sealed class StationView : Control
     /// <summary>Raised when an added controller is clicked, to open its program.</summary>
     public event Action<Micro820Terminals>? ControllerChosen;
 
+    /// <summary>Raised to see or change the settings of a counter module.</summary>
+    public event Action<CounterTerminals>? SettingsWanted;
+
+    /// <summary>Raised when a module has been taken off a controller.</summary>
+    public event Action? ModuleRemoved;
+
     /// <summary>Raised when an added controller is right-clicked, since removing it would lose its program.</summary>
     public event Action<AddedPart>? RemovalAsked;
 
@@ -182,11 +188,19 @@ public sealed class StationView : Control
                 {
                     RemovalAsked?.Invoke(unwanted);
                 }
+                else if (PLCSim.Core.Station.Station.WhyNotRemove(unwanted) is { } reason)
+                {
+                    Message?.Invoke(reason);
+                }
                 else
                 {
                     Station.RemovePart(unwanted);
                     Message?.Invoke($"Removed {unwanted.Part.Label} and its leads.");
                     Changed?.Invoke();
+                    if (unwanted.Part is CounterTerminals)
+                    {
+                        ModuleRemoved?.Invoke();
+                    }
                 }
                 InvalidateVisual();
             }
@@ -467,7 +481,10 @@ public sealed class StationView : Control
             LightColor.Blue => (Color.FromRgb(0x50, 0xA0, 0xFF), Color.FromRgb(0x14, 0x28, 0x68)),
             _ => (Colors.White, Colors.Gray),
         };
-        var brush = new SolidColorBrush(light.Lit ? on : off);
+        // An eye sees an output that switches fast as dimmer light, though not in proportion.
+        double seen = Math.Sqrt(light.Brightness);
+        byte Mixed(byte dark, byte bright) => (byte)(dark + (bright - dark) * seen);
+        var brush = new SolidColorBrush(Color.FromRgb(Mixed(off.R, on.R), Mixed(off.G, on.G), Mixed(off.B, on.B)));
         if (round)
         {
             dc!.DrawEllipse(brush, Outline, area.Center, area.Width / 2, area.Height / 2);
@@ -478,7 +495,7 @@ public sealed class StationView : Control
         }
         if (light.Lit)
         {
-            dc!.DrawEllipse(new SolidColorBrush(Color.FromArgb(0x50, on.R, on.G, on.B)), null, area.Center, area.Width * 0.9, area.Height * 0.9);
+            dc!.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(0x50 * seen), on.R, on.G, on.B)), null, area.Center, area.Width * 0.9, area.Height * 0.9);
         }
     }
 
@@ -616,7 +633,7 @@ public sealed class StationView : Control
         Label("Analog In", area.X + 46, area.Y + 170, LabelYellow, 11, true);
         Label($"{analog.KnobVolts.ToString("0.00", CultureInfo.InvariantCulture)} V", area.X + 46, area.Y + 120, Brushes.White, 9);
         var rocker = new Rect(area.X + 112, area.Y + 138, 16, 28);
-        dc.DrawRectangle(Brushes.Black, Outline, rocker, 2, 2);
+        dc!.DrawRectangle(Brushes.Black, Outline, rocker, 2, 2);
         dc.FillRectangle(Brushes.DimGray, analog.On ? new Rect(rocker.X + 3, rocker.Y + 3, 10, 10) : new Rect(rocker.X + 3, rocker.Bottom - 13, 10, 10));
         hits.Add(new FixtureSwitchHit(rocker.Inflate(4), analog));
         Label("On/Off", area.X + 120, area.Y + 120, LabelYellow, 11, true);
@@ -850,6 +867,22 @@ public sealed class StationView : Control
                 Label(row[i].Name, x, y + 9, Brushes.Black, 8);
             }
         }
+        // A row of first terminals over a row of second ones, with a light for each input.
+        void Pairs(double y, IReadOnlyList<Terminal> terminals, int columns, Func<int, bool> isOn)
+        {
+            for (int i = 0; i < columns; ++i)
+            {
+                double x = area.X + area.Width * (2 * i + 1) / (2 * columns);
+                Jack(terminals[2 * i], x, y);
+                Label(terminals[2 * i].Name, x, y + 9, Brushes.Black, 8);
+                Jack(terminals[2 * i + 1], x, y + 38);
+                Label(terminals[2 * i + 1].Name, x, y + 47, Brushes.Black, 8);
+                if (i < PulseInputs.Count)
+                {
+                    dc!.DrawEllipse(isOn(i) ? LedAmber : LedOff, null, new Point(x - 17, y), 3, 3);
+                }
+            }
+        }
         void AllJacks() => Jacks(jacks, [.. added.Part.Terminals.Select(terminal => (terminal, terminal.Name))]);
         switch (added.Part)
         {
@@ -1013,9 +1046,27 @@ public sealed class StationView : Control
                 break;
             case EncoderMotor motor:
                 Disc(new Point(area.X + 46, area.Y + 54), 30, motor.Angle);
-                Label(motor.Direction switch { 1 => "Forward", -1 => "Reverse", _ => "Stopped" }, area.X + 124, area.Y + 32, Brushes.Black, 10);
-                Channels(motor, area.X + 104, area.Y + 60);
+                Label(motor.Direction switch { 1 => "Forward", -1 => "Reverse", _ => "Stopped" } + (motor.IsFast ? $", {100 * Math.Abs(motor.Speed):0}%" : ""), area.X + 124, area.Y + 26, Brushes.Black, 10);
+                Channels(motor, area.X + 104, area.Y + (motor.IsFast ? 48 : 60));
+                if (motor.IsFast)
+                {
+                    PushKey(motor.Loaded ? "Load on" : "Load off", new Rect(area.X + 168, area.Y + 44, 46, 20), () => motor.Loaded = !motor.Loaded);
+                    Label($"{Math.Abs(motor.Hertz):0} cycles/s", area.X + 150, area.Y + 76, Brushes.DimGray, 9);
+                }
                 AllJacks();
+                break;
+            case CounterTerminals counter:
+                Label($"1734-IK, slot {counter.Module.Slot}", area.X + 58, area.Y + 20, Brushes.DimGray, 9);
+                PushKey("Settings...", new Rect(area.X + 118, area.Y + 20, 62, 20), () => SettingsWanted?.Invoke(counter));
+                Label(CounterKind.RateMeasurement == counter.Module.Settings.Kind ? $"{counter.Module.Present} Hz" : $"{counter.Module.Present}", area.Center.X, area.Y + 48, Brushes.Black, 17, true);
+                Label(CounterPanel.NameOf(counter.Module.Settings.Kind), area.Center.X, area.Y + 70, Brushes.DimGray, 9);
+                Pairs(area.Y + 104, counter.Terminals, 3, counter.Module.IsOn);
+                break;
+            case HighSpeedCounterTerminals plugIn:
+                Label($"2080-MOT-HSC, plug-in slot {plugIn.Slot}", area.Center.X, area.Y + 19, Brushes.DimGray, 9);
+                Label($"{plugIn.Counter.Accumulator}", area.X + 70, area.Y + 32, Brushes.Black, 15, true);
+                Label(plugIn.Counter.IsCounting ? "Counting" : "Stopped", area.X + 166, area.Y + 36, plugIn.Counter.IsCounting ? Brushes.DarkGreen : Brushes.DimGray, 10);
+                Pairs(area.Y + 66, plugIn.Terminals, 4, plugIn.Counter.IsOn);
                 break;
             case StepperSlide slide:
                 Disc(new Point(area.X + 34, area.Y + 52), 22, slide.Angle);
@@ -1358,7 +1409,7 @@ public sealed class StationView : Control
             }
         }
         Block(Micro820Terminals.InputBlock, area.Y + 18, area.Y + 33);
-        Block(Micro820Terminals.OutputBlock, area.Bottom - 18, area.Bottom - 42);
+        Block(micro.OutputBlock, area.Bottom - 18, area.Bottom - 42);
 
         // The status lights: run and fault, then a number for each input and output, lit as the real one lights it.
         double left = area.X + 10;
@@ -1381,11 +1432,15 @@ public sealed class StationView : Control
             }
         }
         Points("IN", micro.Io.FieldInputs, area.Y + 52, 4);
-        Points("OUT", micro.Io.FieldOutputs, area.Y + 120, 4);
+        Points("OUT", null == micro.Io.Pulsing ? micro.Io.FieldOutputs : [.. micro.Io.FieldOutputs[..6], micro.Io.Pulsing.Value.Share > 0], area.Y + 120, 4);
 
         double center = area.X + 88 + 210;
+        if (micro.Io.Pulsing is { } pulsing)
+        {
+            Label($"PWM on output 6: {pulsing.Hertz} Hz, on {100 * pulsing.Share:0.#}% of the time", center, area.Y + 137, Brushes.DarkGreen, 9);
+        }
         Label(micro.Label, center, area.Y + 60, Brushes.Black, 20, true);
-        Label("Micro820  2080-LC20-20QWB", center, area.Y + 86, Brushes.DimGray, 11);
+        Label($"Micro820  {micro.Model.Catalog}", center, area.Y + 86, Brushes.DimGray, 11);
         string state = !powered ? "No power: wire +DC24 and -DC24 to the supply"
             : faulted ? "Faulted" : ControllerMode.Run == controller.Mode ? null != controller.Suspension ? $"Suspended by SUS {controller.Suspension}" : "Running" : "Program mode";
         Label(state, center, area.Y + 106, powered && !faulted ? Brushes.DarkGreen : Brushes.Firebrick, 12);

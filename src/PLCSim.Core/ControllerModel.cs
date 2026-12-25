@@ -30,7 +30,11 @@ public sealed record ControllerModel(string Catalog, string Description, int Emb
     public static readonly ControllerModel Micro820 =
         new("2080-LC20-20QWB", "Micro820 controller", Micro800.Micro820Io.InputCount, Micro800.Micro820Io.OutputCount, 20 * 1024, ControllerFamily.Micro800);
 
-    public static IReadOnlyList<ControllerModel> All { get; } = [L16ER, Micro820];
+    /// <summary>Micro820, 2080-LC20-20QBB: as the 2080-LC20-20QWB, but its outputs are transistors that supply 24 V DC, and
+    /// output 6 can switch at a set frequency (2080-UM005; 2080-RM001, PWM).</summary>
+    public static readonly ControllerModel Micro820Transistor = Micro820 with { Catalog = "2080-LC20-20QBB", Description = "Micro820 controller with transistor outputs" };
+
+    public static IReadOnlyList<ControllerModel> All { get; } = [L16ER, Micro820, Micro820Transistor];
 
     /// <summary>
     /// The modules that are part of the controller. The embedded inputs and outputs are one module in slot 1,

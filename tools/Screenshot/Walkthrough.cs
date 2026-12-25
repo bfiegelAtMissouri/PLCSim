@@ -220,6 +220,14 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
 
     // The guide ---------------------------------------------------------------------------------------------------
 
+    /// <summary>Which of the parts to do, when several runs share them: the number of this run, and how many there are.</summary>
+    public (int Run, int Of) Share { get; init; } = (0, 1);
+
+    private int partsSeen;
+
+    /// <summary>The parts of the walk. Every four begin on a new project, so three runs can share them.</summary>
+    private const int PartCount = 12;
+
     public int Run(bool mistakes)
     {
         if (mistakes)
@@ -241,6 +249,8 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
         Part("a copy", CopyData);
         Part("parts that move", PartsThatMove);
         Part("a motion bench", MotionBench);
+        Part("a counter module", CounterModuleAtTheStation);
+        Part("a motor's speed", SpeedControl);
         Console.WriteLine($"{wrong} wrong");
         return wrong;
     }
@@ -421,6 +431,10 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
 
     private void Part(string name, Action steps)
     {
+        if (partsSeen++ * Share.Of / PartCount != Share.Run)
+        {
+            return;
+        }
         Console.WriteLine($"--- {name}");
         try
         {
@@ -642,6 +656,77 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
         pump(200);
         Check("a new bench is silent", (2, 2) == (speaker.Starts, speaker.Stops));
         Sounder.Speaker = null;
+    }
+
+    private void CounterModuleAtTheStation()
+    {
+        Pick("New", "Empty bench");
+        Pick("Add part", "1734-IK, for the CompactLogix");
+        Check("a bench takes no 1734-IK", 0 == Bench.Station!.Added.Count && Message.Contains("lab station", StringComparison.Ordinal), Message);
+        Pick("Add part", "2080-MOT-HSC plug-in, for a Micro820");
+        Check("a plug-in needs a Micro820", 0 == Bench.Station.Added.Count && Message.Contains("Micro820", StringComparison.Ordinal), Message);
+        Pick("New", "CompactLogix lab station");
+        Pick("Add part", "1734-IK, for the CompactLogix");
+        Pick("Add part", "Motor with fast encoder");
+        Act("CT4", 0);
+        pump(100);
+        var panel = view.GetVisualDescendants().OfType<CounterPanel>().First();
+        Check("its settings open", panel.IsVisible);
+        var lists = panel.GetVisualDescendants().OfType<ComboBox>().ToList();
+        var rollover = panel.GetVisualDescendants().OfType<TextBox>().First(box => 120 == box.Width);
+        Click(rollover);
+        Type(rollover, "0");
+        Click("OK");
+        Check("a rollover of 0 is refused", panel.IsVisible);
+        Click(rollover);
+        Type(rollover, "16777215");
+        lists[0].SelectedIndex = 3; // encoder X4
+        lists[1].SelectedIndex = 2; // 5 kHz
+        Click("OK");
+        Check("the settings are taken", !panel.IsVisible);
+        foreach (string lead in new[] { "TB.24V>ME1.24V", "TB.0V>ME1.0V", "ME1.A>CT4.A", "ME1.B>CT4.B", "ME1.0V>CT4.Aret", "CT4.Aret>CT4.Bret", "TB.24V>ME1.M+", "ME1.0V>ME1.M-" })
+        {
+            Lead(lead.Split('>')[0], lead.Split('>')[1]);
+        }
+        ClickRung(0);
+        Tool("GE");
+        Tool("OTE");
+        Operand(0, "GE", 0, "Local:4:I.PresentData");
+        Operand(0, "GE", 1, "20000");
+        Operand(0, "OTE", 0, "Local:1:O.Data.0");
+        ClickRung(0);
+        Tool("Rung");
+        Tool("XIC");
+        Tool("OTE");
+        Operand(1, "XIC", 0, "Local:1:I.Data.4");
+        Operand(1, "OTE", 0, "Local:4:O.Control.0");
+        // The motor has turned since it was wired; start the count again.
+        Click("Run");
+        Tap("DI4");
+        pump(2000);
+        long count = ((CounterTerminals)Bench.Station!.Part("CT4")).Module.Present;
+        Check("the module counts the encoder", count is > 4000 and < 20000, $"{count}");
+        Check("the light waits for the count", !Lit("DO0"));
+        pump(5000);
+        Check("and comes on", Lit("DO0"));
+        save("counter-module.png");
+        Tap("DI4");
+        pump(200);
+        Check("the button clears the count", !Lit("DO0"));
+    }
+
+    private void SpeedControl()
+    {
+        Pick("New", "Micro820 motor speed control");
+        Click("Run");
+        Press(Bench, SwitchAt("SS1"));
+        pump(5000);
+        var motor = (EncoderMotor)Bench.Station!.Part("ME1");
+        Check("the motor reaches the speed of the knob", Math.Abs(motor.Speed - 0.51) < 0.03, $"{motor.Speed:0.00}");
+        Act("ME1", 0);
+        pump(5000);
+        Check("and comes back to it with a load on", motor.Loaded && Math.Abs(motor.Speed - 0.51) < 0.03, $"{motor.Speed:0.00}");
+        save("speed-control.png");
     }
 
     private void MotionBench()

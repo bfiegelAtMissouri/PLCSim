@@ -1,0 +1,51 @@
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="38.03" TargetName="CountABatch" TargetType="Controller" ContainsContext="false">
+  <Controller Use="Target" Name="CountABatch" ProcessorType="1769-L16ER-BB1B" MajorRev="38" MinorRev="11">
+    <Tags>
+      <Tag Name="PartSensor" TagType="Alias" AliasFor="Local:1:I.Data.4" />
+      <Tag Name="ResetButton" TagType="Alias" AliasFor="Local:1:I.Data.5" />
+      <Tag Name="Gate" TagType="Alias" AliasFor="Local:1:O.Data.2" />
+      <Tag Name="Parts" TagType="Base" DataType="COUNTER">
+        <Description><![CDATA[Parts in this batch]]></Description>
+        <Data Format="L5K"><![CDATA[[0,5,0]]]></Data>
+      </Tag>
+      <Tag Name="GateTime" TagType="Base" DataType="TIMER">
+        <Description><![CDATA[Time the gate is open]]></Description>
+        <Data Format="L5K"><![CDATA[[0,2000,0]]]></Data>
+      </Tag>
+    </Tags>
+    <Programs>
+      <Program Name="MainProgram" MainRoutineName="MainRoutine">
+        <Tags />
+        <Routines>
+          <Routine Name="MainRoutine" Type="RLL">
+            <RLLContent>
+              <Rung Number="0" Type="N">
+                <Comment><![CDATA[Count each part once, as the sensor comes on.]]></Comment>
+                <Text><![CDATA[XIC(PartSensor)CTU(Parts,5,0);]]></Text>
+              </Rung>
+              <Rung Number="1" Type="N">
+                <Comment><![CDATA[Five parts make a batch: open the gate.]]></Comment>
+                <Text><![CDATA[XIC(Parts.DN)OTE(Gate);]]></Text>
+              </Rung>
+              <Rung Number="2" Type="N">
+                <Comment><![CDATA[Keep it open for 2 seconds.]]></Comment>
+                <Text><![CDATA[XIC(Parts.DN)TON(GateTime,2000,0);]]></Text>
+              </Rung>
+              <Rung Number="3" Type="N">
+                <Comment><![CDATA[Then start the next batch from 0. The reset button does the same.]]></Comment>
+                <Text><![CDATA[[XIC(GateTime.DN),XIC(ResetButton)]RES(Parts);]]></Text>
+              </Rung>
+            </RLLContent>
+          </Routine>
+        </Routines>
+      </Program>
+    </Programs>
+    <Tasks>
+      <Task Name="MainTask" Type="CONTINUOUS" Priority="10" Watchdog="500" DisableUpdateOutputs="false" InhibitTask="false">
+        <ScheduledPrograms>
+          <ScheduledProgram Name="MainProgram" />
+        </ScheduledPrograms>
+      </Task>
+    </Tasks>
+  </Controller>
+</RSLogix5000Content>

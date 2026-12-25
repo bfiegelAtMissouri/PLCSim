@@ -1,0 +1,48 @@
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="38.03" TargetName="LevelAlarm" TargetType="Controller" ContainsContext="false">
+  <Controller Use="Target" Name="LevelAlarm" ProcessorType="1769-L16ER-BB1B" MajorRev="38" MinorRev="11">
+    <Tags>
+      <Tag Name="LevelIn" TagType="Alias" AliasFor="Local:2:I.Ch0Data" />
+      <Tag Name="MeterOut" TagType="Alias" AliasFor="Local:3:O.Ch0Data" />
+      <Tag Name="HighAlarm" TagType="Alias" AliasFor="Local:1:O.Data.5" />
+      <Tag Name="LowAlarm" TagType="Alias" AliasFor="Local:1:O.Data.6" />
+      <Tag Name="Level" TagType="Base" DataType="REAL">
+        <Description><![CDATA[Level in percent]]></Description>
+        <Data Format="L5K"><![CDATA[0.00000000e+000]]></Data>
+      </Tag>
+    </Tags>
+    <Programs>
+      <Program Name="MainProgram" MainRoutineName="MainRoutine">
+        <Tags />
+        <Routines>
+          <Routine Name="MainRoutine" Type="RLL">
+            <RLLContent>
+              <Rung Number="0" Type="N">
+                <Comment><![CDATA[The input gives 0 to 10,000 for 0 to 10 V, which is 0 to 100 percent.]]></Comment>
+                <Text><![CDATA[DIV(LevelIn,100.0,Level);]]></Text>
+              </Rung>
+              <Rung Number="1" Type="N">
+                <Comment><![CDATA[On above 80 percent, and off again only below 75, so that it does not flicker near 80.]]></Comment>
+                <Text><![CDATA[[GT(Level,80.0),XIC(HighAlarm)]GE(Level,75.0)OTE(HighAlarm);]]></Text>
+              </Rung>
+              <Rung Number="2" Type="N">
+                <Comment><![CDATA[On below 10 percent.]]></Comment>
+                <Text><![CDATA[LT(Level,10.0)OTE(LowAlarm);]]></Text>
+              </Rung>
+              <Rung Number="3" Type="N">
+                <Comment><![CDATA[The meter shows the level.]]></Comment>
+                <Text><![CDATA[MOVE(LevelIn,MeterOut);]]></Text>
+              </Rung>
+            </RLLContent>
+          </Routine>
+        </Routines>
+      </Program>
+    </Programs>
+    <Tasks>
+      <Task Name="MainTask" Type="CONTINUOUS" Priority="10" Watchdog="500" DisableUpdateOutputs="false" InhibitTask="false">
+        <ScheduledPrograms>
+          <ScheduledProgram Name="MainProgram" />
+        </ScheduledPrograms>
+      </Task>
+    </Tasks>
+  </Controller>
+</RSLogix5000Content>

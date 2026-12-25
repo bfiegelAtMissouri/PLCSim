@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using PLCSim.Core.IO;
+
 namespace PLCSim.Core.Station;
 
 /// <summary>The state of a net in the 24 V DC control circuit.</summary>
@@ -100,6 +102,36 @@ public abstract class Part
     /// <summary>Whether the part makes or counts pulses, which are shorter than a frame of the display.</summary>
     public virtual bool HasPulses => false;
 
+    /// <summary>The repeating signals the part put on its terminals in the last step.</summary>
+    public virtual IEnumerable<(Terminal, PulseTrain)> Pulses() => [];
+
+    /// <summary>Choices made for the part that a project saves, as one word, or empty when it has none.</summary>
+    public virtual string Settings { get => ""; set { } }
+
+    /// <summary>Whether the station has what the part belongs to, such as the controller a module plugs into.</summary>
+    internal virtual bool MayStand(Station station) => true;
+
+    /// <summary>Connects the part to a controller of the station, when it is added.</summary>
+    internal virtual void Attach(Station station)
+    {
+    }
+
+    /// <summary>Why the part cannot be removed now, or null.</summary>
+    internal virtual string? WhyNotRemove() => null;
+
+    /// <summary>Whether the part goes when another one is removed.</summary>
+    internal virtual bool GoesWith(Part removed) => false;
+
+    /// <summary>Takes the part off its controller, when it is removed.</summary>
+    internal virtual void Detach(Station station)
+    {
+    }
+
+    /// <summary>Counts the pulses of a step that is just over.</summary>
+    internal virtual void Count(Station station, double seconds)
+    {
+    }
+
     /// <summary>Moves the part on by a time (a conveyor's belt).</summary>
     public virtual void Advance(double seconds)
     {
@@ -121,10 +153,15 @@ public sealed class Station
     private readonly Dictionary<Terminal, Potential> potentials = [];
     private readonly Dictionary<Terminal, double> voltages = [];
     private readonly List<AddedPart> added = [];
+    private readonly Dictionary<Terminal, Terminal> nets = [];
+    private readonly Dictionary<Terminal, PulseTrain> pulses = [];
 
     public List<Part> Parts { get; } = [];
 
     public List<Wire> Wires { get; } = [];
+
+    /// <summary>The lab station's own controller, which takes POINT I/O modules, or null on a bench.</summary>
+    public Controller? LogixController { get; init; }
 
     /// <summary>The parts a student added.</summary>
     public IReadOnlyList<AddedPart> Added => added;
@@ -135,12 +172,23 @@ public sealed class Station
     /// <summary>Adds a part a student chose, with the first free name for its kind unless one is given.</summary>
     public AddedPart AddPart(PartKind kind, double x, double y, string? id = null)
     {
+        if (null == id && kind.WhyNot(this) is { } problem)
+        {
+            throw new InvalidOperationException(problem);
+        }
+        id ??= kind.NextName?.Invoke(this);
         for (int i = 1; null == id; ++i)
         {
             string free = $"{kind.Prefix}{i}";
             id = IsFree(free) ? free : null;
         }
-        var part = new AddedPart(kind, Add(kind.Create(id)), x, y);
+        var made = kind.Create(id);
+        if (!made.MayStand(this))
+        {
+            throw new ArgumentException($"{id} belongs to a controller that is not there.");
+        }
+        var part = new AddedPart(kind, Add(made), x, y);
+        made.Attach(this);
         foreach (var inside in part.Part.Inside)
         {
             Add(inside);
@@ -152,11 +200,20 @@ public sealed class Station
     /// <summary>Whether a new part can have a name: no part has it, nor a name that starts with it, as the parts inside it would.</summary>
     public bool IsFree(string id) => !Parts.Any(p => p.Id == id || p.Id.StartsWith(id + "_", StringComparison.Ordinal));
 
-    /// <summary>Removes a part a student added, with the leads to it.</summary>
+    /// <summary>Why a part cannot be removed now, or null when it can.</summary>
+    public static string? WhyNotRemove(AddedPart part) => part.Part.WhyNotRemove();
+
+    /// <summary>Removes a part a student added, with the leads to it and the modules plugged into it.</summary>
     public void RemovePart(AddedPart part)
     {
-        if (added.Remove(part))
+        if (added.Contains(part))
         {
+            foreach (var pluggedIn in added.Where(other => other.Part.GoesWith(part.Part)).ToList())
+            {
+                RemovePart(pluggedIn);
+            }
+            part.Part.Detach(this);
+            added.Remove(part);
             foreach (var gone in part.Part.Inside.Append(part.Part))
             {
                 Parts.Remove(gone);
@@ -219,6 +276,28 @@ public sealed class Station
 
     public Potential PotentialOf(Terminal terminal) => potentials.GetValueOrDefault(terminal);
 
+    /// <summary>The repeating signal at a terminal, or null when it has none.</summary>
+    public PulseTrain? PulsesAt(Terminal terminal) =>
+        pulses.Count > 0 && nets.TryGetValue(terminal, out var net) && pulses.TryGetValue(net, out var train) ? train : null;
+
+    /// <summary>Gathers the signals the parts make now. Of two on one net, the first one stands.</summary>
+    private void FindPulses()
+    {
+        pulses.Clear();
+        foreach (var (from, train) in Parts.SelectMany(part => part.Pulses()))
+        {
+            if (nets.TryGetValue(from, out var net))
+            {
+                pulses.TryAdd(net, train);
+            }
+        }
+    }
+
+    /// <summary>The share of the time a terminal is at +24 V, 0 to 1: what a motor, a lamp, or a heater makes of an output that
+    /// switches faster than it can follow.</summary>
+    public double ShareOn(Terminal terminal) => PotentialOf(terminal) is Potential.Zero or Potential.Short ? 0
+        : PulsesAt(terminal) is { } train ? train.Width : Potential.Plus24 == PotentialOf(terminal) ? 1 : 0;
+
     /// <summary>The voltage at a terminal against the supply's 0 V, or null when nothing sets one.</summary>
     public double? VoltsAt(Terminal terminal) => PotentialOf(terminal) switch
     {
@@ -252,6 +331,11 @@ public sealed class Station
             }
             Solve(); // the outputs reach the parts before they move
             Advance(step / 1_000_000.0);
+            FindPulses();
+            foreach (var part in Parts)
+            {
+                part.Count(this, step / 1_000_000.0);
+            }
         }
         Solve();
         return steps;
@@ -318,10 +402,14 @@ public sealed class Station
         }
         potentials.Clear();
         HasShort = netPotential.Values.Any(p => Potential.Short == p);
+        nets.Clear();
         foreach (var terminal in parent.Keys)
         {
-            potentials[terminal] = netPotential.GetValueOrDefault(Find(terminal));
+            var net = Find(terminal);
+            nets[terminal] = net;
+            potentials[terminal] = netPotential.GetValueOrDefault(net);
         }
+        FindPulses();
         // A net on one of the supply's rails stays there; of two voltages on another net, the first one stands.
         var netVolts = new Dictionary<Terminal, double>();
         foreach (var (terminal, volts) in Parts.SelectMany(p => p.Voltages()))

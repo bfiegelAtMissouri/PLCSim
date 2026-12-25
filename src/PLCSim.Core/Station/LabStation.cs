@@ -24,6 +24,9 @@ public static class LabStation
     /// <summary>The slot of the 1734-OE2V (placeholder).</summary>
     public const int AnalogOutputSlot = 3;
 
+    /// <summary>The slots a student can add POINT I/O modules in. The controller takes six such modules.</summary>
+    public const int FirstFreeSlot = 4, LastSlot = 7;
+
     /// <summary>
     /// Adds the station's two POINT I/O analog modules to the controller's expansion I/O, unless it has them already:
     /// a 1734-IE2V and a 1734-OE2V with the default 50 ms RPI. Their slots and names are placeholders until an exported
@@ -48,7 +51,7 @@ public static class LabStation
 
     public static Station Create(Controller controller)
     {
-        var station = new Station();
+        var station = new Station { LogixController = controller };
         var inputModule = controller.Modules.OfType<DiscreteModule>().First(m => m.FieldInputs.Length > 0);
         var outputModule = controller.Modules.OfType<DiscreteModule>().First(m => m.FieldOutputs.Length > 0);
         var supply = station.Add(new Supply24("PS", "24 V DC supply"));

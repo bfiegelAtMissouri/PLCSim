@@ -173,6 +173,12 @@ internal static class MicroFunctions
             }
             return rungIn;
         }),
+        new MicroBlock(MicroTypes.Pwm, "Pulse Width Modulation", ["On", "Freq", "DutyCycle", "ChType", "ChSlot", "ChNum"], ["Sts"], (block, context, rungIn) =>
+        {
+            block.Member("Sts")!.Value.SetInteger(rungIn ? SetPulses(block, context.Controller) : 0);
+            return rungIn;
+        }),
+        new MicroBlock(MicroTypes.HscPlugIn, "High-Speed Counter Plug-In", ["SlotID", "NoiseFilter", "HSCMode", "Start", "Stop"], ["IDCheck", "Initialized", "Accumulator", "Rate"], CountPlugIn),
         new MicroBlock(MicroTypes.ImmediateInput, "Read the Inputs Now", ["InputType", "InputSlot"], ["Sts"], (block, context, rungIn) => Immediate(block, "Input", rungIn, context.Controller.Micro820!.ReadInputs)),
         new MicroBlock(MicroTypes.ImmediateOutput, "Write the Outputs Now", ["OutputType", "OutputSlot"], ["Sts"], (block, context, rungIn) => Immediate(block, "Output", rungIn, context.Controller.Micro820!.WriteOutputs)),
         new MicroBlock(MicroTypes.RtcRead, "Read the Clock", [], ["RTCPresent", "RTCEnabled", "RTCBatLow"], (block, context, rungIn) =>
@@ -196,6 +202,73 @@ internal static class MicroFunctions
             return rungIn;
         }),
     ];
+
+    // Pulses ------------------------------------------------------------------------------------------------------
+
+    /// <summary>PWM's work, and its status: 1 for done, or what is wrong (2080-RM001, PWM status codes). Output 6 then switches
+    /// until On is false; with EN off the block does nothing, so the output goes on as it was.</summary>
+    private static long SetPulses(DataRef block, Controller controller)
+    {
+        long M(string name) => block.Member(name)!.Value.GetInteger();
+        if (!ReferenceEquals(ControllerModel.Micro820Transistor, controller.Model))
+        {
+            return 7;
+        }
+        long problem = M("DutyCycle") > 1000 ? 2 : M("Freq") is < 1 or > 5000 ? 3 : 0 != M("ChType") ? 4 : 0 != M("ChSlot") ? 5 : 0 != M("ChNum") ? 6 : 0;
+        if (0 == problem)
+        {
+            controller.Micro820!.Pulsing = 0 != M("On") ? ((int)M("Freq"), M("DutyCycle") / 1000.0) : null;
+        }
+        return Math.Max(1, problem);
+    }
+
+    /// <summary>
+    /// RA_HSCPlugIn: FBEN, the rung, sets the counter up as it turns on; then a rising Start begins to count, and a rising Stop
+    /// holds the count. With FBEN off, the outputs and the count are cleared (2080-UM004, Operation Sequence).
+    /// </summary>
+    private static bool CountPlugIn(DataRef block, ScanContext context, bool rungIn)
+    {
+        DataRef M(string name) => block.Member(name)!.Value;
+        long slot = M("SlotID").GetInteger();
+        var plugIns = context.Controller.Micro820!.PlugIns;
+        var counter = slot >= 1 && slot <= plugIns.Length ? plugIns[slot - 1] : null;
+        bool starting = M("Start").GetBool() && !M("WasStart").GetBool();
+        bool stopping = M("Stop").GetBool() && !M("WasStop").GetBool();
+        M("WasStart").SetBool(M("Start").GetBool());
+        M("WasStop").SetBool(M("Stop").GetBool());
+        bool rising = rungIn && !M("FBEN").GetBool();
+        M("FBEN").SetBool(rungIn);
+        M("FBENO").SetBool(rungIn);
+        M("IDCheck").SetBool(rungIn && null != counter);
+        long mode = M("HSCMode").GetInteger(), filter = M("NoiseFilter").GetInteger();
+        if (!rungIn || null == counter || !IO.HighSpeedCounter.IsMode(mode) || filter >= IO.HighSpeedCounter.Filters.Length)
+        {
+            if (M("Initialized").GetBool())
+            {
+                counter?.Clear();
+            }
+            M("Initialized").SetBool(false);
+            M("Accumulator").SetInteger(0);
+            M("Rate").SetReal(0);
+            return rungIn;
+        }
+        if (rising || !M("Initialized").GetBool())
+        {
+            counter.Initialize((int)mode, (int)filter);
+            M("Initialized").SetBool(true);
+        }
+        else if (stopping)
+        {
+            counter.Stop();
+        }
+        else if (starting)
+        {
+            counter.Start();
+        }
+        M("Accumulator").SetInteger(counter.Accumulator);
+        M("Rate").SetReal((float)counter.Rate);
+        return rungIn;
+    }
 
     // Strings -----------------------------------------------------------------------------------------------------
 

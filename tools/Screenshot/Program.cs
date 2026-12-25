@@ -103,7 +103,9 @@ void Tree(string header)
 
 if (part is "walk" or "mistakes")
 {
-    return new Walkthrough(window, view, Pump, Save).Run("mistakes" == part);
+    // "walk 1/3", with the folder between them, does the first third of the parts; the thirds can run side by side.
+    int[] share = args.Length > 2 ? [.. args[2].Split('/').Select(n => int.Parse(n, System.Globalization.CultureInfo.InvariantCulture))] : [1, 1];
+    return new Walkthrough(window, view, Pump, Save) { Share = (share[0] - 1, share[1]) }.Run("mistakes" == part);
 }
 
 if ("monkey" == part)
@@ -740,7 +742,10 @@ if (part is "" or "parts")
     var picture = new PLCSim.App.StationView { Station = all };
     foreach (var kind in PLCSim.Core.Station.PartKind.All.Where(kind => kind.Key is not ("Micro820" or "Conveyor")))
     {
-        picture.AddPart(kind);
+        if (null == kind.WhyNot(all))
+        {
+            picture.AddPart(kind);
+        }
     }
     var gallery = new Window { Width = 1700, Height = 900, Content = picture };
     gallery.Show();

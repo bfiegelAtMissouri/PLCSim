@@ -9,6 +9,7 @@ using Avalonia.Media;
 using PLCSim.Core;
 using PLCSim.Core.Data;
 using PLCSim.Core.Instructions;
+using PLCSim.Core.IO;
 using PLCSim.Core.Ladder;
 
 namespace PLCSim.App;
@@ -430,5 +431,89 @@ internal static class Projects
         program.Routines.Add(new Routine(program.MainRoutineName) { Rungs = { new Rung([]) } });
         controller.Programs.Add(program);
         return program;
+    }
+}
+
+/// <summary>The settings of a 1734-IK counter module, which Studio 5000 has in the module's properties.</summary>
+public sealed class CounterPanel : ProjectPanel
+{
+    private static readonly CounterKind[] Kinds = Enum.GetValues<CounterKind>();
+
+    private readonly ComboBox kind = new() { ItemsSource = Kinds.Select(NameOf).ToList(), Width = 380 };
+    private readonly ComboBox filter = new() { ItemsSource = new[] { "50 Hz", "500 Hz", "5 kHz", "50 kHz", "None" }, Width = 120 };
+    private readonly ComboBox store = new()
+    {
+        ItemsSource = new[] { "Nothing", "Store the count", "Store the count, and wait while Z is on", "Store and clear the count, and wait while Z is on", "Store and clear the count" },
+        Width = 380,
+    };
+    private readonly CheckBox invert = new() { Content = "Z works while it is off" };
+    private readonly TextBox rollover = new() { Width = 120 };
+    private readonly TextBox preset = new() { Width = 120 };
+    private readonly TextBox sample = new() { Width = 80 };
+    private readonly TextBox rpi = new() { Width = 80 };
+    private CounterModule module = null!;
+
+    public CounterPanel()
+    {
+        const double width = 110;
+        var content = (StackPanel)((Border)Child!).Child!;
+        Control[] lines =
+        [
+            Line(Label("It counts:", width), kind),
+            Line(Label("Input filter:", width), filter, Label("A signal faster than the filter is not counted.")),
+            Line(Label("Input Z does:", width), store),
+            Line(Label("", width), invert),
+            Line(Label("Rollover:", width), rollover, Label("The count goes from one less than this to 0.")),
+            Line(Label("Preset:", width), preset, Label("Bit 1 of Control sets the count to this.")),
+            Line(Label("Sample period:", width), sample, Label("ms, for rate measurement")),
+            Line(Label("RPI:", width), rpi, Label("ms between updates of the tags")),
+            Line(Button("OK", Accept), Button("Cancel", () => IsVisible = false)),
+        ];
+        for (int i = 0; i < lines.Length; ++i)
+        {
+            content.Children.Insert(1 + i, lines[i]);
+        }
+    }
+
+    /// <summary>A kind of counter in words.</summary>
+    public static string NameOf(CounterKind kind) => kind switch
+    {
+        CounterKind.Counter => "Counter: pulses on A, down while B is on",
+        CounterKind.EncoderX1 => "Encoder X1: one count each cycle",
+        CounterKind.EncoderX2 => "Encoder X2: two counts each cycle",
+        CounterKind.EncoderX4 => "Encoder X4: four counts each cycle",
+        _ => "Rate measurement: frequency of A",
+    };
+
+    public void Show(Controller controller, CounterModule shown)
+    {
+        module = shown;
+        Open(controller, $"1734-IK in slot {module.Slot}");
+        var now = module.Settings;
+        string Text(long number) => number.ToString(CultureInfo.InvariantCulture);
+        kind.SelectedIndex = Array.IndexOf(Kinds, now.Kind);
+        filter.SelectedIndex = Array.IndexOf(CounterSettings.Filters, now.FilterHertz);
+        store.SelectedIndex = now.StoreMode;
+        invert.IsChecked = now.InvertZ;
+        (rollover.Text, preset.Text, sample.Text, rpi.Text) = (Text(now.Rollover), Text(now.Preset), Text(now.SampleMilliseconds), Text(now.RpiMilliseconds));
+    }
+
+    private void Accept()
+    {
+        if (!MayChange())
+        {
+            return;
+        }
+        static int Number(TextBox box) => int.TryParse(box.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int number) ? number : -1;
+        var settings = new CounterSettings(Kinds[kind.SelectedIndex], CounterSettings.Filters[filter.SelectedIndex], store.SelectedIndex, true == invert.IsChecked,
+            Number(rollover), Number(preset), Number(sample), Number(rpi));
+        Problem.Text = settings.Problem ?? "";
+        if (null == settings.Problem)
+        {
+            CrashLog.Note($"set {module.Name} to {settings.ToWord()}");
+            module.Settings = settings;
+            IsVisible = false;
+            Changed();
+        }
     }
 }

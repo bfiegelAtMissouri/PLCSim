@@ -9,7 +9,8 @@ logic before using Studio 5000 and the real controller in the lab; it does not r
 
 PLCSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic).
 
-Students: start with the [student guide](docs/GUIDE.md).
+Students: start with the [student guide](docs/GUIDE.md). Instructors: there are [eight ready-made labs](docs/LABS.md), with
+starter files and answer keys.
 
 ## Goal
 
@@ -96,10 +97,12 @@ is not yet simulated or not yet checked.
   an emergency stop, selector and limit switches; lights, a stack light, and a buzzer; a potentiometer and meters;
   relays and terminals, a time delay relay, a thumbwheel switch, and a digit display; inductive, capacitive,
   photoelectric, and distance sensors; motors, a motor with speed control, a motor starter, air cylinders, encoders, a
-  stepper motor with a slide, a servo motor, a heater with a fan, a tank, and a sorting conveyor; and modules like the
+  stepper motor with a slide, a servo motor, a heater with a fan, a tank, and a sorting conveyor; counter modules for
+  signals too fast for ordinary inputs, a 1734-IK for the CompactLogix and a 2080-MOT-HSC for a Micro820; and modules like the
   lab station's (pushbuttons and lights, a switch and light box, a relay panel). Drag a part to move it, and
   right-click it to remove it. A buzzer sounds on the computer's speaker; click it to mute it.
-- Micro820 (2080-LC20-20QWB): a second kind of controller, with its own programming language. Adding one asks for its
+- Micro820 (2080-LC20-20QWB with relay outputs, or 2080-LC20-20QBB with transistor outputs, one of which can switch at up
+  to 5 kHz with PWM): a second kind of controller, with its own programming language. Adding one asks for its
   program: an empty one, an example, or one from a file. Its screw terminals are wired by hand, and wrong wiring has
   its real effect: without +DC24 and -DC24 it has no power, a relay output needs its common, and inputs 0 to 3 work
   only as sinking inputs. Click a controller to open its programs in the editor; several controllers can run at once.

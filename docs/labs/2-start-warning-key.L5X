@@ -1,0 +1,60 @@
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="38.03" TargetName="StartWarning" TargetType="Controller" ContainsContext="false">
+  <Controller Use="Target" Name="StartWarning" ProcessorType="1769-L16ER-BB1B" MajorRev="38" MinorRev="11">
+    <Tags>
+      <Tag Name="StartButton" TagType="Alias" AliasFor="Local:1:I.Data.2" />
+      <Tag Name="StopButton" TagType="Alias" AliasFor="Local:1:I.Data.3" />
+      <Tag Name="Conveyor" TagType="Alias" AliasFor="Local:1:O.Data.0" />
+      <Tag Name="WarningLight" TagType="Alias" AliasFor="Local:1:O.Data.5" />
+      <Tag Name="Starting" TagType="Base" DataType="BOOL">
+        <Description><![CDATA[The warning is on]]></Description>
+        <Data Format="L5K"><![CDATA[0]]></Data>
+      </Tag>
+      <Tag Name="Warning" TagType="Base" DataType="TIMER">
+        <Description><![CDATA[Time of the warning]]></Description>
+        <Data Format="L5K"><![CDATA[[0,5000,0]]]></Data>
+      </Tag>
+      <Tag Name="Flash" TagType="Base" DataType="TIMER">
+        <Description><![CDATA[One flash: half a second on, half a second off]]></Description>
+        <Data Format="L5K"><![CDATA[[0,1000,0]]]></Data>
+      </Tag>
+    </Tags>
+    <Programs>
+      <Program Name="MainProgram" MainRoutineName="MainRoutine">
+        <Tags />
+        <Routines>
+          <Routine Name="MainRoutine" Type="RLL">
+            <RLLContent>
+              <Rung Number="0" Type="N">
+                <Comment><![CDATA[The start button begins the warning, which ends when the conveyor runs.]]></Comment>
+                <Text><![CDATA[[XIC(StartButton),XIC(Starting)]XIO(StopButton)XIO(Conveyor)OTE(Starting);]]></Text>
+              </Rung>
+              <Rung Number="1" Type="N">
+                <Comment><![CDATA[The warning lasts 5 seconds.]]></Comment>
+                <Text><![CDATA[XIC(Starting)TON(Warning,5000,0);]]></Text>
+              </Rung>
+              <Rung Number="2" Type="N">
+                <Comment><![CDATA[Then the conveyor runs until the stop button is pressed.]]></Comment>
+                <Text><![CDATA[[XIC(Warning.DN),XIC(Conveyor)]XIO(StopButton)OTE(Conveyor);]]></Text>
+              </Rung>
+              <Rung Number="3" Type="N">
+                <Comment><![CDATA[A timer that starts itself again each second.]]></Comment>
+                <Text><![CDATA[XIC(Starting)XIO(Flash.DN)TON(Flash,1000,0);]]></Text>
+              </Rung>
+              <Rung Number="4" Type="N">
+                <Comment><![CDATA[The light is on in the first half of each second.]]></Comment>
+                <Text><![CDATA[XIC(Starting)LT(Flash.ACC,500)OTE(WarningLight);]]></Text>
+              </Rung>
+            </RLLContent>
+          </Routine>
+        </Routines>
+      </Program>
+    </Programs>
+    <Tasks>
+      <Task Name="MainTask" Type="CONTINUOUS" Priority="10" Watchdog="500" DisableUpdateOutputs="false" InhibitTask="false">
+        <ScheduledPrograms>
+          <ScheduledProgram Name="MainProgram" />
+        </ScheduledPrograms>
+      </Task>
+    </Tasks>
+  </Controller>
+</RSLogix5000Content>

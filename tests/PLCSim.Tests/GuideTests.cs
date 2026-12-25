@@ -44,7 +44,7 @@ public sealed class GuideTests
         LabStation.AddAnalogModules(controller);
         controller.Tags.Add(new Tag("Flash", StructType.Timer));
         var routine = new Routine("MainRoutine");
-        routine.Rungs.AddRange(Rungs("logix").Select(text => Rung.Parse(text)));
+        routine.Rungs.AddRange(Rungs("logix").Take(6).Select(text => Rung.Parse(text)));
         Assert.Equal(6, routine.Rungs.Count);
         controller.Programs.Add(new Program("MainProgram") { Routines = { routine } });
         Assert.Empty(controller.Verify());
@@ -88,6 +88,40 @@ public sealed class GuideTests
     }
 
     [Fact]
+    public void TheCounterModulesRungsLightTheLightAfter20Turns()
+    {
+        var controller = new Controller(ControllerModel.L16ER);
+        var station = LabStation.Create(controller);
+        var counter = (CounterTerminals)station.AddPart(PartKind.All.Single(k => "1734-IK, for the CompactLogix" == k.Name), 0, 0).Part;
+        counter.Module.Settings = new PLCSim.Core.IO.CounterSettings(PLCSim.Core.IO.CounterKind.EncoderX4, FilterHertz: 5000);
+        station.AddPart(PartKind.All.Single(k => "Motor with fast encoder" == k.Name), 0, 0);
+        var leads = Regex.Match(Guide(), @"### Count a fast encoder.*?\| --- \| --- \| --- \|\n(.*?)\n\n", RegexOptions.Singleline).Groups[1].Value.Split('\n')
+            .Select(row => row.Split('|')).Select(cells => (cells[1], cells[2])).ToList();
+        static string Jack(string name) => name.Trim().Replace("Terminal strip 24 V", "TB.24V", StringComparison.Ordinal).Replace("Terminal strip 0 V", "TB.0V", StringComparison.Ordinal).Replace(", ", ".", StringComparison.Ordinal);
+        Assert.Equal(8, leads.Count);
+        Assert.All(leads, lead => Assert.True(station.TryPatch(Jack(lead.Item1), Jack(lead.Item2)), $"{lead}"));
+        var routine = new Routine("MainRoutine");
+        routine.Rungs.AddRange(Rungs("logix").Skip(6).Select(text => Rung.Parse(text)));
+        controller.Programs.Add(new Program("MainProgram") { Routines = { routine } });
+        Assert.Empty(controller.GoToRun());
+        void Go(double seconds)
+        {
+            for (int i = 0; i < seconds * 50; ++i)
+            {
+                station.Run([controller], 20_000);
+            }
+        }
+        bool Lit() => ((Light)station.Part("DO0")).Lit;
+        Go(4.5);
+        Assert.False(Lit());
+        Go(1.5);
+        Assert.True(Lit());
+        ((Switch)station.Part("DI4")).Actuated = true;
+        Go(0.4);
+        Assert.False(Lit());
+    }
+
+    [Fact]
     public void TheMicro820WiringAndRungLightTheLight()
     {
         var station = Bench.Create();
@@ -100,7 +134,7 @@ public sealed class GuideTests
             ["Supply +24 V"] = "PS.+V", ["Supply 0 V"] = "PS.-V", ["+DC24"] = "PLC1.+DC24", ["-DC24, lower row"] = "PLC1.-DC24(2)", ["COM0"] = "PLC1.COM0", ["CM0"] = "PLC1.CM0",
             ["I-04"] = "PLC1.I-04", ["O-00"] = "PLC1.O-00", ["PB1, left jack"] = "PB1.A", ["PB1, right jack"] = "PB1.B", ["LT1, red jack"] = "LT1.+", ["LT1, black jack"] = "LT1.-",
         };
-        string table = Guide().Split("| From | To | Why |\n")[1].Split("\n\n")[0];
+        string table = Guide().Split("### Wire a bench and write a program")[1].Split("| From | To | Why |\n")[1].Split("\n\n")[0];
         var rows = table.Split('\n').Skip(1).Select(row => row.Split('|').Select(cell => cell.Trim()).ToArray()).ToList();
         Assert.Equal(8, rows.Count);
         Assert.All(rows, row => Assert.True(station.TryPatch(jacks[row[1]], jacks[row[2]])));

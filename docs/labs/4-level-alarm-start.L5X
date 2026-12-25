@@ -1,0 +1,31 @@
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="38.03" TargetName="LevelAlarm" TargetType="Controller" ContainsContext="false">
+  <Controller Use="Target" Name="LevelAlarm" ProcessorType="1769-L16ER-BB1B" MajorRev="38" MinorRev="11">
+    <Tags>
+      <Tag Name="LevelIn" TagType="Alias" AliasFor="Local:2:I.Ch0Data" />
+      <Tag Name="MeterOut" TagType="Alias" AliasFor="Local:3:O.Ch0Data" />
+      <Tag Name="HighAlarm" TagType="Alias" AliasFor="Local:1:O.Data.5" />
+      <Tag Name="LowAlarm" TagType="Alias" AliasFor="Local:1:O.Data.6" />
+    </Tags>
+    <Programs>
+      <Program Name="MainProgram" MainRoutineName="MainRoutine">
+        <Tags />
+        <Routines>
+          <Routine Name="MainRoutine" Type="RLL">
+            <RLLContent>
+              <Rung Number="0" Type="N">
+                <Text><![CDATA[;]]></Text>
+              </Rung>
+            </RLLContent>
+          </Routine>
+        </Routines>
+      </Program>
+    </Programs>
+    <Tasks>
+      <Task Name="MainTask" Type="CONTINUOUS" Priority="10" Watchdog="500" DisableUpdateOutputs="false" InhibitTask="false">
+        <ScheduledPrograms>
+          <ScheduledProgram Name="MainProgram" />
+        </ScheduledPrograms>
+      </Task>
+    </Tasks>
+  </Controller>
+</RSLogix5000Content>

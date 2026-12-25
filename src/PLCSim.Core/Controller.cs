@@ -161,7 +161,12 @@ public sealed class Controller
         }
     }
 
-    public ControllerModel Model { get; }
+    public ControllerModel Model { get; private set; }
+
+    /// <summary>Changes the catalog number of a project to another controller of the same family, as the programming software
+    /// can. The program and the variables stay.</summary>
+    public void ChangeModel(ControllerModel model) => Model = model.Family == Model.Family ? model
+        : throw new ArgumentException($"A project for a {Model.Catalog} cannot run on a {model.Catalog}.");
 
     /// <summary>The embedded I/O and system variables of a Micro820, or null for a Logix controller.</summary>
     public Micro800.Micro820Io? Micro820 { get; }
@@ -284,6 +289,19 @@ public sealed class Controller
         if (null != module.OutputTag)
         {
             Tags.AddModuleTag(module.OutputTag);
+        }
+    }
+
+    /// <summary>Takes a module off the controller, with its tags.</summary>
+    internal void RemoveModule(IoModule module)
+    {
+        if (Modules.Remove(module))
+        {
+            Tags.RemoveModuleTag(module.InputTag);
+            if (null != module.OutputTag)
+            {
+                Tags.RemoveModuleTag(module.OutputTag);
+            }
         }
     }
 

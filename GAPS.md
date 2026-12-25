@@ -47,6 +47,15 @@ stay placeholders until the wiring is traced at a station (which terminal each l
 - The 1734-IE2V's default notch filter is not stated in 1734-UM001; PLCSim takes the 100 ms real time sample as given
   and does not model the filter. When the module's first reading of a run happens relative to the RPI is not known:
   PLCSim reads at the first exchange and then at each exchange at least 100 ms after the last reading.
+- The 1734-IK counter module follows 1734-UM006, which is written for DeviceNet configuration software. Not known: the names
+  of its tag members in Studio 5000 (PLCSim has PresentData, StoredData, and Status in its input tag, and Control in its output
+  tag, with the bits where the manual puts them), its configuration tag, and the choices of its properties window. Exporting
+  a project with a 1734-IK in it would show them all. A program written for PLCSim's names must be changed to run on a real
+  controller until then.
+- Also open for the 1734-IK: whether a control bit acts once or for as long as it is on (PLCSim: as long), whether the status
+  bits of the inputs are taken before the filters (PLCSim: before), whether new settings clear the count (PLCSim: they do),
+  and whether the stored count of rate measurement is that of the last sample or a running total (PLCSim: the last sample).
+  Its Period/Rate mode, the attenuator, safe-state control bits, and error codes are not simulated.
 - The 1734-OE2V: 1734-UM001 gives the default clamps as -32,768 counts (0 V in 0 to 10 V mode) and +32,767 counts
   (+10 V), so PLCSim holds the output between 0 and 10 V and sets a clamp status bit only when the data equals -32,768
   or +32,767. Measure the output with data of 12,000 and of -500, and read the channel status, to confirm; whether the
@@ -326,10 +335,19 @@ Workbench (CCW) and a controller.
   Accept, and has no limit on their size.
 - Not simulated: forces, input and high-speed counter interrupts, the DATE, LREAL, BYTE, WORD, DWORD, ULINT, and LWORD
   types, the remaining instructions of 2080-RM001 (SYS_INFO, and the serial port, communication, high-speed
-  counter, recipe, and data log ones), plug-in modules, the microSD card, and communication. Names follow Logix's
+  counter, recipe, and data log ones), plug-in modules other than the 2080-MOT-HSC, the microSD card, and communication. Names follow Logix's
   limit of 40 characters, not CCW's 128.
-- The other Micro820 models (with transistor outputs or AC inputs) and the 2080-L20E that replaces this one are not
-  offered.
+- Of the other Micro820 models, those with sinking transistor outputs or AC inputs, and the 2080-L20E that replaces this
+  one, are not offered.
+- PWM of the 2080-LC20-20QBB: 2080-RM001 gives Freq the type USINT, which cannot hold its range of 1 to 5000, and DutyCycle
+  the type String. PLCSim has UINT for both; CCW's block shows the real ones. The manual does not say what output 6 does
+  with its own variable while PWM is on (PLCSim: PWM wins) or when the controller leaves Run (PLCSim: PWM ends).
+- The 2080-MOT-HSC is used through RA_HSCPlugIn, a block that Rockwell publishes as a sample to import into a CCW project,
+  since 2080-UM004 describes no other way that PLCSim could follow. PLCSim has it built in, by the description in the manual:
+  its code has not been seen. To be compared with the real block: that Rate is in counts each second, what Initialized does
+  with a mode or filter that does not exist (PLCSim: it stays off), how long setting up takes, and what the count does at the
+  ends of its range. The modes with an external reset and hold (the odd ones), presets, the module's output, its interrupts,
+  the RA_EncoderFDBK and RA_ServoFDBK blocks, and the counter instructions of later CCW versions are not simulated.
 - Voltages are ideal: a potentiometer's middle keeps its voltage whatever is connected to it, and a second supply
   cannot be added.
 - The added motors, motor starter, air cylinders, heater, tank, displays, and sensors are PLCSim's, not models of
@@ -338,12 +356,13 @@ Workbench (CCW) and a controller.
   whose wiring is not known. Data sheets of the devices a course uses would let them be copied. The buzzer's sound has
   been tested on a Mac only; on Windows and in a browser it must be heard once to confirm it, and on Linux it is
   silent. The lab station's operator panel cannot be added.
-- Encoders, the stepper motor, and the servo work at speeds that ordinary inputs and outputs can follow. Fast counting and
-  fast pulses are not simulated. On a Micro820 they need the high-speed counter plug-in module (2080-MOT-HSC) and the PWM
-  output of the 2080-LC20-20QBB; 2080-UM005 says that no Micro820 has pulse train outputs. A CompactLogix needs a POINT I/O
-  counter module, such as those of 1734-UM006. Their tags, configuration, and instructions would have to be modeled.
+- The stepper motor and the servo work at speeds that ordinary outputs can follow. 2080-UM005 says that no Micro820 has pulse
+  train outputs, so fast steps are not simulated.
 - With a part that makes or counts pulses, the station and its controllers run together in steps of 1 ms (longer on a slow
-  computer), so a pulse shorter than that can be missed. The filters of the controllers' inputs are not simulated.
+  computer), so a controller's ordinary inputs can miss a pulse shorter than that. The counter modules get every edge. The
+  filters of the controllers' own inputs are not simulated.
+- The noise filters of the counter modules pass a change once it has lasted half of a cycle of the filter's frequency. The
+  tolerances in 1734-UM006 are not simulated, and 2080-UM004 does not say how the filters of the 2080-MOT-HSC work.
 - A relay output of a real 2080-LC20-20QWB would wear out if it stepped a motor for long. PLCSim does not show that.
 - The added switch and light box is like the lab station's desk box but has jacks; how it is wired inside is PLCSim's.
 - The sorting conveyor's layout, speed, and connections are PLCSim's, not those of a product. A real trainer's wiring

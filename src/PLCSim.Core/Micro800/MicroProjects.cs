@@ -156,6 +156,62 @@ public static class MicroProjects
         return station;
     }
 
+    /// <summary>
+    /// Holds a motor's speed. The high-speed counter plug-in measures it from the encoder, the knob sets the speed wanted, and
+    /// the program raises or lowers the share of the time output 6 is on until the two agree.
+    /// </summary>
+    public static Controller CreateSpeedControl(string name)
+    {
+        var controller = Create(name);
+        foreach (var (alias, target) in new[] { ("RunSwitch", "_IO_EM_DI_04"), ("Knob", "_IO_EM_AI_00") })
+        {
+            controller.Tags.AddAlias(alias, target);
+        }
+        foreach (var (tag, type, description) in new (string, DataType, string)[]
+        {
+            ("Encoder", MicroTypes.HscPlugIn, "The high-speed counter in plug-in slot 1"), ("Pulses", MicroTypes.Pwm, "Switches output 6"),
+            ("Tick", MicroTypes.Ton, "Time between corrections"), ("Count", AtomicType.Lint, "Counts since the start"), ("Speed", AtomicType.Real, "Counts each second"),
+            ("Target", AtomicType.Real, "The speed wanted, in counts each second"), ("Error", AtomicType.Real, "How much too slow the motor is"),
+            ("Change", AtomicType.Real, "The next correction"), ("Duty", AtomicType.Real, "Share of the time output 6 is on, 0 to 1000"),
+            ("DutyCycle", AtomicType.Uint, "Duty as PWM takes it"),
+        })
+        {
+            controller.Tags.Add(new Tag(tag, type) { Description = description });
+        }
+        var rungs = controller.Programs[0].Routines[0].Rungs;
+        rungs.Clear();
+        rungs.AddRange([
+            Rung.Parse("XIC(RunSwitch)RA_HSCPlugIn(Encoder,1,1,8,Encoder.Initialized,FALSE,?,?,Count,Speed);",
+                "The counter in slot 1 counts all four edges of each encoder cycle (mode 8). It starts itself once it is set up."),
+            Rung.Parse("ANY_TO_REAL(Knob,Target);", "The knob gives 0 to 4095. The motor makes 4000 counts each second at full speed, so the number can be used as it is."),
+            Rung.Parse("XIO(Tick.Q)TON(Tick,T#20ms);", "Correct the speed every 20 ms."),
+            Rung.Parse("XIC(Tick.Q)SUB(Target,Speed,Error)MUL(Error,0.01,Change)ADD(Duty,Change,Duty);", "Too slow: more. Too fast: less. The larger the error, the larger the correction."),
+            Rung.Parse("GT(Duty,1000.0)MOVE(1000.0,Duty);", "Not more than all of the time,"),
+            Rung.Parse("[XIO(RunSwitch),LT(Duty,0.0)]MOVE(0.0,Duty);", "and not less than none of it. The next start begins from 0."),
+            Rung.Parse("ANY_TO_UINT(Duty,DutyCycle);"),
+            Rung.Parse("PWM(Pulses,RunSwitch,1000,DutyCycle,0,0,0);", "Output 6 switches 1000 times each second. The motor cannot follow that, and takes the average."),
+        ]);
+        return controller;
+    }
+
+    /// <summary>A bench with a Micro820 that has transistor outputs, a high-speed counter, a motor with a fast encoder, a switch,
+    /// and a knob, wired and programmed.</summary>
+    public static Station.Station CreateSpeedBench()
+    {
+        var station = Bench.Create();
+        var micro = (Micro820Terminals)station.AddPart(PartKind.Micro820Transistor, 130, 10).Part;
+        micro.Load(CreateSpeedControl(micro.Id));
+        foreach (var (kind, x, y) in new[] { ("Selector", 20, 214), ("Potentiometer", 122, 214), ("FastEncoderMotor", 670, 10), ("CounterPlugIn", 670, 180), ("Voltmeter", 224, 214) })
+        {
+            station.AddPart(PartKind.All.First(k => k.Key == kind), x, y);
+        }
+        Wire(station, ("PS.+V", "PLC1.+DC24"), ("PS.-V", "PLC1.-DC24(2)"), ("PLC1.-DC24(3)", "PLC1.COM0"), ("PLC1.+DC24", "PLC1.+CM1"), ("PLC1.-DC24(3)", "PLC1.-CM1"),
+            ("PS.+V", "SS1.A"), ("SS1.B", "PLC1.I-04"), ("PLC1.+DC10", "POT1.+"), ("POT1.W", "PLC1.I-00"), ("PLC1.-DC24", "POT1.-"),
+            ("PLC1.O-06", "ME1.M+"), ("PLC1.-CM1", "ME1.M-"), ("PLC1.+CM1", "ME1.24V"), ("ME1.M-", "ME1.0V"),
+            ("ME1.A", "PLC1-1.A+"), ("ME1.B", "PLC1-1.B+"), ("ME1.0V", "PLC1-1.A-"), ("PLC1-1.A-", "PLC1-1.B-"), ("PLC1.O-06", "VM1.+"), ("PLC1.-CM1", "VM1.-"));
+        return station;
+    }
+
     private static void Wire(Station.Station station, params (string From, string To)[] leads)
     {
         foreach (var (from, to) in leads)

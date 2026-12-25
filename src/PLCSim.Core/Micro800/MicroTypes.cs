@@ -106,6 +106,18 @@ public static class MicroTypes
         ("XIN", AtomicType.Real, false), ("X0", AtomicType.Real, false), ("CYCLE", AtomicType.Time, false), ("Q", AtomicType.Bool, false),
         ("XOUT", AtomicType.Real, false), ("Sampled", AtomicType.Lint, true), ("Started", AtomicType.Bool, true));
 
+    /// <summary>PWM. 2080-RM001 lists Freq as a USINT, which cannot hold its range of 1 to 5000, and DutyCycle as a String, which is
+    /// a number from 0 to 1000; both are UINT here (GAPS.md).</summary>
+    public static readonly StructType Pwm = Block("PWM", ("Enable", AtomicType.Bool, false), ("On", AtomicType.Bool, false), ("Freq", AtomicType.Uint, false),
+        ("DutyCycle", AtomicType.Uint, false), ("ChType", AtomicType.Usint, false), ("ChSlot", AtomicType.Uint, false), ("ChNum", AtomicType.Uint, false),
+        ("Sts", AtomicType.Uint, false));
+
+    /// <summary>The block Rockwell publishes for the high-speed counter plug-in module (2080-UM004, appendix A).</summary>
+    public static readonly StructType HscPlugIn = Block("RA_HSCPlugIn", ("FBEN", AtomicType.Bool, false), ("SlotID", AtomicType.Uint, false), ("NoiseFilter", AtomicType.Usint, false),
+        ("HSCMode", AtomicType.Usint, false), ("Start", AtomicType.Bool, false), ("Stop", AtomicType.Bool, false), ("FBENO", AtomicType.Bool, false),
+        ("IDCheck", AtomicType.Bool, false), ("Initialized", AtomicType.Bool, false), ("Accumulator", AtomicType.Lint, false), ("Rate", AtomicType.Real, false),
+        ("WasStart", AtomicType.Bool, true), ("WasStop", AtomicType.Bool, true));
+
     private static StructType Timer(string name) => Block(name, ("IN", AtomicType.Bool, false), ("PT", AtomicType.Time, false),
         ("Q", AtomicType.Bool, false), ("ET", AtomicType.Time, false), ("Start", AtomicType.Lint, true), ("Timing", AtomicType.Bool, true));
 
@@ -196,7 +208,7 @@ public static class MicroTypes
     [
         AtomicType.Bool, AtomicType.Dint, AtomicType.Int, AtomicType.Uint, AtomicType.Udint, AtomicType.Sint, AtomicType.Usint, AtomicType.Lint,
         AtomicType.Real, AtomicType.Time, String, Ton, Tof, Tp, Tonoff, Ctu, Ctd, Ctud, RTrig, FTrig, Sr, Rs, Scaler, Hyster, LimitAlarm, Average, Copy, Derivate, Integral,
-        Pid, GainPid, AtParam, StackInt, Suspend, ImmediateInput, ImmediateOutput, RtcRead, RtcSet, Rtc, DoyData, TowData,
+        Pid, GainPid, AtParam, Pwm, HscPlugIn, StackInt, Suspend, ImmediateInput, ImmediateOutput, RtcRead, RtcSet, Rtc, DoyData, TowData,
     ];
 
     public static DataType? Find(string name) => All.FirstOrDefault(type => string.Equals(type.Name, name, StringComparison.OrdinalIgnoreCase));

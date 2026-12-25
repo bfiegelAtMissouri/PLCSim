@@ -505,11 +505,18 @@ public static class L5xFile
         var document = XDocument.Parse(xml);
         foreach (string[] words in Saved(document, PartInstruction))
         {
-            if (4 == words.Length && Station.PartKind.All.FirstOrDefault(k => k.Key == words[0]) is { } kind && station.IsFree(words[1])
+            if (words.Length is 4 or 5 && Station.PartKind.All.FirstOrDefault(k => k.Key == words[0]) is { } kind && station.IsFree(words[1])
                 && double.TryParse(words[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double x)
                 && double.TryParse(words[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double y))
             {
-                station.AddPart(kind, x, y, words[1]);
+                try
+                {
+                    station.AddPart(kind, x, y, words[1]).Part.Settings = 5 == words.Length ? words[4] : "";
+                }
+                catch (ArgumentException exception)
+                {
+                    notes.Add($"The part {words[1]} cannot be added: {exception.Message}");
+                }
             }
             else
             {
@@ -589,7 +596,7 @@ public static class L5xFile
     /// <summary>The station's parts, programs, and patch leads.</summary>
     private static IEnumerable<XProcessingInstruction> WriteStation(Station.Station station) =>
         station.Added.Select(added => new XProcessingInstruction(PartInstruction,
-                string.Create(CultureInfo.InvariantCulture, $"{added.Kind.Key} {added.Part.Id} {added.X:0} {added.Y:0}")))
+                string.Create(CultureInfo.InvariantCulture, $"{added.Kind.Key} {added.Part.Id} {added.X:0} {added.Y:0} {added.Part.Settings}").TrimEnd()))
             .Concat(station.Micro820s.Select(micro => new XProcessingInstruction(ProgramInstruction,
                 $"{micro.Id} {Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Save(micro.Controller)))}")))
             .Concat(station.PatchLeads.Select(lead => new XProcessingInstruction(LeadInstruction, $"{lead.From} {lead.To}")));

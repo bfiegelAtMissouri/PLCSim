@@ -75,6 +75,7 @@ public sealed class MainView : UserControl
     private readonly TaskPanel taskPanel = new();
     private readonly DataTypePanel dataTypePanel = new();
     private readonly AddOnPanel addOnPanel = new();
+    private readonly CounterPanel counterPanel = new();
     private readonly MicroProgramPanel microPanel = new();
     private readonly QuestionPanel questionPanel = new();
     private readonly MicroBlockPanel blockPanel = new();
@@ -152,6 +153,7 @@ public sealed class MainView : UserControl
                 Choice("Empty bench", () => AskToDiscard(() => ShowBench("Untitled.plcsim"))),
                 Choice("Micro820 bench, wired example", () => AskToDiscard(() => ShowBench("Micro820-example.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateExampleBench())))),
                 Choice("Micro820 motion bench", () => AskToDiscard(() => ShowBench("Micro820-motion.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateMotionBench())))),
+                Choice("Micro820 motor speed control", () => AskToDiscard(() => ShowBench("Micro820-speed.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateSpeedBench())))),
                 Choice("Micro820 sorting conveyor", () => AskToDiscard(() => ShowBench("Micro820-sorting.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateSortingBench())))),
             },
         };
@@ -228,6 +230,7 @@ public sealed class MainView : UserControl
         taskPanel.ProjectChanged += ProjectChanged;
         dataTypePanel.ProjectChanged += ProjectChanged;
         addOnPanel.ProjectChanged += ProjectChanged;
+        organizer.ModuleChosen += module => counterPanel.Show(controller, module);
         organizer.AddOnChosen += definition => addOnPanel.Show(controller, definition);
         textView.CheckProgramMode = CheckMayEdit;
         diagramView.CheckProgramMode = CheckMayEdit;
@@ -315,6 +318,8 @@ public sealed class MainView : UserControl
             Activate(micro.Controller);
             OpenMain(micro.Controller);
         };
+        stationView.SettingsWanted += part => counterPanel.Show(labController!, part.Module);
+        stationView.ModuleRemoved += () => organizer.Show(Devices);
         stationView.RemovalAsked += part => questionPanel.Ask($"Remove {part.Part.Label}?",
             $"{part.Part.Label}'s program, variables, and leads go with it. Save program... at the lower left keeps the program in a file.", "Remove", () => RemoveController(part));
         var addPart = new Button { Content = "Add part", FontSize = 12, Padding = new Thickness(8, 2) };
@@ -408,7 +413,7 @@ public sealed class MainView : UserControl
                 },
             },
         };
-        Content = new Panel { Children = { root, overlay, taskPanel, dataTypePanel, addOnPanel, microPanel, questionPanel, blockPanel, runPanel } };
+        Content = new Panel { Children = { root, overlay, taskPanel, dataTypePanel, addOnPanel, counterPanel, microPanel, questionPanel, blockPanel, runPanel } };
 
         CrashLog.ProjectL5x = () => ProjectText();
         // A crash report shows in a panel that offers to send it; a crash that ended the last run shows once the
@@ -850,9 +855,20 @@ public sealed class MainView : UserControl
     private void AddPart(Core.Station.PartKind kind)
     {
         CrashLog.Note($"add part {kind.Key}");
-        if (!ReferenceEquals(kind, Core.Station.PartKind.Micro820))
+        if (kind.WhyNot(station) is { } problem)
+        {
+            Tell(problem, Brushes.Firebrick);
+            return;
+        }
+        if (!kind.IsController)
         {
             var added = stationView.AddPart(kind);
+            if (added.Part is Core.Station.CounterTerminals counter)
+            {
+                organizer.Show(Devices);
+                Tell($"Added {added.Part.Label}, a 1734-IK in slot {counter.Module.Slot}. Its tags are {counter.Module.InputTag.Name} and {counter.Module.OutputTag!.Name}. Click Settings on it to choose what it counts.");
+                return;
+            }
             Tell($"Added {added.Part.Label}. Drag it to move it, click two jacks to wire it, and right-click it to remove it.");
             return;
         }
@@ -1305,7 +1321,7 @@ public sealed class MainView : UserControl
         {
             // A program saved on its own: put it in a Micro820 on a new bench.
             ShowBench(name);
-            ((Core.Station.Micro820Terminals)stationView.AddPart(Core.Station.PartKind.Micro820).Part).Load(loaded);
+            ((Core.Station.Micro820Terminals)stationView.AddPart(Core.Station.PartKind.For(loaded.Model)).Part).Load(loaded);
             ShowFirstController();
             MarkSaved();
             return warnings;

@@ -1,0 +1,63 @@
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="38.03" TargetName="TurnByCount" TargetType="Controller" ContainsContext="false">
+  <?PLCSim-part Counter1734 CT4 1100 295 4,5000,0,0,16777215,0,1000,10?>
+  <?PLCSim-part FastEncoderMotor ME1 1300 295?>
+  <?PLCSim-lead TB.24V ME1.24V?>
+  <?PLCSim-lead TB.0V ME1.0V?>
+  <?PLCSim-lead ME1.A CT4.A?>
+  <?PLCSim-lead ME1.B CT4.B?>
+  <?PLCSim-lead ME1.0V CT4.Aret?>
+  <?PLCSim-lead CT4.Aret CT4.Bret?>
+  <?PLCSim-lead TB.5 ME1.M+?>
+  <?PLCSim-lead ME1.0V ME1.M-?>
+  <Controller Use="Target" Name="TurnByCount" ProcessorType="1769-L16ER-BB1B" MajorRev="38" MinorRev="11">
+    <Tags>
+      <Tag Name="StartButton" TagType="Alias" AliasFor="Local:1:I.Data.2" />
+      <Tag Name="StopButton" TagType="Alias" AliasFor="Local:1:I.Data.3" />
+      <Tag Name="Motor" TagType="Alias" AliasFor="Local:1:O.Data.12" />
+      <Tag Name="Count" TagType="Alias" AliasFor="Local:4:I.PresentData" />
+      <Tag Name="ClearCount" TagType="Alias" AliasFor="Local:4:O.Control.0" />
+      <Tag Name="StopAt" TagType="Base" DataType="DINT">
+        <Description><![CDATA[Count at which the motor is turned off]]></Description>
+        <Data Format="L5K"><![CDATA[0]]></Data>
+      </Tag>
+      <Tag Name="Turns" TagType="Base" DataType="REAL">
+        <Description><![CDATA[Turns since the start]]></Description>
+        <Data Format="L5K"><![CDATA[0.00000000e+000]]></Data>
+      </Tag>
+    </Tags>
+    <Programs>
+      <Program Name="MainProgram" MainRoutineName="MainRoutine">
+        <Tags />
+        <Routines>
+          <Routine Name="MainRoutine" Type="RLL">
+            <RLLContent>
+              <Rung Number="0" Type="N">
+                <Comment><![CDATA[Ten turns are 10,000 counts, but the motor coasts for about 1,300 after it is turned off.]]></Comment>
+                <Text><![CDATA[MOVE(8700,StopAt);]]></Text>
+              </Rung>
+              <Rung Number="1" Type="N">
+                <Comment><![CDATA[The start button sets the count to 0,]]></Comment>
+                <Text><![CDATA[XIC(StartButton)OTE(ClearCount);]]></Text>
+              </Rung>
+              <Rung Number="2" Type="N">
+                <Comment><![CDATA[and starts the motor, which runs until the count is reached.]]></Comment>
+                <Text><![CDATA[[XIC(StartButton),XIC(Motor)LT(Count,StopAt)]XIO(StopButton)OTE(Motor);]]></Text>
+              </Rung>
+              <Rung Number="3" Type="N">
+                <Comment><![CDATA[250 cycles in a turn, and four counts in a cycle.]]></Comment>
+                <Text><![CDATA[DIV(Count,1000.0,Turns);]]></Text>
+              </Rung>
+            </RLLContent>
+          </Routine>
+        </Routines>
+      </Program>
+    </Programs>
+    <Tasks>
+      <Task Name="MainTask" Type="CONTINUOUS" Priority="10" Watchdog="500" DisableUpdateOutputs="false" InhibitTask="false">
+        <ScheduledPrograms>
+          <ScheduledProgram Name="MainProgram" />
+        </ScheduledPrograms>
+      </Task>
+    </Tasks>
+  </Controller>
+</RSLogix5000Content>

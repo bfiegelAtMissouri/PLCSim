@@ -109,7 +109,7 @@ public sealed class Toolbox : UserControl
         ]),
         ("Timers", [("TON", "On-Delay Timer"), ("TOF", "Off-Delay Timer"), ("TP", "Pulse Timer"), ("TONOFF", "On-Delay and Off-Delay"), ("TDF", "Time Difference"),
             ("DOY", "Days of the Year"), ("TOW", "Times of the Week")]),
-        ("Counters", [("CTU", "Count Up"), ("CTD", "Count Down"), ("CTUD", "Count Up and Down")]),
+        ("Counters", [("CTU", "Count Up"), ("CTD", "Count Down"), ("CTUD", "Count Up and Down"), ("RA_HSCPlugIn", "High-Speed Counter Plug-In")]),
         ("Boolean", [("R_TRIG", "Rising Edge"), ("F_TRIG", "Falling Edge"), ("SR", "Set Dominant"), ("RS", "Reset Dominant"), ("MUX4B", "One of 4 BOOLs"),
             ("MUX8B", "One of 8 BOOLs"), ("TTABLE", "Truth Table")]),
         ("Compare",
@@ -131,7 +131,7 @@ public sealed class Toolbox : UserControl
         ("Data Manipulation", [("AVERAGE", "Running Average"), ("COP", "Copy"), ("MIN", "Minimum"), ("MAX", "Maximum")]),
         ("Process Control",
         [
-            ("DERIVATE", "Rate of Change"), ("HYSTER", "Hysteresis"), ("INTEGRAL", "Integral over Time"), ("IPIDCONTROLLER", "PID Controller"), ("LIMIT", "Limit"), ("SCALER", "Scale a Value"),
+            ("DERIVATE", "Rate of Change"), ("HYSTER", "Hysteresis"), ("INTEGRAL", "Integral over Time"), ("IPIDCONTROLLER", "PID Controller"), ("LIMIT", "Limit"), ("PWM", "Pulse Width Modulation"), ("SCALER", "Scale a Value"),
             ("STACKINT", "Stack of Integers"), ("TND", "End This Cycle"), ("SUS", "Suspend"),
         ]),
         ("Alarm", [("LIM_ALRM", "Limit Alarm")]),

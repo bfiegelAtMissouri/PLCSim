@@ -67,6 +67,13 @@ public sealed class TagScope
         return tag;
     }
 
+    /// <summary>Takes away the tag of a module that is removed.</summary>
+    internal void RemoveModuleTag(Tag tag)
+    {
+        systemTags.Remove(tag);
+        Remove(tag.Name);
+    }
+
     /// <summary>True when the scope has a tag or alias tag of this name.</summary>
     public bool Contains(string name) => tags.ContainsKey(name) || aliases.ContainsKey(name);
 

@@ -111,6 +111,9 @@ public sealed class ControllerOrganizer : UserControl
     /// <summary>Raised when a task is clicked, to show its properties.</summary>
     public event Action<ControllerTask>? TaskChosen;
 
+    /// <summary>Raised to show the settings of a counter module.</summary>
+    public event Action<Core.IO.CounterModule>? ModuleChosen;
+
     /// <summary>Raised when a user-defined data type is clicked, or New data type (null).</summary>
     public event Action<StructType?>? DataTypeChosen;
 
@@ -292,7 +295,8 @@ public sealed class ControllerOrganizer : UserControl
         foreach (var module in controller.Modules)
         {
             (module.IsExpansion ? expansion : embedded).Items.Add(
-                Node(module.IsExpansion ? $"[{module.Slot}] {module.Catalog} {module.Name}" : $"[{module.Slot}] {module.Name}"));
+                Node(module.IsExpansion ? $"[{module.Slot}] {module.Catalog} {module.Name}" : $"[{module.Slot}] {module.Name}",
+                    module is Core.IO.CounterModule counter ? Panel(() => ModuleChosen?.Invoke(counter)) : null));
         }
         var controllerNode = Node($"{controller.Model.Catalog} {controller.Name}");
         controllerNode.Items.Add(embedded);

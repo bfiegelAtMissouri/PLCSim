@@ -7,8 +7,8 @@ using PLCSim.Core.Data;
 namespace PLCSim.Core.Micro800;
 
 /// <summary>
-/// The embedded I/O and the system variables of a Micro820 2080-LC20-20QWB: 12 digital inputs, of which the first four are
-/// also 0 to 10 V analog inputs, 7 relay outputs, and a 0 to 10 V analog output (2080-UM005). Unlike Logix I/O, it is tied to
+/// The embedded I/O and the system variables of a Micro820 with 20 points: 12 digital inputs, of which the first four are
+/// also 0 to 10 V analog inputs, 7 outputs (relays or transistors), and a 0 to 10 V analog output (2080-UM005). Unlike Logix I/O, it is tied to
 /// the scan: the inputs are read before the programs run, and the outputs are written after them.
 /// </summary>
 public sealed class Micro820Io
@@ -31,6 +31,19 @@ public sealed class Micro820Io
     private readonly Tag cycles = new(AtomicType.Dint, 0, "__SYSVA_CYCLECNT");
     private readonly Tag cycleTime = new(AtomicType.Time, 0, "__SYSVA_TCYCURRENT");
     private readonly Tag longestCycle = new(AtomicType.Time, 0, "__SYSVA_TCYMAXIMUM");
+
+    /// <summary>The number of plug-in modules a Micro820 takes.</summary>
+    public const int PlugInSlots = 2;
+
+    /// <summary>The high-speed counter in each plug-in slot, or null for an empty one.</summary>
+    public IO.HighSpeedCounter?[] PlugIns { get; } = new IO.HighSpeedCounter?[PlugInSlots];
+
+    /// <summary>The output that can switch at a set frequency (2080-RM001, PWM).</summary>
+    public const int PulseOutput = 6;
+
+    /// <summary>What PWM has output 6 do: its frequency in hertz, and the share of the time it is on. Null while PWM is off and
+    /// the output follows its variable.</summary>
+    public (int Hertz, double Share)? Pulsing { get; internal set; }
 
     /// <summary>The number of selectable timed interrupts, STI0 and STI1.</summary>
     public const int TimedInterrupts = 2;
@@ -61,7 +74,7 @@ public sealed class Micro820Io
     /// <summary>The voltage at each analog input.</summary>
     public double[] FieldVolts { get; } = new double[AnalogInputCount];
 
-    /// <summary>Whether each output's relay contact is closed.</summary>
+    /// <summary>Whether each output is on. While PWM switches output 6, this holds what its variable asks for.</summary>
     public bool[] FieldOutputs { get; } = new bool[OutputCount];
 
     /// <summary>The voltage at the analog output.</summary>
@@ -92,8 +105,12 @@ public sealed class Micro820Io
         OutputVolts = Math.Min(analogOutput[0].Ref.GetInteger(), FullScaleCounts) * FullScaleVolts / FullScaleCounts;
     }
 
-    /// <summary>Leaving Run turns the relays off; the analog output holds (2080-UM005, Power Up and First Scan).</summary>
-    internal void OutputsOff() => Array.Clear(FieldOutputs);
+    /// <summary>Leaving Run turns the outputs off; the analog output holds (2080-UM005, Power Up and First Scan).</summary>
+    internal void OutputsOff()
+    {
+        Array.Clear(FieldOutputs);
+        Pulsing = null;
+    }
 
     /// <summary>Going to Run clears the digital output variables; the analog one keeps its value.</summary>
     internal void Start()

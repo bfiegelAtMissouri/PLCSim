@@ -52,8 +52,12 @@ public class AddedPartTests
         Assert.Equal(PartKind.All.Count, PartKind.All.Select(kind => kind.Key).Distinct().Count());
         foreach (var kind in PartKind.All.Concat(PartKind.All))
         {
-            station.AddPart(kind, 10, 20);
+            if (null == kind.WhyNot(station))
+            {
+                station.AddPart(kind, 10, 20);
+            }
         }
+        Assert.Equal("Counter1734", Assert.Single(PartKind.All, kind => !station.Added.Any(added => added.Kind == kind)).Key); // that one is for the lab station
         Wire("BL1_PB1.B>BL2_L3.+", "BX1.DI0>TS1.1A", "RP1_K.COM1>DB1.1");
         string xml = L5xFile.SaveBench(station);
         var again = Bench.Create();
