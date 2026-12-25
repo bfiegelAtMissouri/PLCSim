@@ -756,7 +756,7 @@ if (part is "" or "parts")
     foreach (var terminal in all.Added.SelectMany(added => added.Part.Inside.Append(added.Part)).SelectMany(inner => inner.Terminals).Where(terminal => terminal.IsJack))
     {
         // +24 V on every supply jack and on the inputs that make a part work, 0 V on every common.
-        string? rail = terminal.Name is "24V" or "+" or "A1" or "M+" or "FWD" or "SOL" or "FILL" or "HEAT" or "FAN" or "RED" or "GRN" or "DO1" or "DO6"
+        string? rail = terminal.Name is "24V" or "+" or "A1" or "ENA" or "DIR" or "PUL" or "M+" or "FWD" or "SOL" or "FILL" or "HEAT" or "FAN" or "RED" or "GRN" or "DO1" or "DO6"
             || (terminal.Part is PLCSim.Core.Station.DigitDisplay && terminal.Name is ("4" or "1")) || "CY2.OUT" == terminal.ToString() ? "PS.+V"
             : terminal.Name is "0V" or "-" or "A2" or "M-" ? "PS.-V" : null;
         if (null != rail)

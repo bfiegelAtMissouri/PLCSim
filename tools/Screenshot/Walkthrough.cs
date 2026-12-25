@@ -240,6 +240,7 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
         Part("a return", ReturnEarly);
         Part("a copy", CopyData);
         Part("parts that move", PartsThatMove);
+        Part("a motion bench", MotionBench);
         Console.WriteLine($"{wrong} wrong");
         return wrong;
     }
@@ -641,6 +642,25 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
         pump(200);
         Check("a new bench is silent", (2, 2) == (speaker.Starts, speaker.Stops));
         Sounder.Speaker = null;
+    }
+
+    private void MotionBench()
+    {
+        Pick("New", "Micro820 motion bench");
+        Click("Run");
+        var slide = (StepperSlide)Bench.Station!.Part("SM1");
+        for (int i = 0; i < 12; ++i)
+        {
+            Act("EN1", 1);
+        }
+        pump(2800);
+        Tap("PB1");
+        pump(2900);
+        Check("the slide goes home", 0 == slide.Position, $"{slide.Position}");
+        Tap("PB2");
+        pump(1700);
+        Check("and to the 12 steps set with the encoder", (12, 0) == (slide.Position, slide.LostSteps), $"{slide.Position}, {slide.LostSteps} lost");
+        Check("the servo's arm follows", Math.Abs(((ServoArm)Bench.Station.Part("SV1")).Angle - 21.1) < 0.3);
     }
 
     private void ReturnEarly()

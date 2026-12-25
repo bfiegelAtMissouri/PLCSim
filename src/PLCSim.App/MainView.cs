@@ -151,6 +151,7 @@ public sealed class MainView : UserControl
                 Choice("CompactLogix lab station", () => AskToDiscard(() => Show(NewProject(), "Untitled.L5X"))),
                 Choice("Empty bench", () => AskToDiscard(() => ShowBench("Untitled.plcsim"))),
                 Choice("Micro820 bench, wired example", () => AskToDiscard(() => ShowBench("Micro820-example.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateExampleBench())))),
+                Choice("Micro820 motion bench", () => AskToDiscard(() => ShowBench("Micro820-motion.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateMotionBench())))),
                 Choice("Micro820 sorting conveyor", () => AskToDiscard(() => ShowBench("Micro820-sorting.plcsim", L5xFile.SaveBench(Core.Micro800.MicroProjects.CreateSortingBench())))),
             },
         };
@@ -1199,18 +1200,19 @@ public sealed class MainView : UserControl
         lastTicks = now;
         try
         {
-            // The station's inputs go to the controller, the controller runs, and its outputs go back to the station.
-            station.Solve();
-            foreach (var device in Devices)
+            var devices = Devices.ToList();
+            foreach (var device in devices)
             {
                 if (null != device.Micro820 && !device.HasClock)
                 {
                     device.SetClock(DateTimeOffset.Now, TimeZoneInfo.Local);
                 }
-                device.Advance(Math.Min(micro, 100_000));
             }
-            station.Advance(Math.Min(micro, 100_000) / 1_000_000.0);
-            station.Solve();
+            // The station's inputs go to the controllers, the controllers run, and their outputs go back to the station.
+            // A slow computer takes fewer steps, so that the display keeps up.
+            int steps = station.Run(devices, Math.Min(micro, 100_000), Math.Max(1, (int)(RunBudgetSeconds / stepSeconds)));
+            double took = (double)(clock.ElapsedTicks - now) / Stopwatch.Frequency / steps;
+            stepSeconds += 0.1 * (took - stepSeconds);
             Sound(station.Parts.OfType<Core.Station.Buzzer>().Any(buzzer => buzzer.Sounding && !buzzer.Muted));
             stationView.Animate(micro / 1_000_000.0);
             RefreshAll();
@@ -1227,6 +1229,12 @@ public sealed class MainView : UserControl
         }
         return true;
     }
+
+    /// <summary>The time a frame may spend on running the station and its controllers in small steps.</summary>
+    private const double RunBudgetSeconds = 0.010;
+
+    /// <summary>The average time such a step has taken.</summary>
+    private double stepSeconds = 0.0001;
 
     /// <summary>Whether this view has the buzzer's sound on.</summary>
     private bool sounding;

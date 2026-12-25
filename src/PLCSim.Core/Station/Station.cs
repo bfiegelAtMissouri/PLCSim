@@ -97,6 +97,9 @@ public abstract class Part
     /// <summary>The voltages the part sets between the supply's rails now (an analog output, a potentiometer's middle).</summary>
     public virtual IEnumerable<(Terminal, double)> Voltages() => [];
 
+    /// <summary>Whether the part makes or counts pulses, which are shorter than a frame of the display.</summary>
+    public virtual bool HasPulses => false;
+
     /// <summary>Moves the part on by a time (a conveyor's belt).</summary>
     public virtual void Advance(double seconds)
     {
@@ -227,6 +230,32 @@ public sealed class Station
 
     /// <summary>Moves the parts that work over time on by a time.</summary>
     public void Advance(double seconds) => Parts.ForEach(part => part.Advance(seconds));
+
+    /// <summary>
+    /// Runs the station and its controllers together for a time: the circuit is solved, each controller runs, and the parts
+    /// move. With parts that make or count pulses it does so in steps of 1 ms, or of longer ones when that would take more than
+    /// <paramref name="mostSteps"/>, so that the controllers see each pulse, and the parts each one from a controller.
+    /// </summary>
+    /// <returns>The number of steps.</returns>
+    public int Run(IReadOnlyList<Controller> controllers, long microseconds, int mostSteps = int.MaxValue)
+    {
+        int steps = Parts.Any(part => part.HasPulses) ? (int)Math.Clamp((microseconds + 999) / 1000, 1, Math.Max(1, mostSteps)) : 1;
+        long done = 0;
+        for (int i = 1; i <= steps; ++i)
+        {
+            long step = microseconds * i / steps - done;
+            done += step;
+            Solve();
+            foreach (var controller in controllers)
+            {
+                controller.Advance(step);
+            }
+            Solve(); // the outputs reach the parts before they move
+            Advance(step / 1_000_000.0);
+        }
+        Solve();
+        return steps;
+    }
 
     /// <summary>Solves the circuit and updates the parts.</summary>
     public void Solve()

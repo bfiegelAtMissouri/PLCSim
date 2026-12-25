@@ -284,7 +284,7 @@ public sealed class StationView : Control
         base.OnPointerWheelChanged(e);
         if (HitAt(ToDesign(e.GetPosition(this))) is KnobHit knob)
         {
-            knob.Fixture.Knob = Math.Clamp(knob.Fixture.Knob + 0.05 * Math.Sign(e.Delta.Y), 0, 1);
+            knob.Fixture.Turn(Math.Sign(e.Delta.Y));
             Changed?.Invoke();
             InvalidateVisual();
             e.Handled = true;
@@ -1001,6 +1001,56 @@ public sealed class StationView : Control
                 Label(starter.Tripped ? "Overload tripped" : "", area.X + 121, area.Y + 77, Brushes.Firebrick, 8);
                 AllJacks();
                 break;
+            case HandEncoder encoder:
+                var wheelAt = new Point(area.X + 46, area.Y + 56);
+                Disc(wheelAt, 30, encoder.Angle);
+                hits.Add(new KnobHit(new Rect(wheelAt.X - 32, wheelAt.Y - 32, 64, 64), encoder));
+                PushKey("<", new Rect(area.X + 92, area.Y + 30, 30, 22), () => encoder.Turn(-1));
+                PushKey(">", new Rect(area.X + 128, area.Y + 30, 30, 22), () => encoder.Turn(1));
+                Channels(encoder, area.X + 100, area.Y + 68);
+                AllJacks();
+                NoPower(encoder, area);
+                break;
+            case EncoderMotor motor:
+                Disc(new Point(area.X + 46, area.Y + 54), 30, motor.Angle);
+                Label(motor.Direction switch { 1 => "Forward", -1 => "Reverse", _ => "Stopped" }, area.X + 124, area.Y + 32, Brushes.Black, 10);
+                Channels(motor, area.X + 104, area.Y + 60);
+                AllJacks();
+                break;
+            case StepperSlide slide:
+                Disc(new Point(area.X + 34, area.Y + 52), 22, slide.Angle);
+                double from = area.X + 72, travel = 170;
+                dc.FillRectangle(Brushes.DimGray, new Rect(area.X + 56, area.Y + 50, travel + 50, 4));
+                foreach (var (x, reached) in new[] { (from - 8, 0 == slide.Position), (from + travel + 24, StepperSlide.Travel == slide.Position) })
+                {
+                    dc.DrawRectangle(slide.HasPower && reached ? LedAmber : LedOff, Outline, new Rect(x, area.Y + 34, 8, 12), 1, 1);
+                }
+                dc.DrawRectangle(Brushes.SteelBlue, Outline, new Rect(from + travel * slide.Position / StepperSlide.Travel, area.Y + 40, 24, 24), 3, 3);
+                Label($"{slide.Position} mm", area.X + 110, area.Y + 72, Brushes.Black, 11, true);
+                if (slide.LostSteps > 0)
+                {
+                    Label($"{slide.LostSteps} lost against an end", area.X + 200, area.Y + 73, Brushes.Firebrick, 9);
+                }
+                AllJacks();
+                NoPower(slide, area);
+                break;
+            case ServoArm servo:
+                var axis = new Point(area.X + 74, area.Y + 84);
+                for (int mark = 0; mark <= 180; mark += 30)
+                {
+                    double at = mark * Math.PI / 180;
+                    dc.DrawLine(ThinGray, new Point(axis.X - 50 * Math.Cos(at), axis.Y - 50 * Math.Sin(at)), new Point(axis.X - 56 * Math.Cos(at), axis.Y - 56 * Math.Sin(at)));
+                }
+                double arm = servo.Angle * Math.PI / 180;
+                dc.DrawLine(new Pen(Brushes.SteelBlue, 8, lineCap: PenLineCap.Round), axis, new Point(axis.X - 44 * Math.Cos(arm), axis.Y - 44 * Math.Sin(arm)));
+                dc.DrawEllipse(Brushes.Black, Outline, axis, 9, 9);
+                Knob(servo, new Point(area.Right - 34, area.Y + 48), 14);
+                Label($"{servo.Angle:0.0}°", area.X + 158, area.Y + 32, Brushes.Black, 13, true);
+                Label($"to {servo.Command:0}°", area.X + 158, area.Y + 50, Brushes.DimGray, 9);
+                Label(!servo.Enabled ? "Not enabled" : servo.InPosition ? "In position" : "Moving", area.Right - 52, area.Y + 76, servo.InPosition ? Brushes.DarkGreen : Brushes.DimGray, 9);
+                AllJacks();
+                NoPower(servo, area);
+                break;
             case DcMotor motor:
                 Disc(new Point(area.Center.X, area.Y + 50), 26, motor.Angle);
                 Label(motor.Direction switch { 1 => "Forward", -1 => "Reverse", _ => "" }, area.Center.X, area.Y + 79, Brushes.DarkGreen, 9);
@@ -1096,6 +1146,17 @@ public sealed class StationView : Control
             {
                 dc!.DrawLine(new Pen(on ? LedRed : dark, 5, lineCap: PenLineCap.Round), from, to);
             }
+        }
+    }
+
+    /// <summary>A light for each of an encoder's outputs.</summary>
+    private void Channels(Part encoder, double x, double y)
+    {
+        foreach (string channel in new[] { "A", "B", "Z" })
+        {
+            dc!.DrawEllipse(Potential.Plus24 == Station!.PotentialOf(encoder.Terminal(channel)) ? LedAmber : LedOff, null, new Point(x, y), 5, 5);
+            Label(channel, x, y + 7, Brushes.Black, 9);
+            x += 24;
         }
     }
 

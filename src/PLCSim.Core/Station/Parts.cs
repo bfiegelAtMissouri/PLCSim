@@ -249,6 +249,9 @@ public class Fixture : Part
 
     /// <summary>A knob's position, 0 to 1.</summary>
     public double Knob { get; set; }
+
+    /// <summary>Turns the knob by notches of the mouse's wheel.</summary>
+    public virtual void Turn(int notches) => Knob = Math.Clamp(Knob + 0.05 * notches, 0, 1);
 }
 
 /// <summary>

@@ -99,14 +99,17 @@ public sealed class DcMotor : Part
 
     public override bool Update(Station station)
     {
-        Direction = (station.PotentialOf(Terminal("M+")), station.PotentialOf(Terminal("M-"))) switch
-        {
-            (Potential.Plus24, Potential.Zero) => 1,
-            (Potential.Zero, Potential.Plus24) => -1,
-            _ => 0,
-        };
+        Direction = DirectionOf(station.PotentialOf(Terminal("M+")), station.PotentialOf(Terminal("M-")));
         return false;
     }
+
+    /// <summary>The way a motor turns with these potentials on its two jacks.</summary>
+    internal static int DirectionOf(Potential plus, Potential minus) => (plus, minus) switch
+    {
+        (Potential.Plus24, Potential.Zero) => 1,
+        (Potential.Zero, Potential.Plus24) => -1,
+        _ => 0,
+    };
 }
 
 /// <summary>

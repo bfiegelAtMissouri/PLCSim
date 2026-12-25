@@ -214,6 +214,21 @@ The new rung as text:
 XIC Start COP Copy1 Speed 0 Words[0] 0 2 FALSE ?
 ```
 
+### Move a slide with a stepper motor
+
+A stepper motor turns by one small step each time its driver gets a pulse. The controller does not measure where the slide
+is; it counts the steps. So it must first find a place it knows, called home.
+
+1. Click **New**, then **Micro820 motion bench**, and then **Run**.
+2. Click the **>** button on the encoder (EN1) about ten times, or turn its wheel with the scroll wheel. The program counts
+   the encoder's pulses into the variable `Target`.
+3. Press PB2, the go button. Nothing moves, because the slide has not been home.
+4. Press PB1. The slide goes home, one step at a time, and stops when its home sensor comes on.
+5. Press PB2 again. The slide goes to the place you set, and the servo's arm (SV1) shows how far it is.
+
+Try this: change the two timers from `T#50ms` to `T#20ms`. The slide moves faster, and the count is still right. The outputs
+of this Micro820 are relays, which would wear out if they stepped a real motor all day. Real machines use transistor outputs.
+
 ### Go further
 
 - **New** > **Micro820 sorting conveyor** opens a conveyor that sorts metal parts from plastic ones.

@@ -73,7 +73,7 @@ public sealed class Voltmeter : Part
 public sealed record PartKind(string Key, string Group, string Name, string Prefix, Func<string, Part> Create, double Width = 92, double Height = 106)
 {
     private const string Switches = "Buttons and switches", Lights = "Lights and buzzer", Meters = "Knob, meters, and digits", Relays = "Relays and terminals",
-        Sensors = "Sensors", Machines = "Motors and machines", Modules = "Lab station modules";
+        Sensors = "Sensors", Motion = "Encoders, stepper, and servo", Machines = "Motors and machines", Modules = "Lab station modules";
 
     /// <summary>A Micro820 controller. It has a program of its own, given when it is added.</summary>
     public static readonly PartKind Micro820 = new("Micro820", "", "Micro820 controller...", "PLC", id => new Micro820Terminals(id), 520, 190);
@@ -109,6 +109,10 @@ public sealed record PartKind(string Key, string Group, string Name, string Pref
         new("Inductive", Sensors, "Inductive sensor (metal only)", "PX", id => new ProximitySensor(id, id, metalOnly: true), 104),
         new("Beam", Sensors, "Photoelectric sensor (beam)", "PE", id => new BeamSensor(id, id), 136),
         new("Distance", Sensors, "Distance sensor, 0 to 10 V", "DS", id => new DistanceSensor(id, id) { Knob = 0.5 }, 170, 116),
+        new("Encoder", Motion, "Encoder with handwheel", "EN", id => new HandEncoder(id, id), 180, 130),
+        new("EncoderMotor", Motion, "Motor with encoder", "ME", id => new EncoderMotor(id, id), 220, 126),
+        new("Stepper", Motion, "Stepper motor with slide", "SM", id => new StepperSlide(id, id), 290, 130),
+        new("Servo", Motion, "Servo motor with arm", "SV", id => new ServoArm(id, id) { Knob = 0.5 }, 230, 146),
         new("Motor", Machines, "Motor, 24 V", "M", id => new DcMotor(id, id), 92, 126),
         new("MotorDrive", Machines, "Motor with speed control", "MD", id => new MotorDrive(id, id) { Knob = 0.5 }, 210, 146),
         new("MotorStarter", Machines, "Motor starter with overload", "MS", id => new MotorStarter(id, id), 190, 126),

@@ -337,8 +337,14 @@ Workbench (CCW) and a controller.
   sensor. Sensors have PNP outputs only. The motor with speed control does not copy the lab station's motor panel,
   whose wiring is not known. Data sheets of the devices a course uses would let them be copied. The buzzer's sound has
   been tested on a Mac only; on Windows and in a browser it must be heard once to confirm it, and on Linux it is
-  silent. Encoders, stepper motors, and servo motors are left out: they need the high-speed counter and pulse outputs,
-  which PLCSim does not simulate. The lab station's operator panel cannot be added.
+  silent. The lab station's operator panel cannot be added.
+- Encoders, the stepper motor, and the servo work at speeds that ordinary inputs and outputs can follow. Fast counting and
+  fast pulses are not simulated. On a Micro820 they need the high-speed counter plug-in module (2080-MOT-HSC) and the PWM
+  output of the 2080-LC20-20QBB; 2080-UM005 says that no Micro820 has pulse train outputs. A CompactLogix needs a POINT I/O
+  counter module, such as those of 1734-UM006. Their tags, configuration, and instructions would have to be modeled.
+- With a part that makes or counts pulses, the station and its controllers run together in steps of 1 ms (longer on a slow
+  computer), so a pulse shorter than that can be missed. The filters of the controllers' inputs are not simulated.
+- A relay output of a real 2080-LC20-20QWB would wear out if it stepped a motor for long. PLCSim does not show that.
 - The added switch and light box is like the lab station's desk box but has jacks; how it is wired inside is PLCSim's.
 - The sorting conveyor's layout, speed, and connections are PLCSim's, not those of a product. A real trainer's wiring
   list and dimensions would let it be copied.
