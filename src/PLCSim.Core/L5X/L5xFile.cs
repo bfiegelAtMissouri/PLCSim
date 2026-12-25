@@ -302,11 +302,15 @@ public static class L5xFile
         {
             program.Scheduled = order.Contains(program);
         }
-        // Scheduled programs first, in their tasks' order; the others after them.
-        var rest = controller.Programs.Where(p => !order.Contains(p)).ToList();
-        controller.Programs.Clear();
-        controller.Programs.AddRange(order);
-        controller.Programs.AddRange(rest);
+        // The programs of a task go in its order, in the places they have among the others, which stay where they are.
+        foreach (var inTask in order.GroupBy(program => program.Task))
+        {
+            var places = inTask.Select(program => controller.Programs.IndexOf(program)).Order().ToList();
+            foreach (var (place, program) in places.Zip(inTask.ToList()))
+            {
+                controller.Programs[place] = program;
+            }
+        }
     }
 
     private static long Milliseconds(XElement element, string attribute, long otherwise) =>

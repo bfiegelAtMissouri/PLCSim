@@ -742,7 +742,7 @@ if (part is "" or "parts")
     {
         picture.AddPart(kind);
     }
-    var gallery = new Window { Width = 1500, Height = 800, Content = picture };
+    var gallery = new Window { Width = 1700, Height = 900, Content = picture };
     gallery.Show();
     void SaveParts(string name)
     {
@@ -756,7 +756,8 @@ if (part is "" or "parts")
     foreach (var terminal in all.Added.SelectMany(added => added.Part.Inside.Append(added.Part)).SelectMany(inner => inner.Terminals).Where(terminal => terminal.IsJack))
     {
         // +24 V on every supply jack and on the inputs that make a part work, 0 V on every common.
-        string? rail = terminal.Name is "24V" or "+" or "A1" or "M+" or "FWD" or "SOL" or "FILL" or "RED" or "GRN" or "DO1" or "DO6" ? "PS.+V"
+        string? rail = terminal.Name is "24V" or "+" or "A1" or "M+" or "FWD" or "SOL" or "FILL" or "HEAT" or "FAN" or "RED" or "GRN" or "DO1" or "DO6"
+            || (terminal.Part is PLCSim.Core.Station.DigitDisplay && terminal.Name is ("4" or "1")) || "CY2.OUT" == terminal.ToString() ? "PS.+V"
             : terminal.Name is "0V" or "-" or "A2" or "M-" ? "PS.-V" : null;
         if (null != rail)
         {
@@ -765,7 +766,9 @@ if (part is "" or "parts")
     }
     all.Wires.RemoveAll(wire => "PM1.+" == wire.To.ToString());
     all.TryPatch("MD1.TACH", "PM1.+");
-    ((PLCSim.Core.Station.ProximitySensor)all.Part("PX1")).HasTarget = true;
+    ((PLCSim.Core.Station.ProximitySensor)all.Part("PX1")).ChangeTarget();
+    ((PLCSim.Core.Station.BeamSensor)all.Part("PE1")).Blocked = true;
+    ((PLCSim.Core.Station.Thumbwheel)all.Part("TW1")).Turn(7);
     ((PLCSim.Core.Station.ChangeoverSwitch)all.Part("LS1")).Actuated = true;
     ((PLCSim.Core.Station.Switch)all.Part("ES1")).Actuated = true;
     all.Parts.OfType<PLCSim.Core.Station.ThreePositionSwitch>().First().Turn(1);

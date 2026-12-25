@@ -217,8 +217,8 @@ XIC Start COP Copy1 Speed 0 Words[0] 0 2 FALSE ?
 ### Go further
 
 - **New** > **Micro820 sorting conveyor** opens a conveyor that sorts metal parts from plastic ones.
-- **Add part** also has parts that move: a motor with speed control, an air cylinder, a tank, and a sensor. Wire 24V and 0V
-  first, since they do nothing without power.
+- **Add part** also has parts that move: motors, air cylinders, a heater, a tank, and sensors. Wire 24V and 0V
+  first, since they do nothing without power. A buzzer uses the computer's speaker; click the buzzer to mute it.
 - Programs can also be written as structured text or a function block diagram. Choose the language beside the **Add
   program** button.
 - **Save bench...** keeps the parts, the wires, and the programs in a `.plcsim` file. Only PLCSim opens it; CCW cannot.

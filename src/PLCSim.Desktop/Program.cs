@@ -12,6 +12,7 @@ internal static class Program
     {
         PLCSim.App.CrashLog.Start();
         PLCSim.App.CrashLog.Note("start, desktop");
+        PLCSim.App.Sounder.Speaker = DesktopSpeaker.Create();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

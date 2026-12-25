@@ -172,4 +172,22 @@ public class L5xTests
         scope.Add(new Tag("Start", AtomicType.Bool));
         Assert.Throws<ArgumentException>(() => scope.AddAlias("Start", "Local:1:I.Data.0"));
     }
+
+    [Fact]
+    public void ProgramsKeepTheirOrderWhenOneThatIsNotScheduledStandsBetweenOthers()
+    {
+        var controller = new Controller(ControllerModel.L16ER);
+        foreach (string name in new[] { "First", "PowerUpHandler", "Last" })
+        {
+            controller.Programs.Add(new Program(name) { Scheduled = "PowerUpHandler" != name });
+        }
+        string text = L5xFile.Save(controller);
+        Assert.Equal(["First", "PowerUpHandler", "Last"], L5xFile.Load(text).Programs.Select(p => p.Name));
+
+        // The task's own list decides the order in which its programs run.
+        string swapped = text.Replace("<ScheduledProgram Name=\"First\"", "<ScheduledProgram Name=\"X\"", StringComparison.Ordinal)
+            .Replace("<ScheduledProgram Name=\"Last\"", "<ScheduledProgram Name=\"First\"", StringComparison.Ordinal)
+            .Replace("<ScheduledProgram Name=\"X\"", "<ScheduledProgram Name=\"Last\"", StringComparison.Ordinal);
+        Assert.Equal(["Last", "PowerUpHandler", "First"], L5xFile.Load(swapped).Programs.Select(p => p.Name));
+    }
 }

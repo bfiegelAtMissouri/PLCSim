@@ -580,10 +580,21 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
         Press(Bench, OnStation(StationHits("ActionHit").Select(h => (Rect)Property(h, "Area")!).Where(a => area.Contains(a.Center)).ElementAt(index).Center));
     }
 
+    private sealed class CountingSpeaker : ISpeaker
+    {
+        public int Starts { get; private set; }
+
+        public int Stops { get; private set; }
+
+        public void Start() => ++Starts;
+
+        public void Stop() => ++Stops;
+    }
+
     private void PartsThatMove()
     {
         Pick("New", "Empty bench");
-        foreach (string part in new[] { "Proximity sensor, three wires", "Air cylinder and valve", "Selector switch, three positions", "Motor with speed control", "Emergency stop", "Pushbuttons and lights" })
+        foreach (string part in new[] { "Inductive sensor (metal only)", "Air cylinder, spring return", "Selector switch, three positions", "Motor with speed control", "Emergency stop", "Pushbuttons and lights" })
         {
             Pick("Add part", part);
         }
@@ -598,7 +609,7 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
         Check("the sensor sends the cylinder out, and its light comes on", Lit("BL1_L3"));
         Act("PX1");
         pump(1200);
-        Check("it springs back", !Lit("BL1_L3") && 0 == ((AirCylinder)Bench.Station.Part("CY1")).Position);
+        Check("it springs back with plastic there", !Lit("BL1_L3") && 0 == ((AirCylinder)Bench.Station.Part("CY1")).Position);
         var drive = (MotorDrive)Bench.Station.Part("MD1");
         Act("SS1", 1);
         pump(1500);
@@ -612,6 +623,24 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
         Check("the emergency stop stops it, and stays in", 0 == drive.Speed && ((Switch)Bench.Station.Part("ES1")).Actuated, $"{drive.Speed}");
         Act("MD1");
         Check("the load goes on", drive.Loaded);
+
+        // A buzzer uses the speaker until it is muted. A stand-in for the speaker counts.
+        var speaker = new CountingSpeaker();
+        Sounder.Speaker = speaker;
+        Pick("Add part", "Buzzer");
+        Lead("PS.+V", "BZ1.+");
+        Lead("BZ1.-", "PS.-V");
+        pump(200);
+        Check("the buzzer sounds", (1, 0) == (speaker.Starts, speaker.Stops), $"{speaker.Starts} {speaker.Stops}");
+        Act("BZ1");
+        pump(200);
+        Check("a click mutes it", (1, 1) == (speaker.Starts, speaker.Stops));
+        Act("BZ1");
+        pump(200);
+        Pick("New", "Empty bench");
+        pump(200);
+        Check("a new bench is silent", (2, 2) == (speaker.Starts, speaker.Stops));
+        Sounder.Speaker = null;
     }
 
     private void ReturnEarly()

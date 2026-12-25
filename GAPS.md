@@ -332,10 +332,13 @@ Workbench (CCW) and a controller.
   offered.
 - Voltages are ideal: a potentiometer's middle keeps its voltage whatever is connected to it, and a second supply
   cannot be added.
-- The added motors, air cylinder, tank, and proximity sensor are PLCSim's, not models of products: their speeds, their
-  connections, and the 0 to 10 V signals of the motor and the tank. Sensors have PNP outputs only. The motor with speed
-  control does not copy the lab station's motor panel, whose wiring is not known. Data sheets of the devices a course uses
-  would let them be copied. The buzzer is drawn, not heard. The lab station's operator panel cannot be added.
+- The added motors, motor starter, air cylinders, heater, tank, displays, and sensors are PLCSim's, not models of
+  products: their speeds, their connections, and the 0 to 10 V signals of the motor, heater, tank, and distance
+  sensor. Sensors have PNP outputs only. The motor with speed control does not copy the lab station's motor panel,
+  whose wiring is not known. Data sheets of the devices a course uses would let them be copied. The buzzer's sound has
+  been tested on a Mac only; on Windows and in a browser it must be heard once to confirm it, and on Linux it is
+  silent. Encoders, stepper motors, and servo motors are left out: they need the high-speed counter and pulse outputs,
+  which PLCSim does not simulate. The lab station's operator panel cannot be added.
 - The added switch and light box is like the lab station's desk box but has jacks; how it is wired inside is PLCSim's.
 - The sorting conveyor's layout, speed, and connections are PLCSim's, not those of a product. A real trainer's wiring
   list and dimensions would let it be copied.

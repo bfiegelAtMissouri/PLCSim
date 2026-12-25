@@ -142,17 +142,136 @@ public class AddedPartTests
     }
 
     [Fact]
-    public void ASensorIsOnWithATargetAndPower()
+    public void AnInductiveSensorSensesMetalOnlyAndACapacitiveOneAnyObject()
     {
-        var sensor = Add<ProximitySensor>("Sensor");
-        sensor.HasTarget = true;
-        Wire("PS.+V>PX1.24V");
-        Assert.False(IsOn("PX1.OUT"));
+        var any = Add<ProximitySensor>("Sensor");
+        var metal = Add<ProximitySensor>("Inductive");
+        any.ChangeTarget();
+        Wire("PS.+V>PX1.24V", "PS.+V>PX2.24V", "PS.-V>PX2.0V");
+        Assert.False(IsOn("PX1.OUT")); // no power
+        any.ChangeTarget();
+        any.ChangeTarget();
         Wire("PS.-V>PX1.0V");
-        Assert.True(IsOn("PX1.OUT"));
-        sensor.HasTarget = false;
+        var seen = new List<(bool, bool)>();
+        for (int i = 0; i < 4; ++i)
+        {
+            seen.Add((IsOn("PX1.OUT"), IsOn("PX2.OUT")));
+            any.ChangeTarget();
+            metal.ChangeTarget();
+            station.Solve();
+        }
+        Assert.Equal([(false, false), (true, true), (true, false), (false, false)], seen);
+    }
+
+    [Fact]
+    public void ABeamSensorHasAnOutputForLightAndOneForDark()
+    {
+        var beam = Add<BeamSensor>("Beam");
+        Assert.False(IsOn("PE1.LIGHT"));
+        Wire("PS.+V>PE1.24V", "PS.-V>PE1.0V");
+        Assert.Equal((true, false), (IsOn("PE1.LIGHT"), IsOn("PE1.DARK")));
+        beam.Blocked = true;
         station.Solve();
-        Assert.False(IsOn("PX1.OUT"));
+        Assert.Equal((false, true), (IsOn("PE1.LIGHT"), IsOn("PE1.DARK")));
+    }
+
+    [Fact]
+    public void ADistanceSensorGivesTenVoltsAtAHundredCentimeters()
+    {
+        Add<DistanceSensor>("Distance").Knob = 0.35;
+        var meter = Add<Voltmeter>("Voltmeter");
+        Wire("PS.+V>DS1.24V", "PS.-V>DS1.0V", "DS1.DIST>VM1.+", "PS.-V>VM1.-");
+        Assert.Equal(3.5, meter.Reading!.Value, 1e-9);
+    }
+
+    [Fact]
+    public void AHeaterWarmsAndItsFanCools()
+    {
+        var heater = Add<HeaterBlock>("Heater");
+        var meter = Add<Voltmeter>("Voltmeter");
+        Wire("PS.+V>HT1.24V", "PS.-V>HT1.0V", "HT1.TEMP>VM1.+", "PS.-V>VM1.-", "PS.+V>HT1.HEAT");
+        Assert.Equal(2.2, meter.Reading!.Value, 0.01);
+        Go(150);
+        Assert.Equal(9.2, meter.Reading!.Value, 0.02);
+        Unwire("HT1.HEAT");
+        Go(10);
+        double slow = heater.Celsius;
+        Wire("PS.+V>HT1.FAN");
+        Go(10);
+        Assert.InRange(heater.Celsius, HeaterBlock.Room, HeaterBlock.Room + (slow - HeaterBlock.Room) / 3);
+    }
+
+    [Fact]
+    public void AThumbwheelSetsADigitDisplay()
+    {
+        var wheel = Add<Thumbwheel>("Thumbwheel");
+        var display = Add<DigitDisplay>("Digit");
+        Wire("PS.+V>TW1.COM", "TW1.8>DD1.8", "TW1.4>DD1.4", "TW1.2>DD1.2", "TW1.1>DD1.1");
+        Assert.Null(display.Digit);
+        Wire("PS.+V>DD1.24V", "PS.-V>DD1.0V");
+        for (int digit = 0; digit <= 10; ++digit)
+        {
+            station.Solve();
+            Assert.Equal(digit % 10, display.Digit);
+            wheel.Turn(1);
+        }
+        wheel.Turn(-2);
+        Assert.Equal(9, wheel.Digit);
+        Unwire("TW1.COM");
+        Wire("PS.+V>DD1.8", "PS.+V>DD1.4");
+        Assert.Null(display.Digit); // 12 is not a digit
+    }
+
+    [Fact]
+    public void ATimeDelayRelayWaitsAndGoesBackAtOnce()
+    {
+        Add<DelayRelay>("DelayRelay").Knob = 0.2;
+        Wire("PS.-V>TR1.A2", "PS.+V>TR1.COM", "PS.+V>TR1.A1");
+        Go(1.9);
+        Assert.Equal((true, false), (IsOn("TR1.NC"), IsOn("TR1.NO")));
+        Go(0.2);
+        Assert.Equal((false, true), (IsOn("TR1.NC"), IsOn("TR1.NO")));
+        Unwire("TR1.A1");
+        Assert.True(IsOn("TR1.NC"));
+        Wire("PS.+V>TR1.A1");
+        Go(1.5);
+        Assert.True(IsOn("TR1.NC")); // the time starts again
+    }
+
+    [Fact]
+    public void AMotorStarterSealsInAndItsOverloadStopsItThroughTheCoilCircuit()
+    {
+        var starter = Add<MotorStarter>("MotorStarter");
+        var start = Add<Switch>("ButtonOpen");
+        Add<Switch>("ButtonClosed");
+        Wire("PS.+V>MS1.95", "MS1.96>PB2.A", "PB2.B>PB1.A", "PB1.B>MS1.A1", "PB1.A>MS1.13", "MS1.14>MS1.A1", "PS.-V>MS1.A2");
+        Assert.False(starter.Energized);
+        start.Actuated = true;
+        station.Solve();
+        start.Actuated = false;
+        station.Solve();
+        Assert.True(starter.Energized);
+        starter.Tripped = true;
+        station.Solve();
+        Assert.False(starter.Energized);
+        starter.Tripped = false;
+        station.Solve();
+        Assert.False(starter.Energized); // it waits for the start button
+    }
+
+    [Fact]
+    public void ACylinderWithTwoSolenoidsStaysWhereItWasSent()
+    {
+        var cylinder = Add<AirCylinder>("Cylinder2");
+        Wire("PS.+V>CY1.24V", "PS.-V>CY1.0V", "PS.+V>CY1.OUT");
+        Unwire("CY1.OUT");
+        Go(1);
+        Assert.True(IsOn("CY1.EXT"));
+        Wire("PS.+V>CY1.BACK");
+        Go(0.1);
+        Wire("PS.+V>CY1.OUT"); // both on: the valve does not move
+        Go(1);
+        Assert.Equal(0, cylinder.Position);
     }
 
     [Fact]

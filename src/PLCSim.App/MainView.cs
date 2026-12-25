@@ -1211,6 +1211,7 @@ public sealed class MainView : UserControl
             }
             station.Advance(Math.Min(micro, 100_000) / 1_000_000.0);
             station.Solve();
+            Sound(station.Parts.OfType<Core.Station.Buzzer>().Any(buzzer => buzzer.Sounding && !buzzer.Muted));
             stationView.Animate(micro / 1_000_000.0);
             RefreshAll();
             if (now >= nextKeepTicks)
@@ -1221,9 +1222,23 @@ public sealed class MainView : UserControl
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
+            Sound(false);
             return ReportError(exception, "while running the controller");
         }
         return true;
+    }
+
+    /// <summary>Whether this view has the buzzer's sound on.</summary>
+    private bool sounding;
+
+    /// <summary>Tells the speaker when the station's buzzers start or stop.</summary>
+    private void Sound(bool on)
+    {
+        if (on != sounding)
+        {
+            sounding = on;
+            Sounder.Sound(on);
+        }
     }
 
     /// <summary>Seconds between checks for changes to keep in the work store.</summary>

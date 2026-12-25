@@ -53,7 +53,7 @@ public sealed class ThreePositionSwitch : Part
     public override IEnumerable<(Terminal, Terminal)> Connections() => 0 == Position ? [] : [(Com, Position < 0 ? Left : Right)];
 }
 
-/// <summary>A 24 V buzzer: on when + is at +24 V and - at 0 V. It is drawn, not heard.</summary>
+/// <summary>A 24 V buzzer: on when + is at +24 V and - at 0 V. The app plays its sound unless it is muted.</summary>
 public sealed class Buzzer : Part
 {
     public Buzzer(string id, string label)
@@ -68,6 +68,9 @@ public sealed class Buzzer : Part
     public Terminal Minus { get; }
 
     public bool Sounding { get; private set; }
+
+    /// <summary>Whether its sound is off. It is still drawn as sounding.</summary>
+    public bool Muted { get; set; }
 
     public override bool Update(Station station)
     {
@@ -189,5 +192,123 @@ public sealed class DeviceModule : Part
             box.joined.Add((lights[i].Minus, minus));
         }
         return box;
+    }
+}
+
+/// <summary>A thumbwheel switch of one digit: COM is joined to those of 1, 2, 4, and 8 that add up to the digit (binary-coded
+/// decimal).</summary>
+public sealed class Thumbwheel : Part
+{
+    private static readonly int[] Weights = [8, 4, 2, 1];
+
+    public Thumbwheel(string id, string label)
+        : base(id, label)
+    {
+        AddTerminal("COM", JackColor.Red);
+        foreach (int weight in Weights)
+        {
+            AddTerminal($"{weight}", JackColor.Yellow);
+        }
+    }
+
+    /// <summary>The digit, 0 to 9.</summary>
+    public int Digit { get; private set; }
+
+    /// <summary>Turns the wheel; after 9 comes 0.</summary>
+    public void Turn(int by) => Digit = (Digit + by % 10 + 10) % 10;
+
+    public override IEnumerable<(Terminal, Terminal)> Connections() =>
+        Weights.Where(weight => 0 != (Digit & weight)).Select(weight => (Terminal("COM"), Terminal($"{weight}")));
+}
+
+/// <summary>An on-delay relay: after its coil has been on for the time its knob sets, COM goes from NC to NO, and it goes back
+/// as soon as the coil is off.</summary>
+public sealed class DelayRelay : Fixture
+{
+    /// <summary>The delay with the knob all the way round, in seconds.</summary>
+    public const double LongestDelay = 10;
+
+    private double elapsed;
+    private bool changedOver;
+
+    public DelayRelay(string id, string label)
+        : base(id, label)
+    {
+        AddTerminal("A1", JackColor.Red);
+        AddTerminal("A2", JackColor.Black);
+        AddTerminal("COM", JackColor.Yellow);
+        AddTerminal("NC", JackColor.Blue);
+        AddTerminal("NO", JackColor.White);
+    }
+
+    public double Delay => LongestDelay * Knob;
+
+    /// <summary>Whether the coil is on.</summary>
+    public bool Energized { get; private set; }
+
+    /// <summary>Whether the time is over and the contact has changed.</summary>
+    public bool TimedOut => Energized && elapsed >= Delay;
+
+    public override IEnumerable<(Terminal, Terminal)> Connections() => [(Terminal("COM"), Terminal(changedOver ? "NO" : "NC"))];
+
+    public override void Advance(double seconds) => elapsed = Energized ? elapsed + seconds : 0;
+
+    public override bool Update(Station station)
+    {
+        Energized = Potential.Plus24 == station.PotentialOf(Terminal("A1")) && Potential.Zero == station.PotentialOf(Terminal("A2"));
+        elapsed = Energized ? elapsed : 0;
+        bool changed = TimedOut != changedOver;
+        changedOver = TimedOut;
+        return changed;
+    }
+}
+
+/// <summary>
+/// A motor starter: a contactor with a 24 V coil (A1, A2) that runs a motor, a normally open auxiliary contact (13, 14) for
+/// the seal-in, and the normally closed contact (95, 96) of an overload relay. As on a real starter, the overload only opens
+/// its contact: the motor stops when that contact is wired in series with the coil. The motor's own supply is not modeled.
+/// </summary>
+public sealed class MotorStarter : Part
+{
+    public MotorStarter(string id, string label)
+        : base(id, label)
+    {
+        AddTerminal("A1", JackColor.Red);
+        AddTerminal("A2", JackColor.Black);
+        AddTerminal("13", JackColor.White);
+        AddTerminal("14", JackColor.White);
+        AddTerminal("95", JackColor.Blue);
+        AddTerminal("96", JackColor.Blue);
+    }
+
+    /// <summary>Whether the coil is on, so that the motor runs.</summary>
+    public bool Energized { get; private set; }
+
+    /// <summary>Whether the overload relay has tripped. It stays so until it is reset.</summary>
+    public bool Tripped { get; set; }
+
+    /// <summary>The angle of the motor's shaft in degrees.</summary>
+    public double Angle { get; private set; }
+
+    public override IEnumerable<(Terminal, Terminal)> Connections()
+    {
+        if (Energized)
+        {
+            yield return (Terminal("13"), Terminal("14"));
+        }
+        if (!Tripped)
+        {
+            yield return (Terminal("95"), Terminal("96"));
+        }
+    }
+
+    public override void Advance(double seconds) => Angle = (Angle + (Energized ? 540 * seconds : 0)) % 360;
+
+    public override bool Update(Station station)
+    {
+        bool now = Potential.Plus24 == station.PotentialOf(Terminal("A1")) && Potential.Zero == station.PotentialOf(Terminal("A2"));
+        bool changed = now != Energized;
+        Energized = now;
+        return changed;
     }
 }

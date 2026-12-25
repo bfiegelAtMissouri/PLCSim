@@ -17,6 +17,7 @@ internal static class Program
     {
         // The store first: CrashLog.Start reads the report of a crash that ended the last visit from it.
         PLCSim.App.WorkKeeping.Store = new BrowserWorkStore();
+        PLCSim.App.Sounder.Speaker = new BrowserSpeaker();
         PLCSim.App.CrashLog.Start();
         PLCSim.App.CrashLog.Note("start, browser");
         return AppBuilder.Configure<PLCSim.App.App>()

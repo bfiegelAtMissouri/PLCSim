@@ -52,15 +52,28 @@ public abstract class PoweredPart : Fixture
     }
 }
 
-/// <summary>A sensor with three wires: OUT is on while something stands in front of it.</summary>
-public sealed class ProximitySensor(string id, string label) : PoweredPart(id, label, ("OUT", JackColor.Blue))
+/// <summary>What stands in front of a proximity sensor.</summary>
+public enum SensorTarget
 {
-    /// <summary>Whether something stands in front of the sensor.</summary>
-    public bool HasTarget { get; set; }
+    None,
+    Metal,
+    Plastic,
+}
 
-    public bool Senses => HasPower && HasTarget;
+/// <summary>A proximity sensor with three wires: OUT is on while it senses the object in front of it. An inductive sensor senses
+/// metal only, a capacitive one any object.</summary>
+public sealed class ProximitySensor(string id, string label, bool metalOnly) : PoweredPart(id, label, ("OUT", JackColor.Blue))
+{
+    public bool MetalOnly { get; } = metalOnly;
 
-    protected override IEnumerable<string> OutputsOn => HasTarget ? ["OUT"] : [];
+    public SensorTarget Target { get; set; }
+
+    /// <summary>Puts the next object in front of the sensor: metal, plastic, and then none.</summary>
+    public void ChangeTarget() => Target = (SensorTarget)(((int)Target + 1) % 3);
+
+    public bool Senses => HasPower && (SensorTarget.Metal == Target || (!MetalOnly && SensorTarget.Plastic == Target));
+
+    protected override IEnumerable<string> OutputsOn => Senses ? ["OUT"] : [];
 }
 
 /// <summary>A 24 V DC motor with two jacks: it turns forward with +24 V on M+ and 0 V on M-, and in reverse the other way
@@ -136,9 +149,13 @@ public sealed class MotorDrive(string id, string label) : PoweredPart(id, label,
     }
 }
 
-/// <summary>An air cylinder with a spring return and its solenoid valve: the rod moves out while SOL is on and back while it is
-/// off. RET is on with the rod all the way in, EXT with it all the way out.</summary>
-public sealed class AirCylinder(string id, string label) : PoweredPart(id, label, ("SOL", JackColor.Yellow), ("RET", JackColor.Blue), ("EXT", JackColor.Blue))
+/// <summary>
+/// An air cylinder and its solenoid valve. RET is on with the rod all the way in, EXT with it all the way out. With one
+/// solenoid, the rod moves out while SOL is on, and a spring moves it back. With two, a pulse on OUT sends the rod out and one
+/// on BACK sends it back; the valve stays where it was last sent, also without power.
+/// </summary>
+public sealed class AirCylinder(string id, string label, bool hasTwoSolenoids) : PoweredPart(id, label,
+    [.. hasTwoSolenoids ? [("OUT", JackColor.Yellow), ("BACK", JackColor.Yellow)] : new[] { ("SOL", JackColor.Yellow) }, ("RET", JackColor.Blue), ("EXT", JackColor.Blue)])
 {
     /// <summary>The time of a stroke.</summary>
     public const double StrokeSeconds = 0.8;
@@ -146,12 +163,22 @@ public sealed class AirCylinder(string id, string label) : PoweredPart(id, label
     /// <summary>How far out the rod is, 0 to 1.</summary>
     public double Position { get; private set; }
 
-    /// <summary>Whether the solenoid is on.</summary>
+    /// <summary>Whether the valve sends the rod out.</summary>
     public bool Extending { get; private set; }
 
     protected override IEnumerable<string> OutputsOn => Position <= 0 ? ["RET"] : Position >= 1 ? ["EXT"] : [];
 
-    protected override void ReadInputs(Func<string, bool> isOn, Func<string, double?> volts) => Extending = isOn("SOL");
+    protected override void ReadInputs(Func<string, bool> isOn, Func<string, double?> volts)
+    {
+        if (!hasTwoSolenoids)
+        {
+            Extending = isOn("SOL");
+        }
+        else if (isOn("OUT") != isOn("BACK"))
+        {
+            Extending = isOn("OUT");
+        }
+    }
 
     public override void Advance(double seconds) => Position = Math.Clamp(Position + (Extending ? 1 : -1) * seconds / StrokeSeconds, 0, 1);
 }
@@ -198,4 +225,62 @@ public sealed class Tank(string id, string label) : PoweredPart(id, label, ("FIL
 
     public override void Advance(double seconds) =>
         Level = Math.Clamp(Level + (Filling ? seconds / FillSeconds : 0) - (Draining ? seconds / DrainSeconds : 0), 0, 1);
+}
+
+/// <summary>A photoelectric sensor with a beam an object can block. LIGHT is on while the beam arrives, and DARK while it is
+/// blocked.</summary>
+public sealed class BeamSensor(string id, string label) : PoweredPart(id, label, ("LIGHT", JackColor.Blue), ("DARK", JackColor.Blue))
+{
+    public bool Blocked { get; set; }
+
+    protected override IEnumerable<string> OutputsOn => [Blocked ? "DARK" : "LIGHT"];
+}
+
+/// <summary>A distance sensor: DIST gives 0 to 10 V for an object 0 to 100 cm away. The knob moves the object.</summary>
+public sealed class DistanceSensor(string id, string label) : PoweredPart(id, label, ("DIST", JackColor.Blue))
+{
+    public double Centimeters => 100 * Knob;
+
+    protected override (string, double)? AnalogOutput => ("DIST", 10 * Knob);
+}
+
+/// <summary>A heater with a fan and a temperature sensor: HEAT warms the block, FAN cools it, and TEMP gives 0 to 10 V for 0 to
+/// 100 degrees Celsius. It warms and cools slowly, for temperature control.</summary>
+public sealed class HeaterBlock(string id, string label) : PoweredPart(id, label, ("HEAT", JackColor.Yellow), ("FAN", JackColor.Yellow), ("TEMP", JackColor.Blue))
+{
+    /// <summary>The room's temperature.</summary>
+    public const double Room = 22;
+
+    /// <summary>The block's temperature in degrees Celsius.</summary>
+    public double Celsius { get; private set; } = Room;
+
+    public bool Heating { get; private set; }
+
+    public bool FanOn { get; private set; }
+
+    /// <summary>The angle of the fan in degrees.</summary>
+    public double FanAngle { get; private set; }
+
+    protected override (string, double)? AnalogOutput => ("TEMP", Celsius / 10);
+
+    protected override void ReadInputs(Func<string, bool> isOn, Func<string, double?> volts) => (Heating, FanOn) = (isOn("HEAT"), isOn("FAN"));
+
+    public override void Advance(double seconds)
+    {
+        double settles = Room + (Heating ? FanOn ? 25 : 70 : 0);
+        Celsius += (settles - Celsius) * (1 - Math.Exp(-seconds / (FanOn ? 8 : 20)));
+        FanAngle = (FanAngle + (FanOn ? 500 * seconds : 0)) % 360;
+    }
+}
+
+/// <summary>A display of one digit: 1, 2, 4, and 8 add up to it (binary-coded decimal). Above 9 it is dark.</summary>
+public sealed class DigitDisplay(string id, string label) : PoweredPart(id, label, ("8", JackColor.Yellow), ("4", JackColor.Yellow), ("2", JackColor.Yellow), ("1", JackColor.Yellow))
+{
+    private int sum;
+
+    /// <summary>The digit shown, or null while the display is dark.</summary>
+    public int? Digit => HasPower && sum <= 9 ? sum : null;
+
+    protected override void ReadInputs(Func<string, bool> isOn, Func<string, double?> volts) =>
+        sum = (isOn("8") ? 8 : 0) + (isOn("4") ? 4 : 0) + (isOn("2") ? 2 : 0) + (isOn("1") ? 1 : 0);
 }

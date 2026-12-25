@@ -72,8 +72,8 @@ public sealed class Voltmeter : Part
 /// <param name="Height">The height it takes in the drawing.</param>
 public sealed record PartKind(string Key, string Group, string Name, string Prefix, Func<string, Part> Create, double Width = 92, double Height = 106)
 {
-    private const string Switches = "Buttons and switches", Lights = "Lights and buzzer", Meters = "Knob and meters", Relays = "Relays and terminals",
-        Machines = "Sensor, motors, and machines", Modules = "Lab station modules";
+    private const string Switches = "Buttons and switches", Lights = "Lights and buzzer", Meters = "Knob, meters, and digits", Relays = "Relays and terminals",
+        Sensors = "Sensors", Machines = "Motors and machines", Modules = "Lab station modules";
 
     /// <summary>A Micro820 controller. It has a program of its own, given when it is added.</summary>
     public static readonly PartKind Micro820 = new("Micro820", "", "Micro820 controller...", "PLC", id => new Micro820Terminals(id), 520, 190);
@@ -100,12 +100,21 @@ public sealed record PartKind(string Key, string Group, string Name, string Pref
         new("PanelMeter", Meters, "Panel meter, 0 to 10 V", "PM", id => new Voltmeter(id, id, hasNeedle: true), 144, 144),
         new("Relay", Relays, "Relay, 24 V coil", "CR", id => new Relay(id, id, 1, JackColor.Red, jackContacts: true)),
         new("Relay2", Relays, "Relay, 24 V coil, two poles", "CR", id => new Relay(id, id, 2, JackColor.Red, jackContacts: true), 164),
+        new("Thumbwheel", Meters, "Thumbwheel switch, one digit", "TW", id => new Thumbwheel(id, id), 136, 116),
+        new("Digit", Meters, "Digit display", "DD", id => new DigitDisplay(id, id), 170, 126),
         new("Strip", Relays, "Terminal strip", "TS", id => JoinedJacks.Strip(id, 8), 212, 92),
         new("Block", Relays, "Distribution block", "DB", id => JoinedJacks.Block(id, 6), 160, 60),
-        new("Sensor", Machines, "Proximity sensor, three wires", "PX", id => new ProximitySensor(id, id), 104),
+        new("DelayRelay", Relays, "Time delay relay", "TR", id => new DelayRelay(id, id) { Knob = 0.3 }, 164),
+        new("Sensor", Sensors, "Capacitive sensor (any object)", "PX", id => new ProximitySensor(id, id, metalOnly: false), 104),
+        new("Inductive", Sensors, "Inductive sensor (metal only)", "PX", id => new ProximitySensor(id, id, metalOnly: true), 104),
+        new("Beam", Sensors, "Photoelectric sensor (beam)", "PE", id => new BeamSensor(id, id), 136),
+        new("Distance", Sensors, "Distance sensor, 0 to 10 V", "DS", id => new DistanceSensor(id, id) { Knob = 0.5 }, 170, 116),
         new("Motor", Machines, "Motor, 24 V", "M", id => new DcMotor(id, id), 92, 126),
         new("MotorDrive", Machines, "Motor with speed control", "MD", id => new MotorDrive(id, id) { Knob = 0.5 }, 210, 146),
-        new("Cylinder", Machines, "Air cylinder and valve", "CY", id => new AirCylinder(id, id), 220, 116),
+        new("MotorStarter", Machines, "Motor starter with overload", "MS", id => new MotorStarter(id, id), 190, 126),
+        new("Cylinder", Machines, "Air cylinder, spring return", "CY", id => new AirCylinder(id, id, hasTwoSolenoids: false), 220, 116),
+        new("Cylinder2", Machines, "Air cylinder, two solenoids", "CY", id => new AirCylinder(id, id, hasTwoSolenoids: true), 220, 116),
+        new("Heater", Machines, "Heater, fan, and temperature", "HT", id => new HeaterBlock(id, id), 190, 136),
         new("Tank", Machines, "Tank with valves", "TK", id => new Tank(id, id), 250, 186),
         new("Conveyor", Machines, "Sorting conveyor", "CV", id => new Conveyor(id, id), 440, 190),
         new("ButtonsAndLights", Modules, "Pushbuttons and lights", "BL", DeviceModule.ButtonsAndLights, 200, 260),

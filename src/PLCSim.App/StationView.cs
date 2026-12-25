@@ -900,6 +900,12 @@ public sealed class StationView : Control
                 {
                     dc.DrawEllipse(null, new Pen(Brushes.OrangeRed, 2), middle, 19 + 5 * i, 19 + 5 * i);
                 }
+                if (buzzer.Muted)
+                {
+                    dc.DrawLine(new Pen(Brushes.Firebrick, 3), new Point(middle.X - 13, middle.Y + 13), new Point(middle.X + 13, middle.Y - 13));
+                }
+                Label(buzzer.Muted ? "Muted" : "Mute", area.Right - 18, area.Y + 18, buzzer.Muted ? Brushes.Firebrick : Brushes.DimGray, 8);
+                hits.Add(new ActionHit(new Rect(middle.X - 20, area.Y + 16, area.Right - middle.X + 18, 50), () => buzzer.Muted = !buzzer.Muted));
                 AllJacks();
                 break;
             case JoinedJacks joined when "Strip" == added.Kind.Key:
@@ -922,8 +928,77 @@ public sealed class StationView : Control
                 dc.FillRectangle(Brushes.SteelBlue, new Rect(barrel.Right - 6, barrel.Y + 1, 5, 12));
                 dc.DrawEllipse(sensor.Senses ? LedAmber : LedOff, null, new Point(barrel.X + 9, barrel.Center.Y), 3, 3);
                 var target = new Rect(barrel.Right + 8, middle.Y - 13, 24, 26);
-                dc.DrawRectangle(sensor.HasTarget ? Brushes.Gray : null, sensor.HasTarget ? Outline : new Pen(Brushes.Gray, 1, new DashStyle([3, 3], 0)), target, 2, 2);
-                hits.Add(new ActionHit(target.Inflate(4), () => sensor.HasTarget = !sensor.HasTarget));
+                Target(target, SensorTarget.None != sensor.Target, SensorTarget.Plastic == sensor.Target ? Plastic : Brushes.Silver);
+                Label(sensor.Target switch { SensorTarget.Metal => "metal", SensorTarget.Plastic => "plastic", _ => "" }, target.Center.X, target.Y - 11, Brushes.DimGray, 8);
+                Label(sensor.MetalOnly ? "Inductive" : "Capacitive", barrel.Center.X, barrel.Y - 12, Brushes.DimGray, 8);
+                hits.Add(new ActionHit(target.Inflate(4), sensor.ChangeTarget));
+                AllJacks();
+                break;
+            case BeamSensor beam:
+                dc.DrawRectangle(ControllerFill, Outline, new Rect(area.X + 10, middle.Y - 11, 14, 22), 2, 2);
+                dc.DrawRectangle(ControllerFill, Outline, new Rect(area.Right - 24, middle.Y - 11, 14, 22), 2, 2);
+                var blocker = new Rect(middle.X - 10, middle.Y - 14, 20, 28);
+                if (beam.HasPower)
+                {
+                    dc.DrawLine(new Pen(Brushes.Red, 2), new Point(area.X + 24, middle.Y), new Point(beam.Blocked ? blocker.X : area.Right - 24, middle.Y));
+                }
+                Target(blocker, beam.Blocked, Plastic);
+                hits.Add(new ActionHit(blocker.Inflate(4), () => beam.Blocked = !beam.Blocked));
+                AllJacks();
+                break;
+            case DistanceSensor distance:
+                dc.DrawRectangle(ControllerFill, Outline, new Rect(area.X + 8, area.Y + 34, 14, 26), 2, 2);
+                double away = area.X + 26 + 62 * distance.Knob;
+                dc.DrawLine(new Pen(Brushes.Gray, 1, new DashStyle([3, 3], 0)), new Point(area.X + 22, area.Y + 47), new Point(away, area.Y + 47));
+                Target(new Rect(away, area.Y + 35, 12, 24), true, Plastic);
+                Knob(distance, new Point(area.Right - 28, area.Y + 44), 16);
+                Label($"{distance.Centimeters:0} cm", area.X + 56, area.Y + 66, Brushes.Black, 9);
+                AllJacks();
+                NoPower(distance, area);
+                break;
+            case HeaterBlock heater:
+                byte warm = (byte)Math.Clamp((heater.Celsius - HeaterBlock.Room) * 3.6, 0, 255);
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb((byte)Math.Max((int)warm, 0x60), 0x50, 0x48)), Outline, new Rect(area.X + 14, area.Y + 28, 76, 46), 3, 3);
+                Label($"{heater.Celsius:0.0} °C", area.X + 52, area.Y + 43, Brushes.White, 13, true);
+                Label(heater.Heating ? "Heating" : "", area.X + 52, area.Y + 78, Brushes.Firebrick, 9);
+                var hub = new Point(area.X + 136, area.Y + 51);
+                dc.DrawEllipse(Brushes.White, Outline, hub, 23, 23);
+                for (int blade = 0; blade < 3; ++blade)
+                {
+                    double angle = (heater.FanAngle + 120 * blade) * Math.PI / 180;
+                    dc.DrawLine(new Pen(Brushes.SteelBlue, 8, lineCap: PenLineCap.Round), hub, new Point(hub.X + 15 * Math.Sin(angle), hub.Y - 15 * Math.Cos(angle)));
+                }
+                Label(heater.FanOn ? "Fan on" : "Fan off", hub.X, area.Y + 78, heater.FanOn ? Brushes.DarkGreen : Brushes.DimGray, 9);
+                AllJacks();
+                NoPower(heater, area);
+                break;
+            case DigitDisplay display:
+                var face = new Rect(area.Center.X - 24, area.Y + 22, 48, 62);
+                dc.DrawRectangle(Brushes.Black, Outline, face, 3, 3);
+                DrawDigit(face.Deflate(new Thickness(13, 10)), display.Digit);
+                AllJacks();
+                NoPower(display, area);
+                break;
+            case Thumbwheel wheel:
+                PushKey("-", new Rect(area.Center.X - 46, area.Y + 32, 24, 26), () => wheel.Turn(-1));
+                PushKey("+", new Rect(area.Center.X + 22, area.Y + 32, 24, 26), () => wheel.Turn(1));
+                dc.DrawRectangle(Brushes.Black, Outline, new Rect(area.Center.X - 16, area.Y + 26, 32, 38), 3, 3);
+                Label($"{wheel.Digit}", area.Center.X, area.Y + 32, Brushes.White, 21, true);
+                AllJacks();
+                break;
+            case DelayRelay delay:
+                Knob(delay, new Point(area.X + 44, middle.Y), 16);
+                Label($"{delay.Delay:0.0} s", area.X + 86, middle.Y - 7, Brushes.Black, 11);
+                dc.DrawRectangle(delay.TimedOut ? Brushes.OrangeRed : delay.Energized ? LedAmber : Brushes.SteelBlue, null, new Rect(area.X + 112, middle.Y - 5, 16, 9));
+                Label(delay.TimedOut ? "On" : delay.Energized ? "Timing" : "Off", area.X + 120, middle.Y + 6, Brushes.DimGray, 8);
+                AllJacks();
+                break;
+            case MotorStarter starter:
+                Disc(new Point(area.X + 38, area.Y + 52), 26, starter.Angle);
+                dc.DrawRectangle(starter.Energized ? Brushes.OrangeRed : Brushes.SteelBlue, Outline, new Rect(area.X + 78, area.Y + 30, 24, 14), 2, 2);
+                Label(starter.Energized ? "Running" : "Stopped", area.X + 138, area.Y + 30, Brushes.Black, 10);
+                PushKey(starter.Tripped ? "Reset" : "Trip overload", new Rect(area.X + 78, area.Y + 54, 86, 20), () => starter.Tripped = !starter.Tripped);
+                Label(starter.Tripped ? "Overload tripped" : "", area.X + 121, area.Y + 77, Brushes.Firebrick, 8);
                 AllJacks();
                 break;
             case DcMotor motor:
@@ -948,7 +1023,7 @@ public sealed class StationView : Control
                 dc.DrawLine(new Pen(Brushes.DimGray, 6), new Point(piston + 8, tube.Center.Y), new Point(piston + 104, tube.Center.Y));
                 dc.DrawRectangle(Brushes.Gray, Outline, new Rect(piston, tube.Y + 1, 8, 24));
                 dc.DrawRectangle(Brushes.Silver, Outline, new Rect(piston + 104, tube.Y + 3, 8, 20), 2, 2);
-                Label(cylinder.Extending ? "Valve on" : "Valve off", area.X + 34, area.Y + 62, cylinder.Extending ? Brushes.DarkGreen : Brushes.DimGray, 9);
+                Label(cylinder.Extending ? "Valve: out" : "Valve: back", area.X + 34, area.Y + 62, cylinder.Extending ? Brushes.DarkGreen : Brushes.DimGray, 9);
                 AllJacks();
                 NoPower(cylinder, area);
                 break;
@@ -993,6 +1068,34 @@ public sealed class StationView : Control
                 Label(meter.Reading is { } volts ? volts.ToString("0.00", CultureInfo.InvariantCulture) + " V" : "- - -", screen.Center.X, screen.Y + 6, Brushes.Black, 13, true);
                 Jacks(jacks, (meter.Plus, "+"), (meter.Minus, "-"));
                 break;
+        }
+    }
+
+    private static readonly IBrush Plastic = new SolidColorBrush(Color.FromRgb(0xC8, 0x50, 0x30));
+
+    /// <summary>An object in front of a sensor, or a dashed outline where one can be put.</summary>
+    private void Target(Rect area, bool present, IBrush fill) =>
+        dc!.DrawRectangle(present ? fill : null, present ? Outline : new Pen(Brushes.Gray, 1, new DashStyle([3, 3], 0)), area, 2, 2);
+
+    /// <summary>A digit in seven segments, all dark when there is none.</summary>
+    private void DrawDigit(Rect area, int? digit)
+    {
+        // The segments a to g of each digit: top, right upper, right lower, bottom, left lower, left upper, middle.
+        string[] lit = ["abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc", "abcdefg", "abcdfg"];
+        double middle = area.Center.Y;
+        (char Name, Point From, Point To)[] segments =
+        [
+            ('a', area.TopLeft, area.TopRight), ('b', area.TopRight, new Point(area.Right, middle)), ('c', new Point(area.Right, middle), area.BottomRight),
+            ('d', area.BottomLeft, area.BottomRight), ('e', new Point(area.X, middle), area.BottomLeft), ('f', area.TopLeft, new Point(area.X, middle)),
+            ('g', new Point(area.X, middle), new Point(area.Right, middle)),
+        ];
+        var dark = new SolidColorBrush(Color.FromRgb(0x30, 0x10, 0x10));
+        foreach (bool on in new[] { false, true })
+        {
+            foreach (var (name, from, to) in segments.Where(s => on == (digit is { } d && lit[d].Contains(s.Name))))
+            {
+                dc!.DrawLine(new Pen(on ? LedRed : dark, 5, lineCap: PenLineCap.Round), from, to);
+            }
         }
     }
 
