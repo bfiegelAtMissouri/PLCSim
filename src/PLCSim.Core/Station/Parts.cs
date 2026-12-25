@@ -63,6 +63,9 @@ public enum SwitchKind
     Pushbutton,
     Selector,
     Toggle,
+
+    /// <summary>A pushbutton that stays in once pushed, until it is released.</summary>
+    EmergencyStop,
 }
 
 /// <summary>A 24 V indicator light between + and -: lit when + is at +24 V and - at 0 V.</summary>
@@ -97,6 +100,7 @@ public enum LightColor
     Green,
     Amber,
     White,
+    Blue,
 }
 
 /// <summary>

@@ -19,7 +19,7 @@ using Avalonia.VisualTree;
 // Instruction with structured text, parts and a Micro820 added to the lab station, an empty bench, and a bench with a wired
 // Micro820, strings, a timed interrupt, and edits while it runs. Add steps here to check new UI.
 string folder = args.Length > 0 ? args[0] : "screenshots";
-// "walk" follows the student guide with clicks and typing (Walkthrough.cs), "mistakes" does what they get wrong, and "monkey" with a number clicks and types at random. "logix", "micro", and "micro2" each render one part, so that copies of the tool can run at the same time; without it, all.
+// "walk" follows the student guide with clicks and typing (Walkthrough.cs), "mistakes" does what they get wrong, and "monkey" with a number clicks and types at random. "logix", "micro", "micro2", and "parts" each render one part, so that copies of the tool can run at the same time; without it, all.
 string part = args.Length > 1 ? args[1] : "";
 Directory.CreateDirectory(folder);
 // Crash reports from the harness go beside the pictures, not to the user's log folder.
@@ -71,7 +71,7 @@ void Enter(string text)
 void Pick(string button, string choice)
 {
     var menu = (MenuFlyout)window.GetVisualDescendants().OfType<Button>().First(b => button == b.Content as string).Flyout!;
-    menu.Items.OfType<MenuItem>().First(item => choice == item.Header as string).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    menu.Items.OfType<MenuItem>().SelectMany(item => item.Items.OfType<MenuItem>().Prepend(item)).First(item => choice == item.Header as string).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
     Pump(300);
     if ("New" == button && window.GetVisualDescendants().OfType<Button>().Any(b => "Go on without saving" == b.Content as string && b.IsEffectivelyVisible))
     {
@@ -732,5 +732,54 @@ if (part is "" or "micro2")
     ladder.FindAncestorOfType<ScrollViewer>()!.Offset = new Vector(0, 330);
     Pump(200);
     Save("48-strings.png");
+}
+if (part is "" or "parts")
+{
+    // Every part that can be added, without power and then working.
+    var all = PLCSim.Core.Station.Bench.Create();
+    var picture = new PLCSim.App.StationView { Station = all };
+    foreach (var kind in PLCSim.Core.Station.PartKind.All.Where(kind => kind.Key is not ("Micro820" or "Conveyor")))
+    {
+        picture.AddPart(kind);
+    }
+    var gallery = new Window { Width = 1500, Height = 800, Content = picture };
+    gallery.Show();
+    void SaveParts(string name)
+    {
+        all.Solve();
+        picture.InvalidateVisual();
+        Pump(100);
+        gallery.CaptureRenderedFrame()!.Save(Path.Combine(folder, name));
+        Console.WriteLine(Path.Combine(folder, name));
+    }
+    SaveParts("49-parts-without-power.png");
+    foreach (var terminal in all.Added.SelectMany(added => added.Part.Inside.Append(added.Part)).SelectMany(inner => inner.Terminals).Where(terminal => terminal.IsJack))
+    {
+        // +24 V on every supply jack and on the inputs that make a part work, 0 V on every common.
+        string? rail = terminal.Name is "24V" or "+" or "A1" or "M+" or "FWD" or "SOL" or "FILL" or "RED" or "GRN" or "DO1" or "DO6" ? "PS.+V"
+            : terminal.Name is "0V" or "-" or "A2" or "M-" ? "PS.-V" : null;
+        if (null != rail)
+        {
+            all.TryPatch(rail, terminal.ToString());
+        }
+    }
+    all.Wires.RemoveAll(wire => "PM1.+" == wire.To.ToString());
+    all.TryPatch("MD1.TACH", "PM1.+");
+    ((PLCSim.Core.Station.ProximitySensor)all.Part("PX1")).HasTarget = true;
+    ((PLCSim.Core.Station.ChangeoverSwitch)all.Part("LS1")).Actuated = true;
+    ((PLCSim.Core.Station.Switch)all.Part("ES1")).Actuated = true;
+    all.Parts.OfType<PLCSim.Core.Station.ThreePositionSwitch>().First().Turn(1);
+    for (int i = 0; i < 500; ++i)
+    {
+        all.Solve();
+        all.Advance(0.0125);
+    }
+    all.Solve();
+    all.Wires.Clear(); // the leads would cover the parts; one frame still shows them working
+    picture.InvalidateVisual();
+    Pump(100);
+    gallery.CaptureRenderedFrame()!.Save(Path.Combine(folder, "50-parts-working.png"));
+    Console.WriteLine(Path.Combine(folder, "50-parts-working.png"));
+    gallery.Close();
 }
 return 0;

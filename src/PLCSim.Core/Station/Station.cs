@@ -75,6 +75,9 @@ public abstract class Part
 
     public IReadOnlyList<Terminal> Terminals => terminals;
 
+    /// <summary>The parts inside this one, which come and go with it.</summary>
+    public virtual IReadOnlyList<Part> Inside => [];
+
     public Terminal Terminal(string name) =>
         terminals.FirstOrDefault(t => t.Name == name) ?? throw new ArgumentException($"{Id} has no terminal {name}.");
 
@@ -132,20 +135,30 @@ public sealed class Station
         for (int i = 1; null == id; ++i)
         {
             string free = $"{kind.Prefix}{i}";
-            id = Parts.Any(p => p.Id == free) ? null : free;
+            id = IsFree(free) ? free : null;
         }
         var part = new AddedPart(kind, Add(kind.Create(id)), x, y);
+        foreach (var inside in part.Part.Inside)
+        {
+            Add(inside);
+        }
         added.Add(part);
         return part;
     }
+
+    /// <summary>Whether a new part can have a name: no part has it, nor a name that starts with it, as the parts inside it would.</summary>
+    public bool IsFree(string id) => !Parts.Any(p => p.Id == id || p.Id.StartsWith(id + "_", StringComparison.Ordinal));
 
     /// <summary>Removes a part a student added, with the leads to it.</summary>
     public void RemovePart(AddedPart part)
     {
         if (added.Remove(part))
         {
-            Parts.Remove(part.Part);
-            Wires.RemoveAll(wire => ReferenceEquals(part.Part, wire.From.Part) || ReferenceEquals(part.Part, wire.To.Part));
+            foreach (var gone in part.Part.Inside.Append(part.Part))
+            {
+                Parts.Remove(gone);
+                Wires.RemoveAll(wire => ReferenceEquals(gone, wire.From.Part) || ReferenceEquals(gone, wire.To.Part));
+            }
         }
     }
 

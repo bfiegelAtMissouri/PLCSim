@@ -557,7 +557,7 @@ public sealed class Micro820Tests
         var lab = new Controller(ControllerModel.L16ER);
         var station = LabStation.Create(lab);
         station.AddPart(PartKind.Micro820, 1510, 10);
-        station.AddPart(PartKind.All[0], 1100, 300);
+        station.AddPart(PartKind.All.Single(k => "ButtonOpen" == k.Key), 1100, 300);
         station.Micro820s.Single().Load(MicroProjects.CreateExample("X"));
         // Its power comes from the terminal strip.
         Assert.True(station.TryPatch("TB.24V", "PLC1.+DC24") && station.TryPatch("TB.0V", "PLC1.-DC24(2)"));

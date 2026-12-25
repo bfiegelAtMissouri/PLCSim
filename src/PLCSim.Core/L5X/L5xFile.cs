@@ -501,7 +501,7 @@ public static class L5xFile
         var document = XDocument.Parse(xml);
         foreach (string[] words in Saved(document, PartInstruction))
         {
-            if (4 == words.Length && Station.PartKind.All.FirstOrDefault(k => k.Key == words[0]) is { } kind && !station.Parts.Any(p => p.Id == words[1])
+            if (4 == words.Length && Station.PartKind.All.FirstOrDefault(k => k.Key == words[0]) is { } kind && station.IsFree(words[1])
                 && double.TryParse(words[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double x)
                 && double.TryParse(words[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double y))
             {

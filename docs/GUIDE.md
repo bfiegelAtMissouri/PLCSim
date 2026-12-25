@@ -133,7 +133,8 @@ safe way for a stop button to fail.
 
 1. Click **New**, then **Empty bench**. The bench has only a 24 V supply.
 2. Click **Add part**, then **Micro820 controller...**, and choose **Empty program**.
-3. Add a **Pushbutton, normally open** and a **Light, green** the same way. Drag a part to move it.
+3. Click **Add part** again. Choose **Buttons and switches**, then **Pushbutton, normally open**. Then add a **Light, green**
+   from **Lights and buzzer**. Drag a part to move it.
 4. Add these leads. Click one jack and then the other. To remove a lead, right-click it.
 
 | From | To | Why |
@@ -216,6 +217,8 @@ XIC Start COP Copy1 Speed 0 Words[0] 0 2 FALSE ?
 ### Go further
 
 - **New** > **Micro820 sorting conveyor** opens a conveyor that sorts metal parts from plastic ones.
+- **Add part** also has parts that move: a motor with speed control, an air cylinder, a tank, and a sensor. Wire 24V and 0V
+  first, since they do nothing without power.
 - Programs can also be written as structured text or a function block diagram. Choose the language beside the **Add
   program** button.
 - **Save bench...** keeps the parts, the wires, and the programs in a `.plcsim` file. Only PLCSim opens it; CCW cannot.

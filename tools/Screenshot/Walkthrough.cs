@@ -69,11 +69,18 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
     private void Pick(string button, string choice)
     {
         var owner = Button(button);
-        var item = ((MenuFlyout)owner.Flyout!).Items.OfType<MenuItem>().First(i => choice == i.Header as string);
-        for (int tries = 0; tries < 5 && null == TopLevel.GetTopLevel(item); ++tries)
+        var groups = ((MenuFlyout)owner.Flyout!).Items.OfType<MenuItem>().ToList();
+        var group = groups.First(i => choice == i.Header as string || i.Items.OfType<MenuItem>().Any(inner => choice == inner.Header as string));
+        var item = choice == group.Header as string ? group : group.Items.OfType<MenuItem>().First(i => choice == i.Header as string);
+        for (int tries = 0; tries < 5 && null == TopLevel.GetTopLevel(group); ++tries)
         {
             Click(owner); // the first click may only close another popup
             pump(100);
+        }
+        if (!ReferenceEquals(group, item))
+        {
+            Click(group);
+            pump(200);
         }
         Click(item);
         pump(200);
@@ -232,6 +239,7 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
         Part("a bench wired by hand", WireABench);
         Part("a return", ReturnEarly);
         Part("a copy", CopyData);
+        Part("parts that move", PartsThatMove);
         Console.WriteLine($"{wrong} wrong");
         return wrong;
     }
@@ -265,7 +273,7 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
                     did = $"click {target.GetType().Name} {(target as ContentControl)?.Content ?? (target as TreeViewItem)?.Header}";
                     if (target is Avalonia.Controls.Button { Flyout: MenuFlyout menu } owner)
                     {
-                        var items = menu.Items.OfType<MenuItem>().ToList();
+                        var items = menu.Items.OfType<MenuItem>().SelectMany(i => 0 == i.ItemCount ? [i] : i.Items.OfType<MenuItem>()).ToList();
                         var item = items[random.Next(items.Count)];
                         did += $" > {item.Header}";
                         item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
@@ -562,6 +570,48 @@ internal sealed class Walkthrough(Window window, MainView view, Action<int> pump
         Check("the light is lit while the button is held", Lit("LT1"));
         Hold("PB1", false);
         Check("and dark after", !Lit("LT1"));
+    }
+
+    /// <summary>Clicks the place on an added part that does something, such as the target of a sensor.</summary>
+    private void Act(string id, int index = 0)
+    {
+        var added = Bench.Station!.Added.First(a => id == a.Part.Id);
+        var area = new Rect(added.X, added.Y, added.Kind.Width, added.Kind.Height);
+        Press(Bench, OnStation(StationHits("ActionHit").Select(h => (Rect)Property(h, "Area")!).Where(a => area.Contains(a.Center)).ElementAt(index).Center));
+    }
+
+    private void PartsThatMove()
+    {
+        Pick("New", "Empty bench");
+        foreach (string part in new[] { "Proximity sensor, three wires", "Air cylinder and valve", "Selector switch, three positions", "Motor with speed control", "Emergency stop", "Pushbuttons and lights" })
+        {
+            Pick("Add part", part);
+        }
+        foreach (var (from, to) in new[] { ("PS.+V", "PX1.24V"), ("PS.-V", "PX1.0V"), ("PS.+V", "CY1.24V"), ("PS.-V", "CY1.0V"), ("PX1.OUT", "CY1.SOL"), ("PS.+V", "ES1.A"), ("ES1.B", "SS1.COM"),
+            ("PS.+V", "MD1.24V"), ("PS.-V", "MD1.0V"), ("SS1.L", "MD1.REV"), ("SS1.R", "MD1.FWD"), ("CY1.EXT", "BL1_L3.+"), ("BL1_L3.-", "PS.-V") })
+        {
+            Lead(from, to);
+        }
+        Check("thirteen leads", 13 == Bench.Station!.PatchLeads.Count());
+        Act("PX1");
+        pump(1200);
+        Check("the sensor sends the cylinder out, and its light comes on", Lit("BL1_L3"));
+        Act("PX1");
+        pump(1200);
+        Check("it springs back", !Lit("BL1_L3") && 0 == ((AirCylinder)Bench.Station.Part("CY1")).Position);
+        var drive = (MotorDrive)Bench.Station.Part("MD1");
+        Act("SS1", 1);
+        pump(1500);
+        Check("the switch to the right runs the motor", drive.Speed > 0.3, $"{drive.Speed}");
+        Act("SS1", 0);
+        Act("SS1", 0);
+        pump(2000);
+        Check("and to the left reverses it", drive.Speed < -0.3, $"{drive.Speed}");
+        Tap("ES1");
+        pump(3500);
+        Check("the emergency stop stops it, and stays in", 0 == drive.Speed && ((Switch)Bench.Station.Part("ES1")).Actuated, $"{drive.Speed}");
+        Act("MD1");
+        Check("the load goes on", drive.Loaded);
     }
 
     private void ReturnEarly()

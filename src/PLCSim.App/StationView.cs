@@ -389,15 +389,15 @@ public sealed class StationView : Control
             if (IsLab && null != Controller)
             {
                 context.FillRectangle(FrameFill, new Rect(0, 0, 1500, 262));
-                DrawRelayPanel(new Rect(10, 10, 170, 240));
+                DrawRelayPanel(new Rect(10, 10, 170, 240), "DC Relay", (Relay)P("KR"), (Light)P("KR_LED"));
                 DrawStandPanel(new Rect(185, 10, 150, 240));
                 DrawOperatorPanel(new Rect(340, 10, 190, 240));
                 DrawMotorPanel(new Rect(535, 10, 170, 240));
                 DrawAnalogPanel(new Rect(710, 10, 160, 240));
                 DrawControllerBay(new Rect(880, 10, 610, 240));
                 DrawDeskBox(new Rect(10, 280, 380, 270));
-                DrawButtonsAndLights("LV1", new Rect(410, 290, 200, 260));
-                DrawButtonsAndLights("LV2", new Rect(630, 290, 200, 260));
+                DrawButtonsAndLights("LV1", "Pushbuttons and lights", new Rect(410, 290, 200, 260));
+                DrawButtonsAndLights("LV2", "Pushbuttons and lights", new Rect(630, 290, 200, 260));
                 DrawJackBox(new Rect(850, 290, 220, 260));
             }
             else
@@ -464,6 +464,7 @@ public sealed class StationView : Control
             LightColor.Green => (Color.FromRgb(0x50, 0xFF, 0x60), Color.FromRgb(0x18, 0x60, 0x20)),
             LightColor.Red => (Color.FromRgb(0xFF, 0x50, 0x40), Color.FromRgb(0x70, 0x18, 0x14)),
             LightColor.Amber => (Color.FromRgb(0xFF, 0xC0, 0x30), Color.FromRgb(0x70, 0x50, 0x10)),
+            LightColor.Blue => (Color.FromRgb(0x50, 0xA0, 0xFF), Color.FromRgb(0x14, 0x28, 0x68)),
             _ => (Colors.White, Colors.Gray),
         };
         var brush = new SolidColorBrush(light.Lit ? on : off);
@@ -524,11 +525,9 @@ public sealed class StationView : Control
         hits.Add(new KnobHit(new Rect(center.X - radius - 4, center.Y - radius - 4, 2 * radius + 8, 2 * radius + 8), fixture));
     }
 
-    private void DrawRelayPanel(Rect area)
+    private void DrawRelayPanel(Rect area, string title, Relay relay, Light led)
     {
-        Panel(area, "DC Relay");
-        var relay = (Relay)P("KR");
-        var led = (Light)P("KR_LED");
+        Panel(area, title);
         var body = new Rect(area.X + 16, area.Y + 32, 60, 50);
         dc!.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xE0, 0xDC, 0xD0)), Outline, body, 3, 3);
         dc.DrawRectangle(relay.Energized ? Brushes.OrangeRed : Brushes.SteelBlue, null, new Rect(body.X + 22, body.Y - 2, 16, 8));
@@ -612,22 +611,7 @@ public sealed class StationView : Control
     {
         Panel(area, "Analog Out");
         var analog = (AnalogPanel)P("ANALOG");
-        var meter = new Rect(area.X + 14, area.Y + 32, area.Width - 28, 80);
-        dc!.DrawRectangle(Brushes.White, Outline, meter, 3, 3);
-        var pivot = new Point(meter.Center.X, meter.Bottom - 8);
-        for (int v = 0; v <= 10; ++v)
-        {
-            double a = (-50 + 10 * v) * Math.PI / 180;
-            dc.DrawLine(ThinGray, new Point(pivot.X + 52 * Math.Sin(a), pivot.Y - 52 * Math.Cos(a)), new Point(pivot.X + 60 * Math.Sin(a), pivot.Y - 60 * Math.Cos(a)));
-            if (0 == v % 2)
-            {
-                Label(v.ToString(CultureInfo.InvariantCulture), pivot.X + 68 * Math.Sin(a), pivot.Y - 68 * Math.Cos(a) - 7, Brushes.Black, 9);
-            }
-        }
-        // The needle swings 100 degrees across 0 to 10 V and stops a little past each end.
-        double needle = (-50 + 10 * Math.Clamp(analog.MeterVolts, -0.3, 10.3)) * Math.PI / 180;
-        dc.DrawLine(new Pen(Brushes.Black, 1.5), pivot, new Point(pivot.X + 58 * Math.Sin(needle), pivot.Y - 58 * Math.Cos(needle)));
-        Label("DC VOLTS", meter.Center.X, meter.Bottom - 24, Brushes.Black, 8);
+        DrawMeter(new Rect(area.X + 14, area.Y + 32, area.Width - 28, 80), analog.MeterVolts);
         Knob(analog, new Point(area.X + 46, area.Y + 150));
         Label("Analog In", area.X + 46, area.Y + 170, LabelYellow, 11, true);
         Label($"{analog.KnobVolts.ToString("0.00", CultureInfo.InvariantCulture)} V", area.X + 46, area.Y + 120, Brushes.White, 9);
@@ -638,6 +622,26 @@ public sealed class StationView : Control
         Label("On/Off", area.X + 120, area.Y + 120, LabelYellow, 11, true);
         Label("3A/120V", area.X + 46, area.Y + 200, LabelYellow, 11, true);
         dc.DrawEllipse(Brushes.Black, Outline, new Point(area.X + 112, area.Y + 208), 9, 9);
+    }
+
+    /// <summary>A panel meter with a needle and a scale of 0 to 10 V.</summary>
+    private void DrawMeter(Rect meter, double volts)
+    {
+        dc!.DrawRectangle(Brushes.White, Outline, meter, 3, 3);
+        var pivot = new Point(meter.Center.X, meter.Bottom - 8);
+        for (int v = 0; v <= 10; ++v)
+        {
+            double a = (-50 + 10 * v) * Math.PI / 180;
+            dc.DrawLine(ThinGray, new Point(pivot.X + 46 * Math.Sin(a), pivot.Y - 46 * Math.Cos(a)), new Point(pivot.X + 54 * Math.Sin(a), pivot.Y - 54 * Math.Cos(a)));
+            if (0 == v % 2)
+            {
+                Label(v.ToString(CultureInfo.InvariantCulture), pivot.X + 61 * Math.Sin(a), pivot.Y - 61 * Math.Cos(a) - 7, Brushes.Black, 9);
+            }
+        }
+        // The needle swings 100 degrees across 0 to 10 V and stops a little past each end.
+        double needle = (-50 + 10 * Math.Clamp(volts, -0.3, 10.3)) * Math.PI / 180;
+        dc.DrawLine(new Pen(Brushes.Black, 1.5), pivot, new Point(pivot.X + 52 * Math.Sin(needle), pivot.Y - 52 * Math.Cos(needle)));
+        Label("DC VOLTS", meter.Center.X, meter.Bottom - 24, Brushes.Black, 8);
     }
 
     private void DrawControllerBay(Rect area)
@@ -746,10 +750,10 @@ public sealed class StationView : Control
         }
     }
 
-    private void DrawButtonsAndLights(string id, Rect area)
+    private void DrawButtonsAndLights(string id, string title, Rect area)
     {
         dc!.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xF4, 0xF4, 0xF2)), Outline, area, 4, 4);
-        Label("Pushbuttons and lights", area.Center.X, area.Y + 6, Brushes.DimGray, 9);
+        Label(title, area.Center.X, area.Y + 6, Brushes.DimGray, 9);
         for (int i = 1; i <= 3; ++i)
         {
             double y = area.Y + 30 + 38 * (i - 1);
@@ -828,6 +832,11 @@ public sealed class StationView : Control
             DrawMicro820(micro, area);
             return;
         }
+        if (added.Part is DeviceModule module)
+        {
+            DrawModule(module, added.Kind, area);
+            return;
+        }
         dc!.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xF6, 0xF5, 0xF1)), ThinGray, area, 5, 5);
         Label(added.Part.Label, area.Center.X, area.Y + 4, Brushes.Black, 11, true);
         var middle = new Point(area.Center.X, area.Y + 44);
@@ -841,8 +850,113 @@ public sealed class StationView : Control
                 Label(row[i].Name, x, y + 9, Brushes.Black, 8);
             }
         }
+        void AllJacks() => Jacks(jacks, [.. added.Part.Terminals.Select(terminal => (terminal, terminal.Name))]);
         switch (added.Part)
         {
+            case Switch { Kind: SwitchKind.EmergencyStop } stop:
+                dc.DrawEllipse(LabelYellow, Outline, middle, 21, 21);
+                dc.DrawEllipse(stop.Actuated ? Brushes.DarkRed : LedRed, Outline, middle, stop.Actuated ? 14 : 16, stop.Actuated ? 14 : 16);
+                hits.Add(new SwitchHit(new Rect(middle.X - 21, middle.Y - 21, 42, 42), stop));
+                Label(stop.Actuated ? "In" : "Out", area.Center.X, jacks - 5, Brushes.Black, 9);
+                Jacks(jacks, (stop.A, ""), (stop.B, ""));
+                break;
+            case ThreePositionSwitch selector:
+                dc.DrawEllipse(Brushes.Black, Outline, middle, 20, 20);
+                double turned = 45 * selector.Position * Math.PI / 180;
+                var tip = new Point(middle.X + 16 * Math.Sin(turned), middle.Y - 16 * Math.Cos(turned));
+                dc.DrawLine(new Pen(Brushes.DimGray, 9, lineCap: PenLineCap.Round), new Point(middle.X - 12 * Math.Sin(turned), middle.Y + 12 * Math.Cos(turned)), tip);
+                dc.DrawEllipse(Brushes.White, null, tip, 3, 3);
+                hits.Add(new ActionHit(new Rect(middle.X - 24, middle.Y - 24, 24, 48), () => selector.Turn(-1)));
+                hits.Add(new ActionHit(new Rect(middle.X, middle.Y - 24, 24, 48), () => selector.Turn(1)));
+                AllJacks();
+                break;
+            case ChangeoverSwitch limit:
+                var box = new Rect(middle.X - 20, middle.Y - 2, 40, 18);
+                dc.DrawRectangle(Brushes.SteelBlue, Outline, box, 2, 2);
+                var roller = new Point(box.Right + 2, box.Y - (limit.Actuated ? 5 : 15));
+                dc.DrawLine(new Pen(Brushes.DimGray, 3, lineCap: PenLineCap.Round), new Point(box.X + 6, box.Y), roller);
+                dc.DrawEllipse(Brushes.Silver, Outline, roller, 4, 4);
+                hits.Add(new ActionHit(new Rect(middle.X - 26, middle.Y - 22, 54, 42), () => limit.Actuated = !limit.Actuated));
+                AllJacks();
+                break;
+            case StackLight stack:
+                Color[] on = [Color.FromRgb(0xFF, 0x50, 0x40), Color.FromRgb(0xFF, 0xC0, 0x30), Color.FromRgb(0x50, 0xFF, 0x60)];
+                for (int i = 0; i < on.Length; ++i)
+                {
+                    var lens = new Rect(area.Center.X - 14, area.Y + 22 + 21 * i, 28, 20);
+                    var color = stack.Lit[i] ? on[i] : Color.FromRgb((byte)(on[i].R * 0.4), (byte)(on[i].G * 0.4), (byte)(on[i].B * 0.4));
+                    dc.DrawRectangle(new SolidColorBrush(color), Outline, lens, 2, 2);
+                    if (stack.Lit[i])
+                    {
+                        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(0x50, color.R, color.G, color.B)), null, lens.Center, 26, 14);
+                    }
+                }
+                AllJacks();
+                break;
+            case Buzzer buzzer:
+                dc.DrawEllipse(Brushes.Black, Outline, middle, 15, 15);
+                dc.DrawEllipse(Brushes.DimGray, null, middle, 4, 4);
+                for (int i = 0; buzzer.Sounding && i < 2; ++i)
+                {
+                    dc.DrawEllipse(null, new Pen(Brushes.OrangeRed, 2), middle, 19 + 5 * i, 19 + 5 * i);
+                }
+                AllJacks();
+                break;
+            case JoinedJacks joined when "Strip" == added.Kind.Key:
+                foreach (var (pair, i) in joined.Terminals.Chunk(2).Select((pair, i) => (pair, i)))
+                {
+                    double x = area.X + area.Width * (2 * i + 1) / 16;
+                    dc.DrawLine(new Pen(Brushes.DimGray, 3), new Point(x, area.Y + 32), new Point(x, area.Y + 60));
+                    Jack(pair[0], x, area.Y + 32);
+                    Jack(pair[1], x, area.Y + 60);
+                    Label($"{i + 1}", x, area.Y + 72, Brushes.Black, 9);
+                }
+                break;
+            case JoinedJacks:
+                dc.DrawLine(new Pen(Brushes.DimGray, 3), new Point(area.X + 14, area.Y + 36), new Point(area.Right - 14, area.Y + 36));
+                Jacks(area.Y + 36, [.. added.Part.Terminals.Select(terminal => (terminal, ""))]);
+                break;
+            case ProximitySensor sensor:
+                var barrel = new Rect(area.X + 12, middle.Y - 7, 40, 14);
+                dc.DrawRectangle(Brushes.Silver, Outline, barrel, 2, 2);
+                dc.FillRectangle(Brushes.SteelBlue, new Rect(barrel.Right - 6, barrel.Y + 1, 5, 12));
+                dc.DrawEllipse(sensor.Senses ? LedAmber : LedOff, null, new Point(barrel.X + 9, barrel.Center.Y), 3, 3);
+                var target = new Rect(barrel.Right + 8, middle.Y - 13, 24, 26);
+                dc.DrawRectangle(sensor.HasTarget ? Brushes.Gray : null, sensor.HasTarget ? Outline : new Pen(Brushes.Gray, 1, new DashStyle([3, 3], 0)), target, 2, 2);
+                hits.Add(new ActionHit(target.Inflate(4), () => sensor.HasTarget = !sensor.HasTarget));
+                AllJacks();
+                break;
+            case DcMotor motor:
+                Disc(new Point(area.Center.X, area.Y + 50), 26, motor.Angle);
+                Label(motor.Direction switch { 1 => "Forward", -1 => "Reverse", _ => "" }, area.Center.X, area.Y + 79, Brushes.DarkGreen, 9);
+                AllJacks();
+                break;
+            case MotorDrive drive:
+                Disc(new Point(area.X + 44, area.Y + 60), 32, drive.Angle);
+                Label($"{100 * drive.Speed:0}%", area.X + 104, area.Y + 32, Brushes.Black, 15, true);
+                PushKey(drive.Loaded ? "Load on" : "Load off", new Rect(area.X + 82, area.Y + 66, 46, 20), () => drive.Loaded = !drive.Loaded);
+                Knob(drive, new Point(area.X + 168, area.Y + 48), 16);
+                Label($"Speed {drive.Knob * 100:0}%", area.X + 168, area.Y + 72, Brushes.DimGray, 9);
+                AllJacks();
+                NoPower(drive, area);
+                break;
+            case AirCylinder cylinder:
+                var tube = new Rect(area.X + 16, area.Y + 32, 92, 26);
+                double piston = tube.X + 8 + 68 * cylinder.Position;
+                dc.DrawRectangle(Brushes.White, Outline, tube, 2, 2);
+                dc.FillRectangle(Brushes.SteelBlue, new Rect(tube.X + 1, tube.Y + 1, piston - tube.X, 24));
+                dc.DrawLine(new Pen(Brushes.DimGray, 6), new Point(piston + 8, tube.Center.Y), new Point(piston + 104, tube.Center.Y));
+                dc.DrawRectangle(Brushes.Gray, Outline, new Rect(piston, tube.Y + 1, 8, 24));
+                dc.DrawRectangle(Brushes.Silver, Outline, new Rect(piston + 104, tube.Y + 3, 8, 20), 2, 2);
+                Label(cylinder.Extending ? "Valve on" : "Valve off", area.X + 34, area.Y + 62, cylinder.Extending ? Brushes.DarkGreen : Brushes.DimGray, 9);
+                AllJacks();
+                NoPower(cylinder, area);
+                break;
+            case Tank tank:
+                DrawTank(tank, area);
+                AllJacks();
+                NoPower(tank, area);
+                break;
             case Switch { Kind: SwitchKind.Selector } selector:
                 Selector(selector, middle);
                 Jacks(jacks, (selector.A, ""), (selector.B, ""));
@@ -869,12 +983,119 @@ public sealed class StationView : Control
             case Conveyor conveyor:
                 DrawConveyor(conveyor, area);
                 break;
+            case Voltmeter { HasNeedle: true } meter:
+                DrawMeter(new Rect(area.X + 6, area.Y + 22, 132, 80), meter.Reading ?? 0);
+                Jacks(jacks, (meter.Plus, "+"), (meter.Minus, "-"));
+                break;
             case Voltmeter meter:
                 var screen = new Rect(area.X + 10, area.Y + 28, area.Width - 20, 28);
                 dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xC8, 0xD4, 0xBC)), Outline, screen, 3, 3);
                 Label(meter.Reading is { } volts ? volts.ToString("0.00", CultureInfo.InvariantCulture) + " V" : "- - -", screen.Center.X, screen.Y + 6, Brushes.Black, 13, true);
                 Jacks(jacks, (meter.Plus, "+"), (meter.Minus, "-"));
                 break;
+        }
+    }
+
+    /// <summary>A motor's disc, with a mark that shows how far it has turned.</summary>
+    private void Disc(Point center, double radius, double degrees)
+    {
+        double angle = degrees * Math.PI / 180;
+        dc!.DrawEllipse(Brushes.Black, null, center, radius, radius);
+        dc.DrawEllipse(null, new Pen(Brushes.Silver, 2), center, radius - 4, radius - 4);
+        dc.DrawEllipse(LabelYellow, null, new Point(center.X + (radius - 8) * Math.Sin(angle), center.Y - (radius - 8) * Math.Cos(angle)), 4, 4);
+        dc.DrawEllipse(Brushes.Silver, null, center, 4, 4);
+    }
+
+    private void NoPower(PoweredPart part, Rect area)
+    {
+        if (!part.HasPower)
+        {
+            Label("No power", area.Right - 30, area.Y + 5, Brushes.Firebrick, 9);
+        }
+    }
+
+    private void DrawTank(Tank tank, Rect area)
+    {
+        var wall = new Rect(area.X + 78, area.Y + 34, 84, 96);
+        var water = new SolidColorBrush(Color.FromRgb(0x50, 0xA0, 0xE0));
+        double full = wall.Height - 8;
+        dc!.FillRectangle(Brushes.White, wall);
+        dc.FillRectangle(water, new Rect(wall.X, wall.Bottom - full * tank.Level, wall.Width, full * tank.Level));
+        dc.DrawLine(new Pen(Brushes.Black, 2), wall.TopLeft, wall.BottomLeft);
+        dc.DrawLine(new Pen(Brushes.Black, 2), wall.BottomLeft, wall.BottomRight);
+        dc.DrawLine(new Pen(Brushes.Black, 2), wall.TopRight, wall.BottomRight);
+        void Valve(double x, double y, string name, bool open)
+        {
+            dc!.DrawLine(new Pen(open ? water : Brushes.Gray, 6), new Point(x - 24, y), new Point(x + 24, y));
+            dc.DrawEllipse(open ? LedGreen : LedOff, Outline, new Point(x, y), 7, 7);
+            Label(name, x, y + 10, Brushes.Black, 9);
+        }
+        Valve(wall.X - 24, wall.Y + 6, "Fill", tank.Filling);
+        Valve(wall.Right + 24, wall.Bottom - 6, "Drain", tank.Draining);
+        if (tank.Filling)
+        {
+            dc.DrawLine(new Pen(water, 4), new Point(wall.X + 4, wall.Y + 6), new Point(wall.X + 4, wall.Bottom - 2));
+        }
+        foreach (var (at, name) in new[] { (Tank.LowAt, "LOW"), (Tank.HighAt, "HIGH") })
+        {
+            double y = wall.Bottom - full * at;
+            dc.DrawRectangle(tank.HasPower && tank.Level >= at ? LedAmber : LedOff, Outline, new Rect(wall.Right - 6, y - 4, 12, 8));
+            Label(name, wall.Right - 19, y - 5, Brushes.Black, 8);
+        }
+        Label($"{100 * tank.Level:0}%", wall.Center.X, wall.Center.Y - 8, Brushes.Black, 14, true);
+        if (tank.RunsOver)
+        {
+            Label("Overflowing", wall.Center.X, wall.Y - 13, Brushes.Firebrick, 9);
+        }
+    }
+
+    private void DrawModule(DeviceModule module, PartKind kind, Rect area)
+    {
+        switch (kind.Key)
+        {
+            case "ButtonsAndLights":
+                DrawButtonsAndLights(module.Id, $"{module.Id}: pushbuttons and lights", area);
+                break;
+            case "RelayPanel":
+                DrawRelayPanel(area, module.Id, module.Device<Relay>("K"), module.Device<Light>("LED"));
+                break;
+            default:
+                DrawSwitchBox(module, area);
+                break;
+        }
+    }
+
+    /// <summary>The box of switches and lights: the lights in the upper row, each above its jack, and the switches below.</summary>
+    private void DrawSwitchBox(DeviceModule box, Rect area)
+    {
+        dc!.DrawRectangle(BoxBlue, Outline, area, 5, 5);
+        Label(box.Id, area.Center.X, area.Y + 4, Brushes.White, 11, true);
+        double X(int column) => area.X + 25 + 40 * column;
+        for (int i = 0; i < 9; ++i)
+        {
+            Label($"DO {i}", X(i), area.Y + 20, Brushes.White, 9);
+            Lamp(box.Device<Light>($"DO{i}"), new Rect(X(i) - 11, area.Y + 34, 22, 22));
+            Jack(box.Terminal($"DO{i}"), X(i), area.Y + 74);
+        }
+        for (int i = 0; i < 6; ++i)
+        {
+            double x = i < 2 ? X(0) + 5 + 50 * i : X(i) + 24;
+            Label($"DI {i}", x, area.Y + 94, Brushes.White, 9);
+            var device = box.Device<Switch>($"DI{i}");
+            if (SwitchKind.Selector == device.Kind)
+            {
+                Selector(device, new Point(x, area.Y + 130));
+            }
+            else
+            {
+                Pushbutton(device, new Rect(x - 13, area.Y + 117, 26, 26), Color.FromRgb(0x20, 0x90, 0x30));
+            }
+            Jack(box.Terminal($"DI{i}"), x, area.Y + 170);
+        }
+        foreach (var (name, x) in new[] { ("24V", X(7) + 5), ("0V", X(8) + 2) })
+        {
+            Jack(box.Terminal(name), x, area.Y + 170);
+            Label(name, x, area.Y + 148, Brushes.White, 9);
         }
     }
 

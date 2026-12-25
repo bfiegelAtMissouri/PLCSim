@@ -318,12 +318,16 @@ public sealed class MainView : UserControl
             $"{part.Part.Label}'s program, variables, and leads go with it. Save program... at the lower left keeps the program in a file.", "Remove", () => RemoveController(part));
         var addPart = new Button { Content = "Add part", FontSize = 12, Padding = new Thickness(8, 2) };
         var parts = new MenuFlyout();
-        foreach (var kind in Core.Station.PartKind.All)
+        foreach (var group in Core.Station.PartKind.All.GroupBy(kind => kind.Group))
         {
-            parts.Items.Add(Choice(kind.Name, () => AddPart(kind)));
+            var choices = group.Select(kind => Choice(kind.Name, () => AddPart(kind))).ToList();
+            foreach (var item in 0 == group.Key.Length ? choices : [new MenuItem { Header = group.Key, ItemsSource = choices }])
+            {
+                parts.Items.Add(item);
+            }
         }
         addPart.Flyout = parts;
-        ToolTip.SetTip(addPart, "Add a switch, a light, a relay, or a Micro820 controller to the station");
+        ToolTip.SetTip(addPart, "Add a Micro820 controller, or switches, lights, relays, motors, and other parts, to the station");
         stationView.Message += text =>
         {
             messageText.Foreground = Brushes.DimGray;
